@@ -320,7 +320,10 @@ async fn matched(
             Ok(Some(blob)) => blob,
             Ok(None) => continue,
             Err(error) => {
-                failed.get_or_insert(error);
+                failed = Some(match failed {
+                    Some(kept) => longer_wait_of(kept, error),
+                    None => error,
+                });
                 continue;
             }
         };
@@ -340,6 +343,21 @@ async fn matched(
         MavenPullThroughFailed::NoChecksum,
         MavenPullThroughFailed::Upstream,
     ))
+}
+
+/// Of two failures to read a checksum, a limit before any other, and of two limits the longer wait.
+fn longer_wait_of(kept: MavenUpstreamError, other: MavenUpstreamError) -> MavenUpstreamError {
+    match (kept, other) {
+        (
+            MavenUpstreamError::Limited { retry_after: one },
+            MavenUpstreamError::Limited { retry_after: two },
+        ) => MavenUpstreamError::Limited {
+            retry_after: one.max(two),
+        },
+        (kept @ MavenUpstreamError::Limited { .. }, _) => kept,
+        (_, other @ MavenUpstreamError::Limited { .. }) => other,
+        (kept, _) => kept,
+    }
 }
 
 #[cfg(test)]

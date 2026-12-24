@@ -166,3 +166,23 @@ async fn answers_its_upstream_limiting_requests_when_no_checksum_beside_the_file
         Some(80698)
     ));
 }
+
+#[tokio::test]
+async fn answers_the_longest_wait_its_upstream_asks_for_when_it_limits_every_checksum() {
+    let upstream = an_upstream().await;
+    upstream.serve(JAR_PATH, ok(jar_bytes()));
+    for (extension, seconds) in [
+        ("sha512", "10"),
+        ("sha256", "60"),
+        ("sha1", "30"),
+        ("md5", "20"),
+    ] {
+        upstream.serve(
+            &format!("{JAR_PATH}.{extension}"),
+            answered_with(StatusCode::TOO_MANY_REQUESTS, Some(seconds)),
+        );
+    }
+    let registry = mirroring(&upstream).await;
+
+    assert!(is_upstream_limiting(&downloaded(&registry).await, Some(60)));
+}
