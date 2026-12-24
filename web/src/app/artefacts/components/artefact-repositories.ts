@@ -82,26 +82,28 @@ export interface Holding {
                 @if (verdict.signature; as signature) {
                   @if (signature.standing === 'trusted' && signature.index; as index) {
                     <p class="break-all" i18n>
-                      {{ holding.placement.repository }} trusts the signer of the index
+                      {{ holding.placement.repository }} trusts the signer
+                      <bdi>{{ signature.identity }}</bdi>, identity issued by
+                      <bdi>{{ signature.issuer }}</bdi>, that signed the index
                       <a
                         class="font-mono text-xs underline underline-offset-4"
                         [routerLink]="['/supply/artefacts', index]"
                         [title]="index"
                         >{{ short(index) }}</a
                       >
-                      that lists it, <bdi>{{ signature.identity }}</bdi>, identity issued by
-                      <bdi>{{ signature.issuer }}</bdi>.
+                      listing it.
                     </p>
                   } @else if (signature.standing === 'trusted-key' && signature.index; as index) {
                     <p class="break-all" i18n>
-                      {{ holding.placement.repository }} trusts the key that signed the index
+                      {{ holding.placement.repository }} trusts the key
+                      {{ signature.keyFingerprint }} that signed the index
                       <a
                         class="font-mono text-xs underline underline-offset-4"
                         [routerLink]="['/supply/artefacts', index]"
                         [title]="index"
                         >{{ short(index) }}</a
                       >
-                      that lists it, {{ signature.keyFingerprint }}.
+                      listing it.
                     </p>
                   } @else if (signature.standing === 'trusted') {
                     <p class="break-all" i18n>
