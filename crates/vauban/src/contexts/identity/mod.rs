@@ -19,12 +19,9 @@ pub mod upkeep;
 /// The web session at `/api/session`, served when `DATABASE_URL` is set.
 #[derive(clap::Args)]
 pub struct IdentitySettings {
-    /// The operator's principal, created at startup unless it exists; never overwritten.
-    #[arg(
-        long,
-        env = "VAUBAN_BOOTSTRAP_PRINCIPAL",
-        requires = "bootstrap_password"
-    )]
+    /// The operator's principal, created at startup with the password given unless it exists;
+    /// never overwritten.
+    #[arg(long, env = "VAUBAN_BOOTSTRAP_PRINCIPAL")]
     pub bootstrap_principal: Option<String>,
     #[arg(
         long,

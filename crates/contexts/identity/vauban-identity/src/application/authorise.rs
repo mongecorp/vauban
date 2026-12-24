@@ -127,19 +127,15 @@ pub async fn appoint_install_administrator(
     grants: &impl Grants,
     name: &PrincipalName,
 ) -> Result<(), IdentityStoreError> {
-    let Some(credential) = principals.credential(name).await? else {
+    let Some(principal) = principals.named(name).await? else {
         return Err(IdentityStoreError(format!(
             "no principal is named `{name}`"
         )));
     };
-    let administrator = Grant::new(
-        credential.principal,
-        Action::Administer,
-        Resource::install(),
-    )
-    .expect("a principal can be granted administering the install");
+    let administrator = Grant::new(principal, Action::Administer, Resource::install())
+        .expect("a principal can be granted administering the install");
     grants.give(&administrator).await?;
-    let policy_setter = Grant::new(credential.principal, Action::SetPolicy, Resource::install())
+    let policy_setter = Grant::new(principal, Action::SetPolicy, Resource::install())
         .expect("a principal can be granted setting the install's policy");
     grants.give(&policy_setter).await
 }
