@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE repository AS held\n             SET declared_by = NULL, is_retired = false,\n                 is_enforcement_enabled = declaring.is_enforcement_enabled\n             FROM repository AS declaring\n             WHERE held.name = $1 AND declaring.id = held.declared_by",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0023160b17763a903848caf6cc71a405140439637afbd2556cfc83f9b2660c80"
+}

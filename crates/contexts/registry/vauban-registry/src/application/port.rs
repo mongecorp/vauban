@@ -37,8 +37,8 @@ pub trait Repositories: Send + Sync {
         name: &RepositoryName,
     ) -> impl Future<Output = Result<Option<Repository>, RepositoriesError>> + Send;
 
-    /// Every repository a retention rule applies to, under it: its own, else that of the declared
-    /// one it was reached below.
+    /// Every repository a retention rule applies to, under it: its own, or that of the declared one
+    /// it was reached below.
     fn retained(&self) -> impl Future<Output = Result<Vec<Repository>, RepositoriesError>> + Send;
 
     /// Replaces the rules of a repository already kept.
@@ -89,6 +89,13 @@ pub trait Repositories: Send + Sync {
 
     /// Returns a retired repository to service, declared again.
     fn unretire(
+        &self,
+        name: &RepositoryName,
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+
+    /// Makes a repository reached below a declared one answer to a declaration of its own, in
+    /// service and enforcing policy as that one does; any other is left as it is.
+    fn declare_itself(
         &self,
         name: &RepositoryName,
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
@@ -306,6 +313,9 @@ pub trait AuditTrail: Send + Sync {
         repository: &Repository,
         is_enforced: bool,
     ) -> impl Future<Output = ()> + Send;
+
+    /// `repository`, reached below a declared one, was declared itself.
+    fn declared_itself(&self, repository: &Repository) -> impl Future<Output = ()> + Send;
 
     /// `repository` left the declaration and was retired, or came back to it.
     fn retirement_declared(
