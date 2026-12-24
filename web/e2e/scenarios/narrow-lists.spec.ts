@@ -170,7 +170,7 @@ test('every tab of an artefact page is in view when it has focus, 320 px wide', 
   }
 });
 
-test('Get set up offers a long repository to narrow a token to without scrolling sideways, 320 px wide', async ({
+test('Get set up offers a long repository to narrow a token to, and says it is reached, without scrolling sideways, 320 px wide', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 800 });
@@ -181,8 +181,11 @@ test('Get set up offers a long repository to narrow a token to without scrolling
 
   const choice = page.getByText(`read on ${LONG}`, { exact: true });
   await expect(choice).toBeVisible();
-  const shown = (await choice.boundingBox())!;
-  expect(shown.x + shown.width).toBeLessThanOrEqual(320);
+  const reached = page.getByRole('listitem').filter({ hasText: LONG }).last();
+  for (const piece of [choice, reached.getByText(LONG), reached.getByText('read write')]) {
+    const shown = (await piece.boundingBox())!;
+    expect(shown.x + shown.width).toBeLessThanOrEqual(320);
+  }
   expect(await scrollsSideways(page)).toBe(false);
 });
 
