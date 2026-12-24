@@ -126,19 +126,6 @@ async fn keeps_serving_the_cached_manifest_when_the_upstream_moves_its_tag() {
 }
 
 #[tokio::test]
-async fn records_an_upstream_tag_that_moved_away_from_what_it_cached() {
-    let upstream = Registry::start().await;
-    let (_, cached) = upstream.pushed_manifest("v1").await;
-    let served = upstream.serve().await;
-    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
-    mirror.manifest("v1").await;
-    let (_, moved) = upstream.pushed_manifest("v1").await;
-    mirror.manifest("v1").await;
-    let divergences = mirror.divergences_eventually("v1").await;
-    assert_eq!(divergences, vec![(cached, moved)]);
-}
-
-#[tokio::test]
 async fn signs_in_to_an_upstream_that_asks_for_a_bearer_token() {
     let upstream = Registry::start().await;
     let (manifest, _) = upstream.pushed_manifest("v1").await;

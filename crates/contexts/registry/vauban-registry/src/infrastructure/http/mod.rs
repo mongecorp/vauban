@@ -38,6 +38,7 @@ pub use repositories::{
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::rejection::ExtensionRejection;
@@ -152,6 +153,8 @@ pub struct Oci<R, M, S, T, G, E = Unenforced> {
     public_url: Option<String>,
     /// Where a client reached this install, as its token realm is addressed.
     origin: PublicOrigin,
+    /// How long a remote's tag is trusted before a worker asks its upstream again; never when none.
+    tag_refresh: Option<Duration>,
 }
 
 impl<R, M, S, T, G, E> Oci<R, M, S, T, G, E> {
@@ -164,6 +167,15 @@ impl<R, M, S, T, G, E> Oci<R, M, S, T, G, E> {
     pub fn addressing_denials_at(self, public_url: &str) -> Self {
         Self {
             public_url: Some(public_url.trim_end_matches('/').to_owned()),
+            ..self
+        }
+    }
+
+    /// The same protocol, having a worker ask a remote's upstream where a tag points once the last
+    /// answer is older than `interval`; never when none.
+    pub fn refreshing_tags_after(self, interval: Option<Duration>) -> Self {
+        Self {
+            tag_refresh: interval,
             ..self
         }
     }
@@ -200,6 +212,7 @@ impl<R: Clone, M: Clone, S, T, G> Oci<R, M, S, T, G> {
             pulled: Arc::default(),
             public_url: None,
             origin: PublicOrigin::default(),
+            tag_refresh: None,
         }
     }
 
@@ -221,6 +234,7 @@ impl<R: Clone, M: Clone, S, T, G> Oci<R, M, S, T, G> {
             pulled: self.pulled,
             public_url: self.public_url,
             origin: self.origin,
+            tag_refresh: self.tag_refresh,
         }
     }
 }
@@ -432,11 +446,7 @@ where
             blobs::fetch(&oci, who, name, digest).await
         }
         (Endpoint::Manifest { name, reference }, Method::GET) => {
-            let answer = manifests::get(&oci, who, name, reference).await;
-            if answer.is_ok() {
-                remote::watch_tag(oci.clone(), name.to_owned(), reference.to_owned());
-            }
-            answer
+            manifests::get(&oci, who, name, reference).await
         }
         (Endpoint::Manifest { name, reference }, Method::HEAD) => {
             manifests::head(&oci, who, name, reference).await

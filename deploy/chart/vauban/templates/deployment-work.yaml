@@ -41,6 +41,8 @@ spec:
             {{- end }}
             - name: VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS
               value: {{ $.Values.registry.npmPackumentRefreshSeconds | int64 | quote }}
+            - name: VAUBAN_OCI_TAG_REFRESH_SECONDS
+              value: {{ $.Values.registry.ociTagRefreshSeconds | int64 | quote }}
             {{- if $.Values.registry.npmUpstreamCredentialsSecret.name }}
             - name: VAUBAN_NPM_UPSTREAM_CREDENTIALS
               value: /var/run/vauban/npm-upstream/.npmrc

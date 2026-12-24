@@ -657,6 +657,45 @@ pub trait Manifests: Send + Sync {
         upstream: &Digest,
     ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
 
+    /// Asks a worker to ask the upstream of `repository` where `tag` points now, once per `interval`
+    /// however many ask, when it was last asked longer ago than that and later than it asked to be
+    /// left alone until; whether this ask was the one.
+    fn ask_tag_refresh(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        interval: std::time::Duration,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Claims asking the upstream of `repository` where `tag` points, while it was last asked
+    /// longer ago than `interval`, and no other worker has held the claim for less than `lease`;
+    /// when it was last asked, which what it answers is kept against.
+    fn claim_tag_refresh(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        interval: std::time::Duration,
+        lease: std::time::Duration,
+    ) -> impl Future<Output = Result<Option<OffsetDateTime>, ManifestsError>> + Send;
+
+    /// Keeps where the upstream says `tag` points, none when it names nothing, if it was last
+    /// asked at `claimed`, and gives the claim up; whether it was kept.
+    fn tag_checked(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        upstream: Option<&Digest>,
+        claimed: OffsetDateTime,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Gives a claim on `tag` up unanswered, its upstream left alone until `retry_after`.
+    fn tag_unanswered(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        retry_after: OffsetDateTime,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
     /// Asks a worker to ask the upstream of `repository` again what is attached to `digest`, and to
     /// each index it holds listing it, once per `interval` however many ask, where it is a remote
     /// repository that holds them; whether this ask was the one for any.
@@ -912,6 +951,25 @@ pub trait MavenUpstream: Send + Sync {
         upstream: &Upstream,
         path: &str,
     ) -> impl Future<Output = Result<Option<Blob>, MavenUpstreamError>> + Send;
+}
+
+/// The OCI registry a remote repository follows the tags of.
+pub trait TagUpstream: Send + Sync {
+    /// The digest `tag` points at in `upstream` now; none when the upstream names no such tag.
+    fn points_to(
+        &self,
+        upstream: &Upstream,
+        tag: &TagName,
+    ) -> impl Future<Output = Result<Option<Digest>, TagUpstreamError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum TagUpstreamError {
+    /// The upstream limits requests, asking for a wait where it gave one.
+    #[error("the upstream limits requests")]
+    Limited { retry_after: Option<Duration> },
+    #[error("the upstream failed: {0}")]
+    Failed(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 #[derive(Debug, thiserror::Error)]

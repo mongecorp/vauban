@@ -8,8 +8,9 @@ use futures_util::TryStreamExt;
 use tokio_util::io::StreamReader;
 use vauban_storage::contract::{Blob, Digest};
 
-use crate::application::port::{MavenUpstream, MavenUpstreamError};
+use crate::application::port::{MavenUpstream, MavenUpstreamError, TagUpstream, TagUpstreamError};
 use crate::contract::OCI_MANIFEST_TYPES;
+use sha2::{Digest as _, Sha256};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,7 +22,7 @@ use reqwest::redirect::{Action, Attempt, Policy};
 use super::outbound_proxy::OutboundProxy;
 use super::paced::{Pace, paced};
 use super::public_address::is_public;
-use crate::domain::{LARGEST_MANIFEST, Upstream};
+use crate::domain::{LARGEST_MANIFEST, TagName, Upstream};
 
 /// The most of a token service's answer read: a token, with room to spare.
 const LARGEST_TOKEN_ANSWER: usize = 64 * 1024;
@@ -363,6 +364,37 @@ impl HttpUpstream {
             .and_then(|digest| digest.parse().ok()))
     }
 
+    /// The digest the upstream's `tag` points at now: as its `Docker-Content-Digest` says, else
+    /// that of the manifest it serves.
+    pub async fn points_to(
+        &self,
+        upstream: &Upstream,
+        repository: &str,
+        tag: &str,
+    ) -> Result<Option<Digest>, UpstreamError> {
+        let url = format!("{}/v2/{repository}/manifests/{tag}", upstream.registry());
+        let response = self
+            .send(
+                reqwest::Method::HEAD,
+                &url,
+                Some(&OCI_MANIFEST_TYPES.join(", ")),
+            )
+            .await?;
+        let Some(response) = held(response)? else {
+            return Ok(None);
+        };
+        let named = response
+            .headers()
+            .get("docker-content-digest")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|digest| digest.parse().ok());
+        if named.is_some() {
+            return Ok(named);
+        }
+        let served = self.manifest(upstream, repository, tag).await?;
+        Ok(served.map(|manifest| digest_of(&manifest.bytes)))
+    }
+
     /// What the upstream lists as attached to `subject`, as an index; none when it has no referrers
     /// API.
     pub async fn referrers(
@@ -568,6 +600,37 @@ impl MavenUpstream for HttpUpstream {
                 failed => MavenUpstreamError::Failed(Box::new(failed)),
             })
     }
+}
+
+impl TagUpstream for HttpUpstream {
+    async fn points_to(
+        &self,
+        upstream: &Upstream,
+        tag: &TagName,
+    ) -> Result<Option<Digest>, TagUpstreamError> {
+        let repository = upstream.repository_for("");
+        HttpUpstream::points_to(self, upstream, &repository, &tag.to_string())
+            .await
+            .map_err(|error| match error {
+                UpstreamError::RateLimited { retry_after } => TagUpstreamError::Limited {
+                    retry_after: retry_after
+                        .and_then(|seconds| seconds.parse().ok())
+                        .map(Duration::from_secs),
+                },
+                failed => TagUpstreamError::Failed(Box::new(failed)),
+            })
+    }
+}
+
+/// The digest of `bytes`, as a registry names a manifest.
+fn digest_of(bytes: &[u8]) -> Digest {
+    let hex: String = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("sha256:{hex}")
+        .parse()
+        .expect("a sha256 of 64 hex digits is a digest")
 }
 
 #[cfg(test)]

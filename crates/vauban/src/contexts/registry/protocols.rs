@@ -183,7 +183,8 @@ pub async fn protocols(
         shared.access(),
     )
     .recording_pulls_in(counted.held)
-    .reached_through(origin);
+    .reached_through(origin)
+    .refreshing_tags_after(settings.oci_upstream.tag_refresh());
     let oci = match public_url {
         Some(public_url) => oci.addressing_denials_at(&public_url),
         None => oci,

@@ -8,8 +8,8 @@ use std::time::Duration;
 use sqlx::PgPool;
 use vauban_outbox::Worker;
 use vauban_policy::application::PULLS_WAITING_AT_ONCE;
-use vauban_registry::application::PackagePullThrough;
-use vauban_registry::contract::{ATTACHMENTS_WANTED, UPSTREAM_PACKUMENT_STALE};
+use vauban_registry::application::{PackagePullThrough, UpstreamTagRefresh};
+use vauban_registry::contract::{ATTACHMENTS_WANTED, UPSTREAM_PACKUMENT_STALE, UPSTREAM_TAG_STALE};
 use vauban_registry::infrastructure::attachments_wanted_events::AttachmentsWantedHandler;
 use vauban_registry::infrastructure::http::{RemoteFetches, UpstreamDownloads};
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
@@ -18,6 +18,7 @@ use vauban_registry::infrastructure::postgres::{
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_registry::infrastructure::upstream_packument_events::UpstreamPackumentStaleHandler;
+use vauban_registry::infrastructure::upstream_tag_events::UpstreamTagStaleHandler;
 
 use crate::contexts::storage::{DurableSettings, DurableStore};
 
@@ -35,6 +36,10 @@ pub struct OciUpstreamSettings {
     /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
     #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
     upstream_credentials: Option<PathBuf>,
+    /// Seconds a remote OCI repository trusts where a tag points before a worker asks its upstream
+    /// again; `0` never asks.
+    #[arg(long, env = "VAUBAN_OCI_TAG_REFRESH_SECONDS", default_value_t = 600)]
+    oci_tag_refresh_seconds: u64,
 }
 
 impl OciUpstreamSettings {
@@ -43,6 +48,14 @@ impl OciUpstreamSettings {
             Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
             None => HttpUpstream::new(),
         })
+    }
+
+    /// How long a remote's tag is trusted before its upstream is asked again; never when none.
+    pub fn tag_refresh(&self) -> Option<Duration> {
+        match self.oci_tag_refresh_seconds {
+            0 => None,
+            seconds => Some(Duration::from_secs(seconds)),
+        }
     }
 }
 
@@ -151,8 +164,14 @@ pub fn required(value: Option<String>, name: &str) -> Result<String, String> {
     value.ok_or_else(|| format!("{name} must be set when VAUBAN_OCI_ENABLED is"))
 }
 
-pub const SUBSCRIPTION: (&str, &[&str]) =
-    (REGISTRY, &[ATTACHMENTS_WANTED, UPSTREAM_PACKUMENT_STALE]);
+pub const SUBSCRIPTION: (&str, &[&str]) = (
+    REGISTRY,
+    &[
+        ATTACHMENTS_WANTED,
+        UPSTREAM_PACKUMENT_STALE,
+        UPSTREAM_TAG_STALE,
+    ],
+);
 
 /// How many signatures, attestations and SBOMs `work` downloads at once.
 const ATTACHMENTS_DOWNLOADED_AT_ONCE: usize = 2;
@@ -164,7 +183,7 @@ pub fn subscribed(
     oci_upstream: &OciUpstreamSettings,
     npm_upstream: &NpmUpstreamSettings,
 ) -> Result<Worker, Box<dyn std::error::Error>> {
-    Ok(worker
+    let worker = worker
         .subscribe(
             ATTACHMENTS_WANTED,
             REGISTRY,
@@ -183,5 +202,17 @@ pub fn subscribed(
                 PostgresPackageVersions::new(pool.clone()),
                 npm_upstream.pull_through(pool)?,
             ),
-        ))
+        );
+    Ok(worker.subscribe(
+        UPSTREAM_TAG_STALE,
+        REGISTRY,
+        UpstreamTagStaleHandler::new(
+            PostgresRepositories::new(pool.clone()),
+            PostgresManifests::new(pool.clone()),
+            UpstreamTagRefresh {
+                upstream: oci_upstream.upstream()?,
+                interval: oci_upstream.tag_refresh(),
+            },
+        ),
+    ))
 }

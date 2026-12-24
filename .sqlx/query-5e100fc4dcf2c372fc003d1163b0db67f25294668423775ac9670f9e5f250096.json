@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE upstream_tag SET refresh_asked_at = now()\n               FROM repository\n              WHERE repository.id = upstream_tag.repository_id\n                AND repository.name = $1 AND upstream_tag.tag = $2\n                AND upstream_tag.checked_at < now() - make_interval(secs => $3)\n                AND (upstream_tag.refresh_asked_at IS NULL\n                     OR upstream_tag.refresh_asked_at < now() - make_interval(secs => $3))\n                AND (upstream_tag.retry_after IS NULL OR upstream_tag.retry_after <= now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5e100fc4dcf2c372fc003d1163b0db67f25294668423775ac9670f9e5f250096"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE upstream_tag SET refreshing_since = NULL\n                   FROM repository\n                  WHERE repository.id = upstream_tag.repository_id\n                    AND repository.name = $1 AND upstream_tag.tag = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6f65e11ae23a2d966ef9a6df47626d7626362a159eea611ffcdc0cad46ae1fe7"
+}
