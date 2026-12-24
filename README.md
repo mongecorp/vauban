@@ -1475,9 +1475,10 @@ with `charts/web` declared, the chart `web` is pushed by
 helm push web-1.0.0.tgz oci://vauban.example/charts
 ```
 
-Where the repository enforces a policy that wants its components known, as the default one does, push it, attach its SBOM, sign the SBOM, then
-push the chart again. The first push is refused, and names the chart's digest; `oras attach` answers
-the SBOM's:
+Where the repository enforces a policy that wants its components known, as the default one does, push
+it, attach its SBOM, sign the SBOM, then push the chart again. The first push is refused, and names the
+chart's digest; `oras attach` answers the SBOM's. `helm push` and `oras` sign in to the registry with a
+token first, and the repository trusts whoever signs the SBOM:
 
 ```sh
 helm push web-1.0.0.tgz oci://vauban.example/charts

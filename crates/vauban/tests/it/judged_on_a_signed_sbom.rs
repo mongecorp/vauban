@@ -387,6 +387,29 @@ async fn what_an_advisory_affects_counts_an_image_judged_on_its_signed_sbom_as_n
     assert_eq!(affected["judgedOnSupplied"], json!(1), "{affected}");
 }
 
+#[tokio::test]
+async fn what_an_advisory_affects_lists_no_chart_as_an_image_without_a_package_database() {
+    let supplying = app_enforcing(composition_rule(true)).await;
+    let advisory = advisory_about_zlib(&supplying.registry).await;
+    let chart = chart(&supplying.registry, &Uuid::now_v7().to_string());
+    let sbom = sbom_about(&supplying.registry, &chart);
+    signed(&supplying, &sbom).await;
+    let refused = pulled_once_not(&supplying.registry, &chart, 200);
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    supplying.registry.database.all_delivered().await;
+
+    let affected = supplying
+        .registry
+        .reads_signed_in(&format!("/api/advisories/{advisory}/affected"));
+
+    assert_eq!(affected.status, 200, "{}", affected.body);
+    assert!(
+        !affected.body.contains("no-package-database"),
+        "{}",
+        affected.body
+    );
+}
+
 /// A chart pulled once, an advisory held against what its SBOM is to claim.
 async fn chart_served_with_an_advisory(supplying: &Supplying) -> String {
     advisory_about_zlib(&supplying.registry).await;

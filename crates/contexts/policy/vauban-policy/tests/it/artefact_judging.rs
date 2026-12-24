@@ -2113,3 +2113,32 @@ async fn a_draft_requiring_known_components_foresees_the_charts_it_would_refuse(
     };
     assert_eq!(denial.refusal_kind(), Some(RefusalKind::Components));
 }
+
+#[tokio::test]
+async fn no_signed_sbom_stands_in_for_an_image_index() {
+    let cache = Cache::default();
+    let supply = StandsIn::holding(vec![]);
+    let judging = ArtefactJudging {
+        keys: Keys,
+        cache: &cache,
+        compositions: Compositions::of(None),
+        awaited: Awaited(Ok(Uncomposed::Listing)),
+        findings: Findings::matched(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
+        policies: Install(accepting_signed_supply()),
+        waivers: Register(vec![]),
+        provenance: ALL_READ,
+        supply: &supply,
+    };
+
+    let verdict = judged_on(judging).await;
+
+    assert_eq!(
+        (
+            matches!(verdict, Verdict::Unevaluable { .. }),
+            supply.times_asked()
+        ),
+        (true, 0),
+        "{verdict:?}"
+    );
+}

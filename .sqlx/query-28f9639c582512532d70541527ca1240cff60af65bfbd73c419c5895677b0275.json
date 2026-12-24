@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO artefact_composability (artefact_digest, media_type, is_composable)\n         VALUES ($1, $2, $3) ON CONFLICT (artefact_digest, media_type) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "28f9639c582512532d70541527ca1240cff60af65bfbd73c419c5895677b0275"
+}
