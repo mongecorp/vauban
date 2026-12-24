@@ -37,6 +37,7 @@ const SAM = {
 const ROBIN = {
   name: 'robin',
   requestedAt: 1_795_000_000,
+  granted: [] as object[],
   approve: { method: 'POST', href: '/api/sign-up-requests/robin/approval' },
   decline: { method: 'DELETE', href: '/api/sign-up-requests/robin' },
 };
@@ -381,6 +382,97 @@ describe('Principals', () => {
     await settled(fixture);
 
     expect(text(fixture)).toContain('No request is waiting.');
+  });
+
+  it('says what approving gives a name the declaration grants, beside its Approve', async () => {
+    await served();
+    const granted = [
+      { repository: 'released', actions: ['read'] },
+      { repository: 'team/app', actions: ['read', 'write'] },
+    ];
+    await opened({ signUp: { isOpen: true, requests: [{ ...ROBIN, granted }], switch: SWITCH } });
+
+    const notice = document.getElementById(
+      control('Approve robin')!.getAttribute('aria-describedby')!,
+    );
+
+    expect(notice?.textContent?.trim()).toBe(
+      'Approving gives robin read and write on team/app and read on released.',
+    );
+  });
+
+  it('leaves several read-only repositories to open in place', async () => {
+    await served();
+    const granted = [
+      { repository: 'mirror', actions: ['read'] },
+      { repository: 'released', actions: ['read'] },
+      { repository: 'team/app', actions: ['read', 'write'] },
+    ];
+    const fixture = await opened({
+      signUp: { isOpen: true, requests: [{ ...ROBIN, granted }], switch: SWITCH },
+    });
+
+    const more = (fixture.nativeElement as HTMLElement).querySelector('details');
+
+    expect(text(fixture)).toContain('Approving gives robin read and write on team/app.');
+    expect(more?.querySelector('summary')?.textContent?.trim()).toBe(
+      '2 more repositories, read only',
+    );
+    expect(more?.textContent).toContain('mirror');
+    expect(more?.textContent).toContain('released');
+  });
+
+  it('says nothing of grants for a name the declaration names nowhere', async () => {
+    await served();
+    const fixture = await opened({
+      signUp: { isOpen: true, requests: [ROBIN], switch: SWITCH },
+    });
+
+    expect(text(fixture)).not.toContain('Approving gives');
+    expect(control('Approve robin')!.hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('says once that a name is approved with what it is granted, once focus is on the next request', async () => {
+    await served();
+    const granted = [{ repository: 'team/app', actions: ['read'] }];
+    const sam = {
+      ...ROBIN,
+      name: 'sam',
+      approve: { method: 'POST', href: '/api/sign-up-requests/sam/approval' },
+    };
+    const fixture = await opened({
+      signUp: { isOpen: true, requests: [{ ...ROBIN, granted }, sam], switch: SWITCH },
+    });
+    const status = (fixture.nativeElement as HTMLElement).querySelector('#sign-up-approved')!;
+    const focusedWhenSaid: (string | null)[] = [];
+    new MutationObserver(() =>
+      focusedWhenSaid.push(document.activeElement?.getAttribute('aria-label') ?? null),
+    ).observe(status, { childList: true, characterData: true, subtree: true });
+
+    control('Approve robin')!.click();
+    answer({ method: 'POST', url: ROBIN.approve.href }, null, NO_CONTENT);
+    await settled(fixture);
+    answer(SIGN_UP_REQUESTS, { isOpen: true, requests: [sam], switch: SWITCH });
+    await settled(fixture);
+
+    expect(status.textContent?.trim()).toBe(
+      'robin is approved, with what the repositories’ declaration grants them.',
+    );
+    expect(focusedWhenSaid).toEqual(['Approve sam']);
+  });
+
+  it('says a name is approved with focus on the section heading when no request is left', async () => {
+    await served();
+    const fixture = await opened({ signUp: { isOpen: true, requests: [ROBIN], switch: SWITCH } });
+
+    control('Approve robin')!.click();
+    answer({ method: 'POST', url: ROBIN.approve.href }, null, NO_CONTENT);
+    await settled(fixture);
+    answer(SIGN_UP_REQUESTS, { isOpen: true, requests: [], switch: SWITCH });
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('robin is approved.');
+    expect(document.activeElement?.id).toBe('sign-up');
   });
 
   it('declines a sign-up request as offered', async () => {

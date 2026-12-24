@@ -10453,6 +10453,25 @@
           }
         }
       },
+      "GrantedView": {
+        "type": "object",
+        "required": [
+          "repository",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScopeAction"
+            }
+          },
+          "repository": {
+            "type": "string",
+            "example": "team/app"
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "required": [
@@ -14111,6 +14130,7 @@
         "required": [
           "name",
           "requestedAt",
+          "granted",
           "approve",
           "decline"
         ],
@@ -14120,6 +14140,13 @@
           },
           "decline": {
             "$ref": "#/components/schemas/Affordance"
+          },
+          "granted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantedView"
+            },
+            "description": "What the declaration grants the name, by repository; approving gives it."
           },
           "name": {
             "type": "string",
