@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { inject, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { expanded } from '@core/api-home/uri-template';
@@ -25,6 +25,11 @@ export class AdvisorySetPage {
   readonly changes = signal<AdvisorySetChangesView | undefined>(undefined);
   readonly feeds = signal<AdvisoryFeedView[] | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
+  /** How many advisories the set changed beyond those it lists. */
+  readonly unlistedAdvisories = computed(() => {
+    const changes = this.changes();
+    return changes ? changes.changedAdvisoryCount - changes.changedAdvisories.length : 0;
+  });
 
   async load(version: string): Promise<void> {
     await Promise.all([this.readChanges(version), this.readFeeds()]);
