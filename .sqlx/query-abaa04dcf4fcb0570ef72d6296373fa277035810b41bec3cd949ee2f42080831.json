@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM supplied_sbom\n                           WHERE artefact_digest = $1 AND deleted_at IS NULL)\n                  AND NOT EXISTS (SELECT 1 FROM artefact_facts WHERE digest = $1)\n                      AS \"awaits_judging!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "awaits_judging!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "abaa04dcf4fcb0570ef72d6296373fa277035810b41bec3cd949ee2f42080831"
+}
