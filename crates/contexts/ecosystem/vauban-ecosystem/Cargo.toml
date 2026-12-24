@@ -33,4 +33,5 @@ flate2 = "1"
 time = { version = "0.3", features = ["macros"] }
 tokio = { workspace = true }
 tower = { version = "0.5.2", features = ["util"] }
+tracing-subscriber.workspace = true
 uuid.workspace = true
