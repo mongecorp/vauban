@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT artefact_digest FROM supplied_sbom\n              WHERE sbom_digest = $1 AND deleted_at IS NULL\n              ORDER BY artefact_digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "supplied_sbom",
+            "name": "artefact_digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f1ee91503b004bb343ba236cfed4b3e081c7f2caff8d1c304d44d627940f42e0"
+}

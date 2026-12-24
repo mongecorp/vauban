@@ -168,6 +168,54 @@ impl CompositionRecords for PostgresCompositionRecords {
         transaction.commit().await.map_err(unavailable)
     }
 
+    async fn supplied_by(&self, sbom: &Digest) -> Result<Vec<Digest>, RecordsError> {
+        let subjects = sqlx::query_scalar!(
+            "SELECT artefact_digest FROM supplied_sbom
+              WHERE sbom_digest = $1 AND deleted_at IS NULL
+              ORDER BY artefact_digest",
+            sbom.to_string(),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        subjects
+            .into_iter()
+            .map(|subject| subject.parse().map_err(unavailable))
+            .collect()
+    }
+
+    async fn announce_signed(
+        &self,
+        sbom: &Digest,
+        revision: i64,
+        held: &[(Digest, String)],
+    ) -> Result<(), RecordsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let signed = sqlx::query!(
+            r#"UPDATE supplied_sbom
+                  SET announced_revision = greatest(coalesce(announced_revision, 0), $2::bigint)
+                WHERE sbom_digest = $1 AND deleted_at IS NULL
+                  AND ($2::bigint = 0 OR coalesce(announced_revision, 0) < $2::bigint)
+            RETURNING artefact_digest,
+                      (SELECT quality FROM artefact_composition c
+                        WHERE c.artefact_digest = supplied_sbom.artefact_digest) AS quality,
+                      (SELECT reasons FROM artefact_composition c
+                        WHERE c.artefact_digest = supplied_sbom.artefact_digest) AS reasons"#,
+            sbom.to_string(),
+            revision,
+        )
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        let mut subjects: Vec<_> = signed
+            .into_iter()
+            .map(|row| (row.artefact_digest, row.quality, row.reasons))
+            .collect();
+        subjects.sort_by(|(one, ..), (other, ..)| one.cmp(other));
+        announce_unknown_held(&mut transaction, subjects.into_iter(), held).await?;
+        transaction.commit().await.map_err(unavailable)
+    }
+
     type Settling = PostgresSupplySettling;
 
     async fn settling(&self, sbom: &Digest) -> Result<PostgresSupplySettling, RecordsError> {
@@ -233,23 +281,10 @@ impl SupplySettling for PostgresSupplySettling {
         .fetch_all(&mut *self.transaction)
         .await
         .map_err(unavailable)?;
-        for row in changed {
-            let (Some("unknown"), Some(reasons)) = (row.quality.as_deref(), row.reasons) else {
-                continue;
-            };
-            let quality = read_quality("unknown", reasons).map_err(unavailable)?;
-            let repository = held
-                .iter()
-                .find(|(subject, _)| subject.to_string() == row.artefact_digest)
-                .map(|(_, repository)| repository.as_str());
-            undetermined_again(
-                &mut self.transaction,
-                repository,
-                &row.artefact_digest,
-                quality,
-            )
-            .await?;
-        }
+        let subjects = changed
+            .into_iter()
+            .map(|row| (row.artefact_digest, row.quality, row.reasons));
+        announce_unknown_held(&mut self.transaction, subjects, held).await?;
         self.transaction.commit().await.map_err(unavailable)
     }
 }
@@ -275,6 +310,27 @@ async fn undetermined_again(
     vauban_outbox::enqueue(transaction, COMPOSITION_UNDETERMINED, &undetermined)
         .await
         .map_err(unavailable)
+}
+
+/// Moves the facts of each subject recorded unknown, and announces it undetermined again in the
+/// repository `held` names for it, where one does.
+async fn announce_unknown_held(
+    transaction: &mut PgConnection,
+    subjects: impl Iterator<Item = (String, Option<String>, Option<serde_json::Value>)>,
+    held: &[(Digest, String)],
+) -> Result<(), RecordsError> {
+    for (subject, quality, reasons) in subjects {
+        let (Some("unknown"), Some(reasons)) = (quality.as_deref(), reasons) else {
+            continue;
+        };
+        let repository = held
+            .iter()
+            .find(|(held, _)| held.to_string() == subject)
+            .map(|(_, repository)| repository.as_str());
+        let quality = read_quality("unknown", reasons).map_err(unavailable)?;
+        undetermined_again(transaction, repository, &subject, quality).await?;
+    }
+    Ok(())
 }
 
 /// Serialises the recording of an artefact's composition and of the SBOMs supplied for it, so the
