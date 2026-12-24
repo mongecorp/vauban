@@ -164,7 +164,8 @@ old pods keep serving until the rollout ends. `serve`'s pods are replaced one at
 one stopped only once its replacement is ready. A pod of `serve` or `web` told to stop goes on
 answering for `stopDelaySeconds` (5 s), so the ingress or gateway stops sending to it first. Where
 yours notices a stopped pod later, raise `stopDelaySeconds`, or a client may see a request fail
-during a rollout.
+during a rollout. Pods of a chart that has no `stopDelaySeconds` yet stop at once: the upgrade that replaces
+them may cut a few requests, so do it in a quiet moment.
 
 Back up first, as the repository's README shows under
 [Backing up and restoring](https://github.com/mongecorp/vauban#backing-up-and-restoring). To go back to
