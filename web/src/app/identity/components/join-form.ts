@@ -6,6 +6,7 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { PasswordReveal } from '@shared/password-reveal';
+import { Sending } from '@shared/sending';
 import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
 
 /** Joining by an invitation's link: the secret in its fragment, and a password to choose. */
@@ -19,6 +20,7 @@ import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
     HlmInputImports,
     HlmInputGroupImports,
     PasswordReveal,
+    Sending,
   ],
   providers: [InvitationAcceptance],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -59,7 +61,7 @@ import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
                 }
               </div>
             }
-            <button hlmBtn type="submit" [disabled]="joinForm().submitting()" i18n>Join</button>
+            <button hlmBtn type="submit" [vbSending]="joinForm().submitting()" i18n>Join</button>
           </hlm-field-group>
         </form>
       } @else {

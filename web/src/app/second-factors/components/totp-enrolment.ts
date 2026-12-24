@@ -18,6 +18,7 @@ import { HlmInputImports } from '@spartan-ng/helm/input';
 import { OwnFactors } from '../own-factors.service';
 import { FirstCodeField } from '@shared/first-code-field';
 import { Refusal } from '@shared/refusal';
+import { Sending } from '@shared/sending';
 import { confirmSaid } from '../words';
 
 type Affordance = components['schemas']['Affordance'];
@@ -37,6 +38,7 @@ const WRONG_CODE = 'urn:vauban:problem:totp-code-wrong';
     HlmFieldImports,
     HlmInputImports,
     Refusal,
+    Sending,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -71,7 +73,7 @@ const WRONG_CODE = 'urn:vauban:problem:totp-code-wrong';
             [refusal]="codeRefusal()"
           />
           <div class="flex gap-2">
-            <button hlmBtn size="sm" type="submit" [disabled]="totpForm().submitting()">
+            <button hlmBtn size="sm" type="submit" [vbSending]="totpForm().submitting()">
               {{ confirmSaid(totpForm().submitting()) }}
             </button>
             <button hlmBtn variant="ghost" size="sm" type="button" (click)="cancel()" i18n>

@@ -9,6 +9,7 @@ import { Session } from '@core/session/session';
 import { PASSKEYS } from '@core/passkeys/passkeys';
 import { SecondStep } from '../second-step.service';
 import { SecondStepForm } from './second-step-form';
+import { expectFocusedAndBusy } from '@shared/sending.testing';
 
 type SecondFactorAffordances = components['schemas']['SecondFactorAffordances'];
 
@@ -146,6 +147,34 @@ describe('SecondStepForm', () => {
     expect(element(fixture).textContent).toContain(
       'Prove your second factor, or type a recovery code, to finish signing in.',
     );
+  });
+
+  it('keeps the focus on a busy button while proving a code, and sends nothing more when pressed again', async () => {
+    const fixture = await openedWith({ verifyTotp: VERIFY_TOTP });
+    const sending = button(fixture, 'Verify')!;
+    sending.focus();
+
+    void submitted(fixture, 'code', '123456');
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne(VERIFY_TOTP.href);
+    expectFocusedAndBusy(sending);
+  });
+
+  it('keeps the focus on a busy button while using a recovery code, and sends nothing more when pressed again', async () => {
+    const fixture = await openedWith({});
+    const sending = button(fixture, 'Use recovery code')!;
+    sending.focus();
+
+    void submitted(fixture, 'recovery-code', '676n-m8mg-6vjf-c36k');
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne(USE_RECOVERY_CODE.href);
+    expectFocusedAndBusy(sending);
   });
 
   it('asks for a code only when the server offers to verify one', async () => {

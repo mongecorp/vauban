@@ -9,6 +9,7 @@ import { Enrolment } from '../enrolment.service';
 import { PASSKEYS } from '@core/passkeys/passkeys';
 import { SecondStep } from '../second-step.service';
 import { EnrolmentForm } from './enrolment-form';
+import { expectFocusedAndBusy } from '@shared/sending.testing';
 
 @Component({ template: '' })
 class Screen {}
@@ -228,6 +229,21 @@ describe('EnrolmentForm', () => {
     await continued(fixture);
 
     expect(TestBed.inject(Router).url).toBe('/supply');
+  });
+
+  it('keeps the focus on a busy button while confirming a first code, and sends nothing more when pressed again', async () => {
+    const fixture = await opened();
+    await awaitingItsFirstCode(fixture);
+    const sending = button(fixture, 'Confirm')!;
+    sending.focus();
+
+    void confirmed(fixture, '123456');
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne(CONFIRM.href);
+    expectFocusedAndBusy(sending);
   });
 
   it('says beside the field why a first code was refused', async () => {

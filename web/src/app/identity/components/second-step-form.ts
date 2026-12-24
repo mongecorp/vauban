@@ -12,10 +12,11 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { SecondStep } from '../second-step.service';
+import { Sending } from '@shared/sending';
 
 @Component({
   selector: 'vb-second-step-form',
-  imports: [FormRoot, FormField, HlmFieldImports, HlmInputImports, HlmButtonImports],
+  imports: [FormRoot, FormField, HlmFieldImports, HlmInputImports, HlmButtonImports, Sending],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (secondStep.due(); as due) {
@@ -49,7 +50,7 @@ import { SecondStep } from '../second-step.service';
               }
             </hlm-field>
             <hlm-field class="mt-4">
-              <button hlmBtn type="submit" [disabled]="codeForm().submitting()">
+              <button hlmBtn type="submit" [vbSending]="codeForm().submitting()">
                 @if (codeForm().submitting()) {
                   <ng-container i18n>Verifying…</ng-container>
                 } @else {
@@ -103,7 +104,12 @@ import { SecondStep } from '../second-step.service';
             }
           </hlm-field>
           <hlm-field class="mt-4">
-            <button hlmBtn variant="outline" type="submit" [disabled]="recoveryForm().submitting()">
+            <button
+              hlmBtn
+              variant="outline"
+              type="submit"
+              [vbSending]="recoveryForm().submitting()"
+            >
               @if (recoveryForm().submitting()) {
                 <ng-container i18n>Checking…</ng-container>
               } @else {
