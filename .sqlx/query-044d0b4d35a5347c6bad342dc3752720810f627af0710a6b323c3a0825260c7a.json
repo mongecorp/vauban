@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name FROM principal WHERE kind = 'service' ORDER BY name",
+  "query": "SELECT name FROM principal WHERE kind = 'person' AND name = ANY($1) ORDER BY name",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,13 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "TextArray"
+      ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "1283ecb1441c8263b72d9b87f9e91e13d307c72aa0ae1601baab1574ddca1959"
+  "hash": "044d0b4d35a5347c6bad342dc3752720810f627af0710a6b323c3a0825260c7a"
 }

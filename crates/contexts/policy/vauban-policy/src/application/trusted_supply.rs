@@ -4,7 +4,7 @@ use vauban_intel::contract::ClaimedFindings;
 use vauban_provenance::contract::{HeldUnder, SignatureStanding, SignatureStandings};
 use vauban_storage::contract::Digest;
 
-use super::port::{SignedSupply, SignedSupplyError, StandIn};
+use super::port::{Claiming, SignedSupply, SignedSupplyError, StandIn};
 use crate::domain::{SuppliedComposition, SupplySigner};
 
 /// The SBOMs supplied for an artefact, the trust of its repository, and what their claims hold.
@@ -21,17 +21,21 @@ impl<S: SuppliedSboms, T: SignatureStandings, C: ClaimedFindings> SignedSupply
         &self,
         digest: &Digest,
         authority: Uuid,
+        claiming: Claiming,
     ) -> Result<Option<StandIn>, SignedSupplyError> {
         let supplied = self
             .supplied
             .supplied(&digest.to_string())
             .await
             .map_err(unavailable)?;
-        for sbom in supplied.into_iter().filter(|sbom| !sbom.claimed.is_empty()) {
+        for sbom in supplied
+            .into_iter()
+            .filter(|sbom| names_something_inside(&sbom.claimed))
+        {
             let Some(signer) = self.trusted_signer(&sbom, authority).await? else {
                 continue;
             };
-            if let Some(stand_in) = self.compared(sbom, signer).await? {
+            if let Some(stand_in) = self.compared(sbom, signer, claiming).await? {
                 return Ok(Some(stand_in));
             }
         }
@@ -61,11 +65,12 @@ impl<S: SuppliedSboms, T: SignatureStandings, C: ClaimedFindings> TrustedSupply<
         })
     }
 
-    /// What `sbom`'s claims hold, unless it names no component Vauban compares.
+    /// What `sbom`'s claims hold, unless one must be compared and none is.
     async fn compared(
         &self,
         sbom: SuppliedSbom,
         signer: SupplySigner,
+        claiming: Claiming,
     ) -> Result<Option<StandIn>, SignedSupplyError> {
         let claimed = self
             .claims
@@ -74,7 +79,7 @@ impl<S: SuppliedSboms, T: SignatureStandings, C: ClaimedFindings> TrustedSupply<
             .map_err(unavailable)?;
         let components = sbom.claimed.len() as u64;
         let uncompared = claimed.uncompared.len() as u64;
-        if uncompared >= components {
+        if claiming == Claiming::SomethingCompared && uncompared >= components {
             return Ok(None);
         }
         Ok(Some(StandIn {
@@ -87,6 +92,15 @@ impl<S: SuppliedSboms, T: SignatureStandings, C: ClaimedFindings> TrustedSupply<
             findings: claimed.findings,
             advisory_set: claimed.advisory_set,
         }))
+    }
+}
+
+/// Whether an SBOM claims a component beside the chart it may be of, which an SBOM often names too.
+fn names_something_inside(claimed: &[String]) -> bool {
+    match claimed {
+        [] => false,
+        [alone] => !alone.starts_with("pkg:helm/"),
+        _ => true,
     }
 }
 

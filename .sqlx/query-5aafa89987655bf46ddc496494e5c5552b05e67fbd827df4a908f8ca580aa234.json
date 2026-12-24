@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE upstream_tag SET refreshing_since = now()\n               FROM repository\n              WHERE repository.id = upstream_tag.repository_id\n                AND repository.name = $1 AND upstream_tag.tag = $2\n                AND upstream_tag.checked_at < now() - make_interval(secs => $3)\n                AND (upstream_tag.refreshing_since IS NULL\n                     OR upstream_tag.refreshing_since < now() - make_interval(secs => $4))\n                AND (upstream_tag.retry_after IS NULL OR upstream_tag.retry_after <= now())\n             RETURNING upstream_tag.checked_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "checked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "upstream_tag",
+            "name": "checked_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5aafa89987655bf46ddc496494e5c5552b05e67fbd827df4a908f8ca580aa234"
+}

@@ -2,6 +2,7 @@ mod access;
 mod arrivals;
 mod audit_reading;
 mod authorise;
+mod declared_service_accounts;
 mod due_enrolment;
 mod exchange;
 mod fresh_proof;
@@ -38,6 +39,10 @@ pub use audit_reading::{
 pub use authorise::{
     Holder, LocalAuthorisation, appoint_install_administrator, declare_repository_grants,
     declared_access, expanded, undeclared_groups,
+};
+pub use declared_service_accounts::{
+    DeclaredServiceAccount, DeclaredServiceAccounts, ServiceAccountsApplied, ServiceAccountsError,
+    declare_service_accounts, refuse_names_people_hold,
 };
 pub use due_enrolment::{
     DueEnrolmentError, DueTotpConfirmation, EnrolledSession, begin_due_passkey_enrolment,

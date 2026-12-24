@@ -262,14 +262,18 @@ async fn finds_no_verdict_an_earlier_version_kept_while_a_composition_was_not_re
     assert_eq!(found, None);
 }
 
-/// `key`'s verdict, unevaluable with its composition unknown, as a version before this one kept it.
-async fn kept_by_an_earlier_version(pool: &PgPool, key: &VerdictKey) {
+/// The words earlier versions kept a verdict under when its composition was unknown.
+const EARLIER_WORDS: [&str; 2] = ["composition_unknown", "composition_unknown_judged"];
+
+/// `key`'s verdict, unevaluable with its composition unknown, as the version writing `word` kept it.
+async fn kept_by_an_earlier_version(pool: &PgPool, key: &VerdictKey, word: &str) {
     sqlx::query(
-        "UPDATE verdict SET reason = 'composition_unknown'
+        "UPDATE verdict SET reason = $3
          WHERE repository = $1 AND artefact_digest = $2",
     )
     .bind(&key.repository)
     .bind(&key.artefact_digest)
+    .bind(word)
     .execute(pool)
     .await
     .expect("the verdict is rewritten");
@@ -285,9 +289,14 @@ async fn finds_no_verdict_an_earlier_version_kept_with_its_composition_unknown()
         reason: UnevaluableReason::CompositionUnknown,
     };
     cache.keep(&verdict, None).await.unwrap();
-    kept_by_an_earlier_version(&pool, &key).await;
 
-    assert_eq!(cache.find(&key).await.unwrap(), None);
+    let mut found = Vec::new();
+    for word in EARLIER_WORDS {
+        kept_by_an_earlier_version(&pool, &key, word).await;
+        found.push(cache.find(&key).await.unwrap());
+    }
+
+    assert_eq!(found, [None, None]);
 }
 
 #[tokio::test]
@@ -300,11 +309,15 @@ async fn a_verdict_an_earlier_version_kept_with_its_composition_unknown_is_repla
         reason: UnevaluableReason::CompositionUnknown,
     };
     cache.keep(&verdict, None).await.unwrap();
-    kept_by_an_earlier_version(&pool, &key).await;
 
-    cache.keep(&verdict, None).await.unwrap();
+    let mut found = Vec::new();
+    for word in EARLIER_WORDS {
+        kept_by_an_earlier_version(&pool, &key, word).await;
+        cache.keep(&verdict, None).await.unwrap();
+        found.push(cache.find(&key).await.unwrap());
+    }
 
-    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+    assert_eq!(found, [Some(verdict.clone()), Some(verdict)]);
 }
 
 #[tokio::test]

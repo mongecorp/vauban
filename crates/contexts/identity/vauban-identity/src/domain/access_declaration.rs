@@ -7,12 +7,13 @@ use serde::Deserialize;
 use serde::de::{Deserializer, Error as _, MapAccess, Visitor};
 use vauban_identity_contract::Action;
 
-use super::{InvalidPrincipalGroup, PrincipalGroups};
+use super::{InvalidPrincipalGroup, PrincipalGroups, PrincipalName};
 
 /// Who may do what on each repository, by the repository's name and by principal name, as a
 /// declaration of its own beside the repositories.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AccessDeclaration {
+    service_accounts: Option<Vec<PrincipalName>>,
     groups: PrincipalGroups,
     install: Vec<(Action, Vec<String>)>,
     repositories: BTreeMap<String, Vec<(Action, Vec<String>)>>,
@@ -24,17 +25,38 @@ pub enum InvalidAccess {
     Unreadable(#[from] serde_json::Error),
     #[error("the access declaration cannot be read: {0}")]
     Group(#[from] InvalidPrincipalGroup),
+    #[error("the access declaration cannot be read: no service account can be named `{0}`")]
+    ServiceAccount(String),
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Declared {
+    #[serde(
+        default,
+        rename = "service-accounts",
+        deserialize_with = "each_once_if_any"
+    )]
+    service_accounts: Option<BTreeMap<String, DeclaredAccount>>,
     #[serde(default, deserialize_with = "each_once")]
     groups: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     install: DeclaredInstallRights,
     #[serde(default, deserialize_with = "each_once")]
     repositories: BTreeMap<String, DeclaredRights>,
+}
+
+/// What is declared of a service account: nothing yet beyond its name.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeclaredAccount {}
+
+fn each_once_if_any<'de, D, V>(deserializer: D) -> Result<Option<BTreeMap<String, V>>, D::Error>
+where
+    D: Deserializer<'de>,
+    V: Deserialize<'de>,
+{
+    each_once(deserializer).map(Some)
 }
 
 /// A map in which a key given twice is refused by its name, where JSON would keep the last.
@@ -118,6 +140,12 @@ impl DeclaredRights {
     }
 }
 
+fn named(account: String) -> Result<PrincipalName, InvalidAccess> {
+    account
+        .parse()
+        .map_err(|_| InvalidAccess::ServiceAccount(account))
+}
+
 impl AccessDeclaration {
     /// The declaration `text` holds, as JSON: `{"groups": {"<name>": [...]}, "install":
     /// {"administer": [...]}, "repositories": {"<name>": {"read": [...]}}}`.
@@ -128,11 +156,21 @@ impl AccessDeclaration {
             .into_iter()
             .map(|(name, rights)| (name, rights.granted()))
             .collect();
+        let service_accounts = declared
+            .service_accounts
+            .map(|accounts| accounts.into_keys().map(named).collect())
+            .transpose()?;
         Ok(Self {
+            service_accounts,
             groups: PrincipalGroups::of(declared.groups)?,
             install: declared.install.granted(),
             repositories,
         })
+    }
+
+    /// The service accounts it lists; none when it says nothing of them, which leaves them as they are.
+    pub fn service_accounts(&self) -> Option<&[PrincipalName]> {
+        self.service_accounts.as_deref()
     }
 
     /// The groups it declares.
@@ -177,6 +215,50 @@ mod tests {
                 (Action::SetPolicy, vec!["ben".to_owned()])
             ]
         );
+    }
+
+    #[test]
+    fn reads_the_service_accounts_it_lists() {
+        let access =
+            AccessDeclaration::read(r#"{"service-accounts": {"cluster": {}, "ci": {}}}"#).unwrap();
+
+        assert_eq!(
+            access.service_accounts(),
+            Some(["ci".parse().unwrap(), "cluster".parse().unwrap()].as_slice())
+        );
+    }
+
+    #[test]
+    fn an_empty_list_of_service_accounts_is_not_a_missing_one() {
+        let (empty, missing) = (r#"{"service-accounts": {}}"#, "{}");
+
+        let listed = [empty, missing].map(|text| {
+            let access = AccessDeclaration::read(text).unwrap();
+            access.service_accounts().map(<[_]>::len)
+        });
+
+        assert_eq!(listed, [Some(0), None]);
+    }
+
+    #[test]
+    fn refuses_a_service_account_no_principal_could_be_named_as() {
+        let refused = AccessDeclaration::read(r#"{"service-accounts": {"CI Build": {}}}"#);
+
+        assert!(refused.unwrap_err().to_string().contains("`CI Build`"));
+    }
+
+    #[test]
+    fn refuses_a_service_account_listed_twice_naming_it() {
+        let refused = AccessDeclaration::read(r#"{"service-accounts": {"ci": {}, "ci": {}}}"#);
+
+        assert!(refused.unwrap_err().to_string().contains("`ci`"));
+    }
+
+    #[test]
+    fn refuses_a_setting_no_service_account_has_naming_it() {
+        let refused = AccessDeclaration::read(r#"{"service-accounts": {"ci": {"admin": true}}}"#);
+
+        assert!(refused.unwrap_err().to_string().contains("admin"));
     }
 
     #[test]

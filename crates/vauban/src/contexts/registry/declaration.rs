@@ -1,16 +1,20 @@
 //! The repository declaration, applied by `serve` at start and by `maintain --apply-declaration`.
 
+use std::fmt::Display;
 use std::path::Path;
 
 use sqlx::PgPool;
 use vauban_identity::application::{
-    Grants, Holder, LocalAuthorisation, declare_install_grants, declare_repository_grants,
-    declared_access, expanded, service_accounts_among, undeclared_groups,
+    Grants, Holder, LocalAuthorisation, ServiceAccountsApplied, declare_install_grants,
+    declare_repository_grants, declare_service_accounts, declared_access, expanded,
+    refuse_names_people_hold, service_accounts_among, undeclared_groups,
 };
 use vauban_identity::domain::AccessDeclaration;
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
-use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity::infrastructure::postgres::{
+    PostgresDeclaredServiceAccounts, PostgresGrants, PostgresPrincipals,
+};
 use vauban_identity_contract::{Action, Resource};
 use vauban_policy::application::port::WaiverSet;
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
@@ -60,9 +64,11 @@ pub async fn apply_repository_declaration(
         CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
         audit.clone(),
     );
+    let accounts = PostgresDeclaredServiceAccounts::new(pool.clone());
     let turn = PostgresDeclarationTurns::new(pool.clone())
         .exclusive()
         .await?;
+    refuse_names_people_hold(&accounts, access.service_accounts().unwrap_or_default()).await?;
     let install_holders = install_holders(access);
     refuse_service_accounts(pool, &install_holders).await?;
     let below = reached_below_a_remote(&repositories, declared).await?;
@@ -76,6 +82,12 @@ pub async fn apply_repository_declaration(
     let mut ids = Vec::with_capacity(declared.len());
     for repository in declared {
         ids.push(kept_id(&repositories, &repository.name).await?);
+    }
+    if let Some(listed) = access.service_accounts() {
+        let authorisation = LocalAuthorisation::new(grants.clone());
+        say_accounts_applied(
+            &declare_service_accounts(&accounts, &authorisation, audit, listed).await?,
+        );
     }
     grants.forget_awaited_beyond(&ids).await?;
     for (repository, id) in declared.iter().zip(ids) {
@@ -246,7 +258,23 @@ fn say_applied(declared: &[RepositoryDeclaration], retirements: &Retirements) {
     }
 }
 
-fn listed<'a>(names: impl IntoIterator<Item = &'a RepositoryName>) -> String {
+fn say_accounts_applied(applied: &ServiceAccountsApplied) {
+    if !applied.declared.is_empty() {
+        println!(
+            "vauban: declared the service accounts {}",
+            listed(&applied.declared)
+        );
+    }
+    if !applied.ended.is_empty() {
+        println!(
+            "vauban: took the service accounts {} out of use, which the access declaration no \
+             longer lists",
+            listed(&applied.ended)
+        );
+    }
+}
+
+fn listed<'a, N: Display + 'a>(names: impl IntoIterator<Item = &'a N>) -> String {
     let quoted: Vec<String> = names.into_iter().map(|name| format!("`{name}`")).collect();
     quoted.join(", ")
 }
