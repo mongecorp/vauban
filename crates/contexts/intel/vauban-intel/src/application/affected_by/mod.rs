@@ -12,8 +12,8 @@ use vauban_composition::contract::{CompleteCompositions, IncompleteComposition, 
 use vauban_identity_contract::Caller;
 use vauban_policy_contract::{ArtefactsJudgedOnClaims, JudgedOnClaims, JudgedOnClaimsUnavailable};
 use vauban_registry::contract::{
-    HeldArtefactsUnavailable, HeldUnder, Placement, PlacementsAmong, PlacementsError,
-    ReadableAuthorities, ReadableAuthoritiesUnavailable,
+    ArtefactHoldings, HeldArtefactsUnavailable, HeldUnder, HoldingsError, Placement,
+    PlacementsAmong, PlacementsError, ReadableAuthorities, ReadableAuthoritiesUnavailable,
 };
 use vauban_storage::contract::Digest;
 
@@ -45,6 +45,8 @@ pub enum AffectedByError {
     Placements(#[from] PlacementsError),
     #[error(transparent)]
     JudgedOnClaims(#[from] JudgedOnClaimsUnavailable),
+    #[error(transparent)]
+    Holdings(#[from] HoldingsError),
 }
 
 /// What an advisory affects, asked by its id.
@@ -116,7 +118,7 @@ where
     R: ReadableAuthorities,
     F: AffectedArtefacts,
     C: CompleteCompositions,
-    H: HeldUnder,
+    H: HeldUnder + ArtefactHoldings,
     P: PlacementsAmong,
     J: ArtefactsJudgedOnClaims,
 {
@@ -212,7 +214,7 @@ where
         judged: Vec<JudgedOnClaims>,
         undetermined: &[UndeterminedArtefact],
         counted: &Counted,
-    ) -> Result<u64, PlacementsError> {
+    ) -> Result<u64, HoldingsError> {
         let undetermined: HashSet<&str> = undetermined.iter().map(|a| a.digest.as_str()).collect();
         let judged: Vec<JudgedOnClaims> = judged
             .into_iter()
@@ -230,18 +232,18 @@ where
             .filter_map(|j| j.digest.parse().ok())
             .collect();
         let digests: Vec<Digest> = digests.into_iter().collect();
-        let placements = self.placements.placements_among(&digests).await?;
+        let readable_holdings: HashSet<(String, String)> = self
+            .held
+            .held(&digests)
+            .await?
+            .into_iter()
+            .filter(|holding| counted.admits(holding.authority))
+            .map(|holding| (holding.repository, holding.digest.to_string()))
+            .collect();
         let readable: HashSet<&str> = judged
             .iter()
             .filter(|judged| {
-                let held = judged
-                    .digest
-                    .parse()
-                    .ok()
-                    .and_then(|d: Digest| placements.get(&d));
-                held.into_iter().flatten().any(|placement| {
-                    placement.repository == judged.repository && counted.admits(placement.authority)
-                })
+                readable_holdings.contains(&(judged.repository.clone(), judged.digest.clone()))
             })
             .map(|judged| judged.digest.as_str())
             .collect();
@@ -256,7 +258,7 @@ where
     V: AdvisoryResolution,
     F: AffectedArtefacts,
     C: CompleteCompositions,
-    H: HeldUnder,
+    H: HeldUnder + ArtefactHoldings,
     P: PlacementsAmong,
     J: ArtefactsJudgedOnClaims,
 {
@@ -282,13 +284,15 @@ where
         let affected = Self::affected(found, &counted);
         let are_affected: HashSet<&str> = affected.iter().map(|a| a.digest.as_str()).collect();
         let incomplete = Self::incomplete(incomplete, &are_affected, &counted);
-        let (unaffected, judged) = tokio::try_join!(
+        let (unaffected, judged_on_supplied) = tokio::try_join!(
             async { Ok::<_, AffectedByError>(self.unaffected(&are_affected, &counted).await?) },
-            async { Ok(self.judged.judged_on_claims().await?) },
+            async {
+                let judged = self.judged.judged_on_claims().await?;
+                Ok(self
+                    .judged_on_supplied(judged, &incomplete, &counted)
+                    .await?)
+            },
         )?;
-        let judged_on_supplied = self
-            .judged_on_supplied(judged, &incomplete, &counted)
-            .await?;
         let held = counted.held.len() as u64;
         let undetermined = held.saturating_sub(affected.len() as u64 + unaffected);
         let not_analysed = undetermined.saturating_sub(incomplete.len() as u64);

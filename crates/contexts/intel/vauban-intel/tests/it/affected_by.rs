@@ -21,8 +21,9 @@ use vauban_intel::application::{
 use vauban_intel::contract::FindingsUnavailable;
 use vauban_policy_contract::{ArtefactsJudgedOnClaims, JudgedOnClaims, JudgedOnClaimsUnavailable};
 use vauban_registry::contract::{
-    HeldArtefact, HeldArtefactsUnavailable, HeldUnder, Placement, PlacementsAmong, PlacementsError,
-    ReadableAuthorities, ReadableAuthoritiesUnavailable,
+    ArtefactHoldings, HeldArtefact, HeldArtefactsUnavailable, HeldUnder, Holding, HoldingsError,
+    Placement, PlacementsAmong, PlacementsError, ReadableAuthorities,
+    ReadableAuthoritiesUnavailable,
 };
 use vauban_storage::contract::Digest;
 
@@ -217,6 +218,25 @@ impl HeldUnder for &Install {
             .map(|(digest, is_released)| HeldArtefact {
                 digest: digest.clone(),
                 is_released,
+            })
+            .collect())
+    }
+}
+
+impl ArtefactHoldings for &Install {
+    async fn held(&self, digests: &[Digest]) -> Result<Vec<Holding>, HoldingsError> {
+        Ok(self
+            .holdings
+            .iter()
+            .filter_map(|(digest, repository, is_released)| {
+                let digest: Digest = digest.parse().expect("a well-formed digest");
+                digests.contains(&digest).then(|| Holding {
+                    digest,
+                    repository: (*repository).to_owned(),
+                    authority: authority_of(repository),
+                    is_released: *is_released,
+                    aged_from: time::OffsetDateTime::UNIX_EPOCH,
+                })
             })
             .collect())
     }
