@@ -1,5 +1,5 @@
 import { Clipboard } from '@angular/cdk/clipboard';
-import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { Refusal } from '@shared/refusal';
@@ -21,6 +21,7 @@ import { PolicyDraft } from './policy-draft';
         @if (policy.inForce(); as inForce) {
           <p class="text-muted-foreground text-sm" i18n>Version {{ inForce.version }} in force.</p>
         }
+        <p role="status" class="text-sm">{{ savedSaid() }}</p>
         @if (for(); as repository) {
           <a
             class="text-sm underline"
@@ -109,6 +110,13 @@ export class Policies {
   private readonly clipboard = inject(Clipboard);
 
   protected readonly policy = inject(PolicyDraft);
+  /** That the policy was saved, with the version it put in force; nothing before a save. */
+  protected readonly savedSaid = computed(() => {
+    const version = this.policy.savedVersion();
+    return version === undefined
+      ? ''
+      : $localize`:@@policy.saved:Policy saved: version ${version}:version: in force.`;
+  });
   protected readonly hasCopied = signal(false);
 
   /** The repository whose enforcement preview the person came from to adjust the policy. */

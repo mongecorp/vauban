@@ -45,6 +45,8 @@ export class PolicyDraft implements OnDestroy {
     () => (this.impact() ?? this.inForce())?.undeclaredRepositories ?? [],
   );
   readonly canSave = computed(() => !!this.inForce()?.affordances.save);
+  /** The version a save just put in force, until another draft is asked about. */
+  readonly savedVersion = signal<number | undefined>(undefined);
 
   async load(): Promise<void> {
     const offered = this.home.affordances().policy;
@@ -70,6 +72,7 @@ export class PolicyDraft implements OnDestroy {
 
   /** What the draft would refuse, asked before it may be saved. */
   async preview(): Promise<void> {
+    this.savedVersion.set(undefined);
     const offered = this.inForce()?.affordances.preview;
     if (!offered) {
       return;
@@ -115,6 +118,7 @@ export class PolicyDraft implements OnDestroy {
       await firstValueFrom(this.server.save(offered, this.draft(), `"${inForce.version}"`));
       this.dismiss();
       await this.load();
+      this.savedVersion.set(this.inForce()?.version);
     } catch (refusal) {
       this.saveRefusal.set(problemOf(refusal));
     }
