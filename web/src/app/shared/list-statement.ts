@@ -117,6 +117,7 @@ export class ListStatement {
       const next = this.clearings().at(0);
       if (next) {
         next.nativeElement.focus();
+        this.isLive.set(true);
       } else {
         this.focus();
       }

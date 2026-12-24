@@ -332,6 +332,37 @@ describe('Artefacts', () => {
     expect(said()).toBe('This address asks for a filter the list doesn’t have: signature “yes”.');
   });
 
+  it('announces the sentence again after a Clear answered by another refusal', async () => {
+    const fixture = await openedAt({ verdict: 'bogus' }, ['verdict']);
+    control('Clear verdict')!.click();
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush({ ...QUERY_REFUSED, filters: ['signed'] }, { status: 400, statusText: 'Bad Request' });
+    await settled(fixture);
+    const heard = listening();
+
+    const available = fixture.debugElement.injector.get(AvailableArtefacts);
+    const filtered = available.filter({ ...NO_FILTERS, q: 'api' });
+    server.expectOne((request) => request.url === ARTEFACTS.href).flush(page(), OK);
+    await filtered;
+    await settled(fixture);
+
+    expect(heard).toEqual(['Showing artefacts matching “api”, newest push first.']);
+  });
+
+  it('says what the list shows once on opening the page', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.detectChanges();
+    const heard = listening();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: ARTEFACTS.href }).flush(page(), OK);
+    await settled(fixture);
+
+    expect(heard).toEqual(['Showing every artefact you may read, newest push first.']);
+  });
+
   it('moves focus to the next filter to clear while one is still refused', async () => {
     const fixture = await openedAt({ verdict: 'foo', signed: 'yes' }, ['verdict', 'signed']);
 
