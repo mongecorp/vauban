@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { landingOf } from '../landing';
+import { landed, landingOf } from '../landing';
 import { signInAsOperator } from '../principal';
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -55,8 +55,7 @@ test('a URL to return to that names another origin is ignored, and sign-in lands
 
 test('signing out from the top bar ends the session', async ({ page }) => {
   await page.goto('/login');
-  const landing = await landingOf(page, () => signInAsOperator(page));
-  await expect(page).toHaveURL(landing);
+  await landed(page, () => signInAsOperator(page));
 
   await page.getByRole('button', { name: `Signed in as ${OPERATOR}` }).click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();

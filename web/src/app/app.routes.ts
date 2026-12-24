@@ -1,5 +1,6 @@
 import { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
 import { asksBeforeLosingASecret } from '@shared/leave-guard';
+import { landsOnGetStartedWhileIncomplete } from './shell/lands-on-get-started.guard';
 import {
   admitsTheAuthenticated,
   showsTheUnknownInTheFrame,
@@ -40,6 +41,7 @@ export const routes: Routes = [
       {
         path: '',
         title: $localize`Overview`,
+        canActivate: [landsOnGetStartedWhileIncomplete],
         loadComponent: () => import('./overview/overview').then((m) => m.Overview),
         data: { trail: $localize`Overview` },
       },

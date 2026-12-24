@@ -1,4 +1,5 @@
 import { Locator } from '@playwright/test';
+import { landed } from '../landing';
 import { signInAsOperator } from '../principal';
 import { expect, test } from './scenario';
 
@@ -23,9 +24,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme });
     await page.goto('/login');
-    await signInAsOperator(page);
+    await landed(page, () => signInAsOperator(page));
     const account = page.getByRole('button', { name: `Signed in as ${OPERATOR}` });
-    await expect(account).toBeVisible();
 
     await account.focus();
     await page.keyboard.press('Enter');
