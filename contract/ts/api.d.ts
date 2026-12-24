@@ -2440,8 +2440,6 @@ export interface components {
              * @example ok
              */
             status: string;
-            /** @example 0.1.0 */
-            version: string;
         };
         /** @description What ending a person's access would stop, for an administrator to read before ending it. */
         HeldAccessView: {

@@ -21,7 +21,7 @@ chmod +x "${WORK}/bin/docker"
 
 export DOCKER_CALLS="${WORK}/calls"
 touch "${DOCKER_CALLS}"
-PATH="${WORK}/bin:${PATH}" VAUBAN_REGISTRY=registry.test just release-images sha-test >/dev/null
+PATH="${WORK}/bin:${PATH}" VAUBAN_REGISTRY=registry.test just release-images sha-test 1.2.3-main.4 >/dev/null
 
 failures=0
 expect() {
@@ -35,6 +35,9 @@ expect "vauban is built and pushed under the release tag" \
   called '^docker buildx build --push --tag registry\.test/vauban:sha-test .* \.$'
 expect "vauban-web is built and pushed under the release tag" \
   called '^docker buildx build --push --tag registry\.test/vauban-web:sha-test .* web$'
+commit="$(git rev-parse HEAD)"
+expect "each image is told its version and its commit" test "$(grep -cE -- \
+  "--build-arg VERSION=1\.2\.3-main\.4 --build-arg COMMIT=${commit} " "${DOCKER_CALLS}")" = 2
 expect "no candidate is copied" never_called '(-ci:|imagetools create)'
 expect "no registry cache is read or written" never_called 'type=registry'
 expect "the cache is the Actions cache, scoped per image" \

@@ -316,7 +316,7 @@ test('focus stays with a waiver once it is granted', async ({ page }) => {
   });
 });
 
-test('what a promotion preview foresees is announced', async ({ page }) => {
+test('what a promotion preview foresees is announced once', async ({ page }) => {
   await signedIn(page);
   await openedAPromotableArtefact(page);
   const preview = page.getByRole('button', { name: `Preview promotion into ${RELEASED}` });
@@ -326,9 +326,8 @@ test('what a promotion preview foresees is announced', async ({ page }) => {
   await preview.click();
 
   await expect(page.getByRole('status').filter({ hasText: RELEASED })).toBeVisible();
-  await expect
-    .poll(() => announced(page))
-    .toContain(await page.getByRole('status').filter({ hasText: RELEASED }).innerText());
+  const foreseen = await page.getByRole('status').filter({ hasText: RELEASED }).innerText();
+  await expect.poll(() => announced(page)).toBe(foreseen.replace(/\s+/g, ' ').trim());
 });
 
 /** The registry, as a client holding a token for `repository` reaches it. */

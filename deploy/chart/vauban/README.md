@@ -28,6 +28,12 @@ The chart is published at `oci://ghcr.io/mongecorp/charts/vauban`. A version tag
 publishes chart `X.Y.Z`; every commit on `main` publishes `X.Y.Z-main.N`. The chart's version
 names the images it installs: install a chart version, never an image tag of your own.
 
+What runs says its version and the commit it was built from:
+
+```sh
+kubectl -n vauban exec deployment/vauban-serve -- vauban --version
+```
+
 ## Installing
 
 `examples/first-install.yaml` is a complete first install: the web interface, sign-in and the
@@ -108,9 +114,18 @@ The migrate hook runs first; if the preflight finds a gap, the install stops and
 what is missing (`kubectl -n vauban logs job/vauban-migrate`): mend it, and run the same command
 again. Once the pods are ready, sign in at `https://<gateway.host>` as the operator's principal.
 
+`maintain` runs at the seventeenth minute of each hour, and its first run downloads the advisories. Until it ends
+nothing is found, so start it now rather than wait:
+
+```sh
+kubectl -n vauban create job first-advisories --from=cronjob/vauban-maintain
+```
+
 ## Advisory feeds
 
-`maintain.advisories.feeds` names the feeds each run brings up to date. With
+`maintain.advisories.feeds` names the feeds each run brings up to date. Vauban compares what artefacts
+hold with four of them today: `Debian`, `Alpine`, `npm` and `Maven`. Any other is imported, which takes
+time and room, and compared with nothing: leave it out. With
 `maintain.advisories.source`, a run first downloads all of them, whole, into scratch space of
 `maintain.advisories.downloadSize`. The default, `2Gi`, does not hold every distribution at once: a
 pod that needs more is evicted, and the run fails. Measured on 24 December 2026, on 4 CPUs, into an
@@ -186,6 +201,29 @@ beforehand what will be deleted: to decide later, take the rule out of the list 
 is deleted is a copy, fetched again when it is next asked for as long as its upstream still has it.
 Promote an image you can't fetch again first: what another repository holds of it is kept.
 
+A path below such a remote that has a line of its own in the list, as `dockerhub/library/alpine=…`
+below `dockerhub=…`, is a repository of its own from this release on, whether or not an image was held
+there first: its line decides everything about it, with its entry in `registry.access` if it has one.
+Before upgrading, look for such lines, and check that the two say all you mean for the path:
+
+- `anonymous-read` on its line, and every right on it, on its line or in `registry.access` but not in
+  both, as those on the remote don't count for it;
+- `enforce` or `enforce=off`: a line that says neither leaves enforcement as it was, and later changes
+  to the remote's don't reach the path;
+- its `keep-days`, `keep-last` and `quota`: a line without one sets no such limit, and what the path
+  holds leaves the remote's quota.
+
+Retiring the remote no longer retires the path.
+
+The path goes on trusting whom the remote trusts to sign at the time of the upgrade. From then on
+[its trust](https://github.com/mongecorp/vauban#naming-whom-a-repository-trusts) is its own: a signer
+or a key withdrawn from the remote is withdrawn from the path apart. After upgrading, grant again under
+the path the waivers it needs, and name the path beside the remote in a rule's `disabled_for` where
+that rule is to be left out for both. If you want none of this for a path, take its line out before
+upgrading: a path the remote held an image under before the line was added stays below it. Taken out
+later, the line retires the path, and nothing in this release puts it back below the remote: add the
+line again to return it to service.
+
 Who may do what on those repositories can be given in `registry.access` instead of on each line:
 `registry.access.repositories.<name>` lists the principals for each of `read`, `write`, `promote`,
 `waive` and `set-policy`, and `registry.access.groups.<name>` declares a group of people once, named
@@ -257,6 +295,7 @@ spec:
   tls: { minVersion: "1.3" }
   headers:
     lateResponseHeaders:
+      # Add "; includeSubDomains" if your Ingress sent it, as ingress-nginx does by default.
       set: [{ name: Strict-Transport-Security, value: max-age=31536000 }]
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1

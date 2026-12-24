@@ -41,6 +41,8 @@ impl AuditTrail for Unaccounted {
 
     async fn enforcement_declared(&self, _: &Repository, _: bool) {}
 
+    async fn declared_itself(&self, _: &Repository) {}
+
     async fn retirement_declared(&self, _: &Repository, _: bool) {}
 
     async fn upstream_declared(&self, _: &Repository, _: &Upstream) {}

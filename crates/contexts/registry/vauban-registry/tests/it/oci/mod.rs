@@ -474,6 +474,9 @@ pub enum Accounted {
         repository: String,
         is_retired: bool,
     },
+    DeclaredItself {
+        repository: String,
+    },
     UpstreamDeclared {
         repository: String,
         upstream: String,
@@ -726,6 +729,12 @@ impl AuditTrail for RecordingTrail {
         self.keep(Accounted::EnforcementDeclared {
             repository: repository.name().to_string(),
             is_enforced,
+        });
+    }
+
+    async fn declared_itself(&self, repository: &Repository) {
+        self.keep(Accounted::DeclaredItself {
+            repository: repository.name().to_string(),
         });
     }
 
@@ -2655,6 +2664,14 @@ impl Registry {
             .retire(&name.parse().expect("a repository name"))
             .await
             .expect("the repository is retired");
+    }
+
+    /// Returns this registry's repository to service, as a start whose declaration names it again.
+    pub async fn unretire(&self) {
+        PostgresRepositories::new(self.pool.clone())
+            .unretire(&self.repository())
+            .await
+            .expect("the repository is back in service");
     }
 
     /// Applies every repository's retention rules, accounting to this registry's trail.

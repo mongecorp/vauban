@@ -56,6 +56,8 @@ pub(crate) struct Upstream {
 pub(crate) enum Serving {
     /// 1.0.0 and 1.1.0, `latest` at 1.1.0.
     First,
+    /// 1.0.0 and 1.1.0, `latest` at 1.0.0.
+    Settled,
     /// 1.2.0 published since, `latest` moved to it.
     Published,
     /// 1.0.0 listed with another integrity than its tarball's.
@@ -97,6 +99,7 @@ impl Upstream {
                 });
                 document["time"]["1.2.0"] = json!("2016-04-01T08:00:00.000Z");
             }
+            Serving::Settled => document["dist-tags"]["latest"] = json!("1.0.0"),
             Serving::Diverged => {
                 document["versions"]["1.0.0"]["dist"]["integrity"] = json!(sha512(b"rewritten"));
             }
@@ -503,4 +506,102 @@ async fn reads_its_upstream_again_once_however_often_the_refresh_is_delivered() 
     registry.refreshed_packument("left-pad").await;
 
     assert_eq!(upstream.asked(), ["/left-pad", "/left-pad"]);
+}
+
+/// A retired remote of `upstream`, holding 1.0.0 of `left-pad` and having read what it lists.
+async fn retired_holding_one(upstream: &Upstream) -> Registry {
+    let registry = mirroring(upstream).await;
+    registry
+        .downloaded(None, "left-pad", "1.0.0", Unenforced)
+        .await;
+    registry.retire().await;
+    registry
+}
+
+#[tokio::test]
+async fn once_retired_serves_the_tarball_it_holds() {
+    let upstream = an_upstream().await;
+    let registry = retired_holding_one(&upstream).await;
+
+    let downloaded = registry
+        .downloaded(None, "left-pad", "1.0.0", Unenforced)
+        .await;
+
+    assert!(matches!(downloaded, Downloaded::Served(_)));
+}
+
+#[tokio::test]
+async fn once_retired_lists_the_versions_it_holds_alone() {
+    let upstream = an_upstream().await;
+    let registry = retired_holding_one(&upstream).await;
+
+    let listed = registry.read_versions(None, "left-pad").await;
+
+    let versions: Vec<_> = listed.into_iter().map(|version| version.version).collect();
+    assert_eq!(versions, ["1.0.0"]);
+}
+
+#[tokio::test]
+async fn once_retired_names_no_dist_tag_of_a_version_it_does_not_hold() {
+    let upstream = an_upstream().await;
+    let registry = retired_holding_one(&upstream).await;
+
+    let tags = registry.read_tags(None, "left-pad").await;
+
+    assert_eq!(tags, BTreeMap::new());
+}
+
+#[tokio::test]
+async fn once_retired_names_the_dist_tags_of_the_versions_it_holds() {
+    let upstream = an_upstream().await;
+    upstream.serve(Serving::Settled);
+    let registry = retired_holding_one(&upstream).await;
+
+    let tags = registry.read_tags(None, "left-pad").await;
+
+    assert_eq!(
+        tags,
+        BTreeMap::from([("latest".to_owned(), "1.0.0".to_owned())])
+    );
+}
+
+#[tokio::test]
+async fn once_retired_finds_nothing_it_does_not_hold_and_asks_its_upstream_nothing() {
+    let upstream = an_upstream().await;
+    let registry = mirroring(&upstream).await;
+    registry.retire().await;
+
+    let listed = registry.read_versions(None, "left-pad").await;
+    let downloaded = registry
+        .downloaded(None, "left-pad", "1.0.0", Unenforced)
+        .await;
+
+    assert_eq!(listed, []);
+    assert!(matches!(downloaded, Downloaded::NotKept));
+    assert_eq!(upstream.asked(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn once_retired_asks_no_worker_to_read_a_stale_document_again() {
+    let upstream = an_upstream().await;
+    let registry = retired_holding_one(&upstream).await;
+    aged(&registry).await;
+
+    registry.read_versions(None, "left-pad").await;
+
+    assert_eq!(refreshes_asked(&registry).await, 0);
+}
+
+#[tokio::test]
+async fn back_in_service_pulls_through_again() {
+    let upstream = an_upstream().await;
+    let registry = mirroring(&upstream).await;
+    registry.retire().await;
+    registry.unretire().await;
+
+    let downloaded = registry
+        .downloaded(None, "left-pad", "1.0.0", Unenforced)
+        .await;
+
+    assert!(matches!(downloaded, Downloaded::Served(_)));
 }

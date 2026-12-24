@@ -2094,3 +2094,32 @@ async fn a_waiver_of_a_cve_clears_what_the_claims_of_a_signed_sbom_find_coming_f
 
     assert!(matches!(verdict, Verdict::Compliant { .. }), "{verdict:?}");
 }
+
+#[tokio::test]
+async fn no_signed_sbom_stands_in_for_an_image_index() {
+    let cache = Cache::default();
+    let supply = StandsIn::holding(vec![]);
+    let judging = ArtefactJudging {
+        keys: Keys,
+        cache: &cache,
+        compositions: Compositions::of(None),
+        awaited: Awaited(Ok(Uncomposed::Listing)),
+        findings: Findings::matched(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
+        policies: Install(accepting_signed_supply()),
+        waivers: Register(vec![]),
+        provenance: ALL_READ,
+        supply: &supply,
+    };
+
+    let verdict = judged_on(judging).await;
+
+    assert_eq!(
+        (
+            matches!(verdict, Verdict::Unevaluable { .. }),
+            supply.times_asked()
+        ),
+        (true, 0),
+        "{verdict:?}"
+    );
+}

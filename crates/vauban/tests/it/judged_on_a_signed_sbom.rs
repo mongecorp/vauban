@@ -1,11 +1,12 @@
-//! An image Vauban could not read is judged on the SBOM its publisher supplied and signed, where
-//! its repository's composition rule accepts one and trusts the signer; an advisory about what that
-//! SBOM claims refuses it at the next pull.
+//! An image Vauban could not read, and a chart it reads nothing of, are judged on the SBOM their
+//! publisher supplied and signed, where their repository's composition rule accepts one and trusts
+//! the signer; an advisory about what that SBOM claims refuses them at the next pull.
 
 use std::io::Write;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
+use sqlx::PgPool;
 use tempfile::NamedTempFile;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -16,7 +17,7 @@ use vauban_policy::application::port::Policies;
 use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
 use vauban_policy::infrastructure::postgres::PostgresPolicies;
 use vauban_provenance::application::port::TrustPolicies;
-use vauban_provenance::domain::TrustPolicy;
+use vauban_provenance::domain::{Signer, TrustPolicy};
 use vauban_provenance::infrastructure::PostgresTrustPolicies;
 
 use crate::own_sigstore::{CERTIFIED_FROM, OwnSigstore};
@@ -75,18 +76,7 @@ async fn app_enforcing(composition: Rule) -> Supplying {
         .fetch_one(&pool)
         .await
         .expect("the repository is declared");
-    let trust = TrustPolicy {
-        repository: app,
-        version: 1,
-        signers: vec![OwnSigstore::signer()],
-        keys: vec![],
-        workflows: vec![],
-        algorithms: None,
-    };
-    PostgresTrustPolicies::new(pool.clone())
-        .keep(&trust, APP)
-        .await
-        .expect("the trust policy is kept");
+    trusts(&pool, app, 1, vec![OwnSigstore::signer()]).await;
     sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
         .bind(APP)
         .execute(&pool)
@@ -97,6 +87,22 @@ async fn app_enforcing(composition: Rule) -> Supplying {
         sigstore,
         _trusted_root: trusted_root,
     }
+}
+
+/// Has [`APP`] trust `signers` alone, from `version` of its trust policy on.
+async fn trusts(pool: &PgPool, app: Uuid, version: i64, signers: Vec<Signer>) {
+    let trust = TrustPolicy {
+        repository: app,
+        version,
+        signers,
+        keys: vec![],
+        workflows: vec![],
+        algorithms: None,
+    };
+    PostgresTrustPolicies::new(pool.clone())
+        .keep(&trust, APP)
+        .await
+        .expect("the trust policy is kept");
 }
 
 fn manifest_of(
@@ -143,6 +149,25 @@ fn unreadable_image(registry: &ServedRegistry, marked: &str) -> String {
         json!({}),
     );
     registry.pushes(APP, IMAGE, &manifest)
+}
+
+/// A Helm chart, `marked` apart, of which Vauban reads no component.
+fn chart(registry: &ServedRegistry, marked: &str) -> String {
+    let config =
+        format!(r#"{{"name":"app","version":"1.0.0","apiVersion":"v2","description":"{marked}"}}"#);
+    let content = format!("a chart {marked}");
+    let manifest = json!({
+        "schemaVersion": 2, "mediaType": IMAGE,
+        "config": {
+            "mediaType": "application/vnd.cncf.helm.config.v1+json",
+            "digest": registry.uploads(APP, config.as_bytes()), "size": config.len(),
+        },
+        "layers": [{
+            "mediaType": "application/vnd.cncf.helm.chart.content.v1.tar+gzip",
+            "digest": registry.uploads(APP, content.as_bytes()), "size": content.len(),
+        }],
+    });
+    registry.pushes(APP, IMAGE, &manifest.to_string())
 }
 
 /// Pushes into [`APP`] an SBOM claiming zlib, as a referrer of `subject`, and answers its digest.
@@ -360,6 +385,128 @@ async fn what_an_advisory_affects_counts_an_image_judged_on_its_signed_sbom_as_n
         .json();
 
     assert_eq!(affected["judgedOnSupplied"], json!(1), "{affected}");
+}
+
+#[tokio::test]
+async fn what_an_advisory_affects_lists_no_chart_as_an_image_without_a_package_database() {
+    let supplying = app_enforcing(composition_rule(true)).await;
+    let advisory = advisory_about_zlib(&supplying.registry).await;
+    let chart = chart(&supplying.registry, &Uuid::now_v7().to_string());
+    let sbom = sbom_about(&supplying.registry, &chart);
+    signed(&supplying, &sbom).await;
+    let refused = pulled_once_not(&supplying.registry, &chart, 200);
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    supplying.registry.database.all_delivered().await;
+
+    let affected = supplying
+        .registry
+        .reads_signed_in(&format!("/api/advisories/{advisory}/affected"));
+
+    assert_eq!(affected.status, 200, "{}", affected.body);
+    assert!(
+        !affected.body.contains("no-package-database"),
+        "{}",
+        affected.body
+    );
+}
+
+/// A chart pulled once, an advisory held against what its SBOM is to claim.
+async fn chart_served_with_an_advisory(supplying: &Supplying) -> String {
+    advisory_about_zlib(&supplying.registry).await;
+    let chart = chart(&supplying.registry, &Uuid::now_v7().to_string());
+    let served = pulled(&supplying.registry, &chart);
+    assert_eq!(served.status, 200, "{}", served.body);
+    chart
+}
+
+#[tokio::test]
+async fn a_chart_is_refused_for_what_its_signed_sbom_claims_once_it_is_signed() {
+    let supplying = app_enforcing(composition_rule(true)).await;
+    let chart = chart_served_with_an_advisory(&supplying).await;
+    let sbom = sbom_about(&supplying.registry, &chart);
+    signed(&supplying, &sbom).await;
+
+    let answer = pulled_once_not(&supplying.registry, &chart, 200);
+
+    assert_eq!(answer.status, 403, "{}", answer.body);
+}
+
+#[tokio::test]
+async fn a_chart_refused_on_its_signed_sbom_is_judged_without_it_once_it_is_deleted() {
+    let supplying = app_enforcing(composition_rule(true)).await;
+    let chart = chart_served_with_an_advisory(&supplying).await;
+    let sbom = sbom_about(&supplying.registry, &chart);
+    signed(&supplying, &sbom).await;
+    let refused = pulled_once_not(&supplying.registry, &chart, 200);
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    let path = format!("/v2/{APP}/manifests/{sbom}");
+    let deleted = supplying.registry.asks("DELETE", &path, IMAGE, b"");
+    assert_eq!(deleted.status, 202, "{}", deleted.body);
+
+    let answer = pulled_once_not(&supplying.registry, &chart, 403);
+
+    assert_eq!(answer.status, 200, "{}", answer.body);
+}
+
+#[tokio::test]
+async fn a_chart_is_not_judged_on_an_sbom_where_its_policy_accepts_none() {
+    let supplying = app_enforcing(composition_rule(false)).await;
+    let chart = chart_served_with_an_advisory(&supplying).await;
+    let sbom = sbom_about(&supplying.registry, &chart);
+    signed(&supplying, &sbom).await;
+
+    let answer = pulled(&supplying.registry, &chart);
+
+    assert_eq!(answer.status, 200, "{}", answer.body);
+}
+
+#[tokio::test]
+async fn a_chart_is_judged_on_its_signed_sbom_before_any_pull() {
+    let supplying = app_enforcing(composition_rule(true)).await;
+    advisory_about_zlib(&supplying.registry).await;
+    let chart = chart(&supplying.registry, &Uuid::now_v7().to_string());
+    let sbom = sbom_about(&supplying.registry, &chart);
+    signed(&supplying, &sbom).await;
+
+    let pool = supplying.registry.database.pool().await;
+    let asked = Instant::now();
+    let mut is_refused = false;
+    while !is_refused && asked.elapsed() < Duration::from_secs(20) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        is_refused = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM verdict
+                             WHERE artefact_digest = $1 AND state = 'non_compliant')",
+        )
+        .bind(&chart)
+        .fetch_one(&pool)
+        .await
+        .expect("the verdicts are readable");
+    }
+    assert!(
+        is_refused,
+        "judged on its SBOM within 20 s, though never pulled"
+    );
+}
+
+#[tokio::test]
+async fn a_chart_is_judged_without_its_sbom_once_its_repository_no_longer_trusts_the_signer() {
+    let supplying = app_enforcing(composition_rule(true)).await;
+    let chart = chart_served_with_an_advisory(&supplying).await;
+    let sbom = sbom_about(&supplying.registry, &chart);
+    signed(&supplying, &sbom).await;
+    let refused = pulled_once_not(&supplying.registry, &chart, 200);
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    let pool = supplying.registry.database.pool().await;
+    let app = sqlx::query_scalar("SELECT id FROM repository WHERE name = $1")
+        .bind(APP)
+        .fetch_one(&pool)
+        .await
+        .expect("the repository is declared");
+
+    trusts(&pool, app, 2, vec![]).await;
+
+    let answer = pulled_once_not(&supplying.registry, &chart, 403);
+    assert_eq!(answer.status, 200, "{}", answer.body);
 }
 
 #[tokio::test]

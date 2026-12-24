@@ -1580,6 +1580,25 @@ describe('Artefact', () => {
     );
   }
 
+  it('says what a preview foresees in one change to its region, so it is announced once', async () => {
+    const fixture = await promotable();
+    const [, region] = listening(fixture);
+    const changes: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => changes.push(...records));
+    observer.observe(region, { childList: true, subtree: true, characterData: true });
+
+    button(fixture, 'Preview promotion into releases/app')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: PREVIEW.href })
+      .flush({ decision: 'promotable', from: 'team/app', to: 'releases/app' }, OK);
+    await settled(fixture);
+    changes.push(...observer.takeRecords());
+    observer.disconnect();
+
+    expect(changes).toHaveLength(1);
+  });
+
   it('says what a preview foresees where a screen reader was already listening', async () => {
     const fixture = await promotable();
     const regions = listening(fixture);

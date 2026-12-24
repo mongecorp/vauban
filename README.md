@@ -42,7 +42,8 @@ The signature, provenance and age rules judge every type of artefact: a Helm cha
 OCI artefact, as an image. An image index is judged image by image. What Vauban reads no
 composition of is never compliant: one these rules do not refuse is served as unevaluable, as an image
 whose composition is unknown is, and the composition, severity and licence rules judge nothing of
-it.
+it; where its repository's policy accepts a signed SBOM in its place, the severity rules judge it on
+that SBOM.
 
 Once it has read an image's composition, Vauban attaches it to the image as a CycloneDX SBOM, a
 referrer whose layer is named `sbom.cdx.json`, the file `oras pull` writes. An SBOM attached before
@@ -145,8 +146,8 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused; `release-images` builds what it pushes, with no candidate and no cache a pull request writes. Run by `ci` and before every promotion, with `version-tag`'s refusals |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's and walk the `scenarios` against both |
 | `version-tag <tag>` | refuse any name but `vX.Y.Z[-pre]`, before `release` puts it in a command |
-| `release-images <tag>` | CI on `main` and on a version tag: build this tree's images and push them under `tag`, with the Actions cache, which pull requests read but never write |
-| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images` under the commit or the version, the chart pushed to GHCR, then all three signed and verified offline. A pull request's candidate is never promoted. Argo CD rolls out `main`'s |
+| `release-images <tag> <version>` | CI on `main` and on a version tag: build this tree's images, told their version and commit, and push them under `tag`, with the Actions cache, which pull requests read but never write |
+| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images` under the commit or the version, refused unless binary, images and chart name the same version (`versions-agree`), the chart pushed to GHCR, then all three signed and verified offline. A pull request's candidate is never promoted. Argo CD rolls out `main`'s |
 | `prune-candidates` | nightly: delete candidate images nobody has pushed to for 14 days |
 | `secret-check [range]` | the commits in `range` scanned for a secret by gitleaks: every branch's by default, nightly; a pull request's own commits (`origin/main..HEAD`) in `ci` |
 | `secret-check-test` | what `secret-check` refuses and passes, against throwaway repositories. Run by `ci` |
@@ -557,7 +558,9 @@ curl -sI https://vauban.example.com/ | grep -iE '^(strict-transport-security|con
 ### Running the images without the chart
 
 Two images make an install: `vauban`, one binary whose command says what it runs, and `vauban-web`,
-the web interface. Both listen on port 8080 and run as an unprivileged user.
+the web interface. Both listen on port 8080 and run as an unprivileged user. Each names its version and
+its commit in its `org.opencontainers.image.version` and `org.opencontainers.image.revision` labels;
+`vauban --version` answers both.
 
 | Command | Runs | Listens |
 | --- | --- | --- |
@@ -850,6 +853,10 @@ composition was supplied, names that SBOM's signer or key, and leads to the SBOM
 repository's verdict it says whether that repository judged on it, and a denial names it too. A
 component it claims that Vauban compares with no advisory counts as read only in part, which
 `refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
+The same setting covers what Vauban reads no components of, a Helm chart or any other OCI artefact
+that is no image: where a signed SBOM stands in for it, the severity, score and fix rules judge it on
+what that SBOM claims, before anybody pulls it. It is judged again once the SBOM is signed or deleted,
+and once its repository trusts other signers.
 For a Debian, Ubuntu or Alpine package, the purl's `upstream=` names the source package its
 advisories are filed under. Where some packages of that kind in the SBOM name theirs, as syft names
 those whose source differs, one that names none is its own source; where none of them does, one is
@@ -1118,9 +1125,22 @@ A remote of a whole registry, or of everything below a path, holds each image in
 own below it, and its `keep-days` and `keep-last` apply to each: `dockerhub=registry-1.docker.io;keep-last=20`
 keeps the twenty images fetched last of `dockerhub/library/alpine`, and twenty of `dockerhub/library/nginx`.
 Its `quota` counts everything held below it together: once it is reached, an image not held yet is
-refused, and what is held is still served. An image below it that is declared too, with a retention or
-a quota of its own, follows that instead. An image `maintain` deletes from a remote is fetched again
+refused, and what is held is still served. An image `maintain` deletes from a remote is fetched again
 when it is next asked for, as long as its upstream still has it.
+
+A path below such a remote may have a line of its own, as
+`dockerhub/library/alpine=registry-1.docker.io/library/alpine;keep-last=5`. Everything about it is
+then its own, whether or not an image was held there first: who may do what in it is what its line, or
+its entry in the access declared apart, says, and whether policy is enforced, its retention and its
+quota are what its line says. What they leave out isn't taken from the remote, with two exceptions,
+for a path an image was held in before: a line silent on `enforce` leaves enforcement as it was, and
+the path goes on trusting [whom the remote trusted](#naming-whom-a-repository-trusts), which the list
+can't say. Both are taken when the line is added, or at the upgrade for a line already there, and are
+the path's own from then on: the remote's may change later without it.
+
+The path counts in no quota but its own, and is covered by the waivers granted under it, not by the
+remote's. Retiring the remote leaves it in service. Taking its own line away retires it, as any other
+repository, and doesn't put it back below the remote: add the line again to return it to service.
 
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository
@@ -1294,7 +1314,9 @@ an error naming it, since changing kind would touch what it holds.
 
 A repository left out of the list is retired when the list is applied, never deleted: it keeps what it
 holds and still serves pulls, but refuses pushes, deletions and promotions, and retention leaves it
-alone. Declaring it again returns it to service. Both are audited.
+alone. A remote one, and whatever is below it with no line of its own, asks its upstream nothing more:
+what it doesn't hold is not found. Declaring it again returns it to service, and it fetches as before.
+Both are audited.
 
 Only a repository declared `immutable` can be promoted into.
 Promoting a multi-arch image judges every image its index lists, for the target: one refused refuses
@@ -1320,8 +1342,9 @@ first sign-in through the identity provider, or once the service account is crea
 be the same, letter for letter. Through the identity provider it comes from the claim
 `VAUBAN_OIDC_NAME_CLAIM` names, so that claim must be one the provider assigns and people can't
 change themselves. A grant on a remote or virtual repository covers everything reached
-below it. Reading through a virtual repository takes the right to read both the virtual repository
-and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
+below it, except a path with a line of its own. Reading through a virtual repository takes the right to
+read both the virtual repository and the member that answers: a grant on the virtual repository alone
+reads nothing its members hold.
 `set-policy=` on a repository turns its enforcement on and off and declares which signers it
 trusts; the policy itself is one text for the whole install, and only the install's administrator
 changes it. `administer=` is kept, and named when a person's access is ended, but opens nothing in
