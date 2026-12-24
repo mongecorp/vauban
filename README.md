@@ -758,7 +758,11 @@ for feed in Debian Alpine npm Maven; do
 done
 ```
 
-**2. Fill your registry,** on the other side, and verify there what you carried:
+Carry all it made to the other side: `vauban/`, `vauban-web/`, `charts/`, `trusted_root.json` and `feeds/`. The
+advisories aren't signed, so compare what `sha256sum feeds/*/all.zip` says on both sides.
+
+**2. Fill your registry,** on the other side, signed in to it if it asks you to, and verify there what you
+carried:
 
 ```sh
 VERSION=1.0.0-rc.1
@@ -771,8 +775,16 @@ for artefact in vauban:v$VERSION vauban-web:v$VERSION charts/vauban:$VERSION; do
 done
 ```
 
-**3. Prepare the namespace** by steps 1 and 2 of the chart's guide, then give the advisories a volume. A pod of
-Vauban's own image copies them. As `feeds.yaml`:
+**3. Prepare the namespace** by steps 1 and 2 of the chart's guide. If your registry asks for a sign-in, keep one
+there for the cluster; if not, leave `imagePullSecrets` out below:
+
+```sh
+kubectl -n vauban create secret docker-registry vauban-pull \
+  --docker-server=registry.example.com --docker-username=… --docker-password=…
+```
+
+Then give the advisories a volume, larger if you name more feeds than these four. A pod of Vauban's own image
+copies them. As `feeds.yaml`:
 
 ```yaml
 apiVersion: v1
@@ -787,6 +799,7 @@ kind: Pod
 metadata: { name: feeds, namespace: vauban }
 spec:
   securityContext: { runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532 }
+  imagePullSecrets: [{ name: vauban-pull }]
   containers:
     - name: feeds
       image: registry.example.com/mongecorp/vauban:v1.0.0-rc.1
@@ -797,17 +810,18 @@ spec:
 
 ```sh
 kubectl apply -f feeds.yaml
-kubectl -n vauban wait --for=condition=Ready pod/feeds
+kubectl -n vauban wait --for=condition=Ready pod/feeds --timeout=5m
 kubectl -n vauban cp feeds/. feeds:/feeds
 kubectl -n vauban delete pod feeds
 ```
 
-**4. Install** with the guide's example, changed in three places: `image.registry` names your registry,
-`mirrorClaim` takes the place of `source`, and no repository names a registry you can't reach:
+**4. Install** with the guide's example, changed in three places: `image.registry` names your registry, with
+its sign-in, `mirrorClaim` takes the place of `source`, and no repository names a registry you can't reach:
 
 ```yaml
 image:
   registry: registry.example.com/mongecorp
+imagePullSecrets: [{ name: vauban-pull }]
 maintain:
   advisories:
     feeds: [Debian, Alpine, npm, Maven]
@@ -818,17 +832,31 @@ maintain:
 helm upgrade --install vauban oci://registry.example.com/mongecorp/charts/vauban --version $VERSION \
   --namespace vauban --values values.yaml
 kubectl -n vauban create job first-advisories --from=cronjob/vauban-maintain
+kubectl -n vauban wait --for=condition=complete job/first-advisories --timeout=30m &&
+  kubectl -n vauban delete job first-advisories
 ```
 
-Once that job ends, push an image: its findings are listed seconds later, and its verdict with them.
+Then push an image: its findings are listed seconds later, and its verdict with them.
 
 **Keep it up to date.** Nothing renews by itself what you carried in:
 
 | What | When | How |
 | --- | --- | --- |
-| The advisories | as often as you want verdicts to follow them | gather every feed again, and copy them all into the volume with the same pod; the next `maintain` reads them |
+| The advisories | as often as you want verdicts to follow them | gather every feed again and carry them in, then copy them all as below |
 | Vauban | at each release | steps 1, 2 and 4 with its version |
 | The trusted root of the signatures on your own images | when Sigstore changes it | [Renewing the trusted root](#renewing-the-trusted-root) |
+
+Copy the advisories while `maintain` is suspended, so that no run reads a file half copied:
+
+```sh
+kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":true}}'
+kubectl -n vauban get jobs   # wait for a maintain Job still running to end
+kubectl apply -f feeds.yaml
+kubectl -n vauban wait --for=condition=Ready pod/feeds --timeout=5m
+kubectl -n vauban cp feeds/. feeds:/feeds
+kubectl -n vauban delete pod feeds
+kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":false}}'
+```
 
 Vauban counts the age of the advisories from the newest one in your bundle, and warns you past a day. You carry a
 bundle in once a week? Set `maintain.advisories.staleAfterHours` to 192, eight days, and as much for
