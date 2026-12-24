@@ -12,8 +12,8 @@ serve:
 registry:
   enabled: true
   repositories:
-    - "apps;read=operator;write=operator"
-    - "dockerhub=registry-1.docker.io;read=operator"
+    - "apps;read=operator;write=operator;set-policy=operator"
+    - "dockerhub=registry-1.docker.io;read=operator;set-policy=operator"
   signingKeysSecret:
     name: vauban-token-signing
   auditDatabaseSecret:
