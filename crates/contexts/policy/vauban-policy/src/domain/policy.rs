@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::Rule;
 
@@ -23,6 +24,8 @@ pub struct AuthoredRule {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Policy {
     rules: Vec<AuthoredRule>,
+    /// The declared repositories, by id, as far as they were given.
+    declared: HashMap<Uuid, String>,
 }
 
 /// Unknown composition is refused until an operator decides otherwise.
@@ -38,6 +41,7 @@ impl Default for Policy {
                     refuses_partial: false,
                 },
             }],
+            declared: HashMap::new(),
         }
     }
 }
@@ -65,7 +69,14 @@ impl Policy {
         if let Some(duplicate) = rules.iter().find(|rule| !ids.insert(rule.id.as_str())) {
             return Err(InvalidPolicy::DuplicateRule(duplicate.id.clone()));
         }
-        Ok(Self { rules })
+        Ok(Self::of(rules))
+    }
+
+    fn of(rules: Vec<AuthoredRule>) -> Self {
+        Self {
+            rules,
+            declared: HashMap::new(),
+        }
     }
 
     pub fn rules(&self) -> &[AuthoredRule] {
@@ -85,7 +96,7 @@ impl Policy {
                 ..rule.clone()
             })
             .collect();
-        Self { rules }
+        Self::of(rules)
     }
 
     /// Whether any rule judges the licences of an artefact's components.
@@ -102,8 +113,32 @@ impl Policy {
             .any(|authored| authored.rule.judges_attachments())
     }
 
-    /// The rules `repository` inherits.
+    /// Whether some rule is disabled for a repository.
+    pub fn exempts_repositories(&self) -> bool {
+        self.rules.iter().any(|rule| !rule.disabled_for.is_empty())
+    }
+
+    /// The same policy, knowing the declared repositories its rules may be disabled for.
+    pub fn knowing(self, declared: impl IntoIterator<Item = (Uuid, String)>) -> Self {
+        Self {
+            declared: declared.into_iter().collect(),
+            ..self
+        }
+    }
+
+    /// The rules a declared repository inherits.
     pub fn for_repository(&self, repository: &str) -> Self {
+        self.except_disabled_for(&[repository])
+    }
+
+    /// The rules inherited by `repository`, reached under the declared one `authority`: neither those
+    /// disabled for it nor those disabled for the declared one.
+    pub fn for_reached(&self, repository: &str, authority: Uuid) -> Self {
+        let declared = self.declared.get(&authority).map(String::as_str);
+        self.except_disabled_for(&[repository, declared.unwrap_or(repository)])
+    }
+
+    fn except_disabled_for(&self, repositories: &[&str]) -> Self {
         let rules = self
             .rules
             .iter()
@@ -111,11 +146,11 @@ impl Policy {
                 !rule
                     .disabled_for
                     .iter()
-                    .any(|disabled| disabled == repository)
+                    .any(|disabled| repositories.contains(&disabled.as_str()))
             })
             .cloned()
             .collect();
-        Self { rules }
+        Self::of(rules)
     }
 
     pub fn to_text(&self) -> String {

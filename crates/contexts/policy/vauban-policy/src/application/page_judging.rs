@@ -149,7 +149,7 @@ where
             .await?;
         let inherited: Vec<Policy> = holdings
             .iter()
-            .map(|holding| policy.for_repository(&holding.repository))
+            .map(|holding| policy.for_reached(&holding.repository, holding.authority))
             .collect();
         let evaluated = self
             .once_attachments_are_read(&inherited, holdings, &keys, evaluated)

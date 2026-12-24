@@ -17,6 +17,7 @@ mod enforcement_preview;
 mod held_rejudging;
 mod hourly_pull_logs;
 mod hourly_pulls;
+mod inherited_policies;
 mod judge_among;
 mod judged_later;
 mod judging;

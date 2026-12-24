@@ -1,5 +1,6 @@
 use time::OffsetDateTime;
 use time::macros::datetime;
+use uuid::Uuid;
 use vauban_composition::contract::{CompositionQuality, UnknownReason};
 use vauban_policy::domain::{ArtefactFacts, AuthoredRule, Policy, Rule, Verdict, VerdictKey};
 use vauban_provenance::contract::ProvenanceRead;
@@ -71,6 +72,52 @@ fn a_rule_disabled_for_a_repository_does_not_judge_its_artefacts() {
 fn a_rule_disabled_for_one_repository_still_judges_the_others() {
     let policy = signature_required_except_in(&["team/sandbox"]).for_repository("team/app");
     assert!(is_refused(policy.judge(key(), &unsigned_facts(), NOW)));
+}
+
+const HUB: Uuid = Uuid::from_u128(1);
+const TEAM_APP: Uuid = Uuid::from_u128(2);
+
+/// Whether an unsigned image of `repository`, reached under the declared `authority`, is refused
+/// where a signature is required except in `exempted`.
+fn is_refused_in(repository: &str, authority: Uuid, exempted: &[&str]) -> bool {
+    let declared = [(HUB, "hub".to_owned()), (TEAM_APP, "team/app".to_owned())];
+    let policy = signature_required_except_in(exempted)
+        .knowing(declared)
+        .for_reached(repository, authority);
+    is_refused(policy.judge(key(), &unsigned_facts(), NOW))
+}
+
+#[test]
+fn a_rule_disabled_for_a_declared_repository_does_not_judge_what_is_reached_under_it() {
+    assert!(!is_refused_in("hub/library/nginx", HUB, &["hub"]));
+}
+
+#[test]
+fn a_rule_disabled_for_a_declared_repository_does_not_judge_what_it_holds_itself() {
+    assert!(!is_refused_in("hub", HUB, &["hub"]));
+}
+
+#[test]
+fn a_rule_disabled_for_a_repository_still_judges_one_declared_under_a_longer_name() {
+    assert!(is_refused_in("team/app", TEAM_APP, &["team"]));
+}
+
+#[test]
+fn a_rule_disabled_for_one_image_of_a_declared_repository_does_not_judge_it() {
+    assert!(!is_refused_in(
+        "hub/library/nginx",
+        HUB,
+        &["hub/library/nginx"]
+    ));
+}
+
+#[test]
+fn a_rule_disabled_for_one_image_of_a_declared_repository_still_judges_the_others() {
+    assert!(is_refused_in(
+        "hub/library/redis",
+        HUB,
+        &["hub/library/nginx"]
+    ));
 }
 
 #[test]

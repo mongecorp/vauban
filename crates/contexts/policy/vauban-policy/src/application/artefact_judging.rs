@@ -182,7 +182,7 @@ where
             waiver_set_version,
             ..key
         };
-        let inherited = policy.for_repository(repository);
+        let inherited = policy.for_reached(repository, authority);
         let waits = self
             .waiting_on_attachments(&[(&inherited, &key, digest)])
             .await?;
@@ -572,7 +572,7 @@ where
             };
             decided.push(
                 draft
-                    .for_repository(&holding.repository)
+                    .for_reached(&holding.repository, holding.authority)
                     .decide(&facts, judged, now),
             );
         }

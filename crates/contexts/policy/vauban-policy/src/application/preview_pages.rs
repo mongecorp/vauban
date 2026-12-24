@@ -111,6 +111,7 @@ where
             .filter(|(holding, is_attached)| !is_attached && names.contains_key(&holding.authority))
             .map(|(holding, _)| holding.clone())
             .collect();
+        let draft = draft.knowing(names.clone());
         let decisions = self
             .judging
             .decide_among(&draft, &declared, now)
