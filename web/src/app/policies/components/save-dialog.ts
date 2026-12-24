@@ -65,7 +65,7 @@ type Problem = components['schemas']['Problem'];
               <li i18n>{{ impact.released }} released</li>
               <li i18n>{{ impact.neither }} neither pulled lately nor released</li>
             </ul>
-            @if (impact.refusedByRepository.length > 0) {
+            @if (impact.refusedByRepository.length > 0 || impact.refusedElsewhere) {
               <section aria-labelledby="refused-by-repository" class="flex flex-col gap-1">
                 <h3
                   id="refused-by-repository"
@@ -77,6 +77,16 @@ type Problem = components['schemas']['Problem'];
                 <ul class="text-sm">
                   @for (counted of impact.refusedByRepository; track counted.repository) {
                     <li>{{ counted.repository }}: {{ counted.artefacts }}</li>
+                  }
+                  @if (impact.refusedElsewhere; as elsewhere) {
+                    <li i18n>
+                      {{ elsewhere.artefacts }} in
+                      {elsewhere.repositories, plural,
+                        =1 {1 repository}
+                        other {{{ elsewhere.repositories }} repositories}
+                      }
+                      you may not read
+                    </li>
                   }
                 </ul>
               </section>
