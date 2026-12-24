@@ -169,3 +169,19 @@ test('every tab of an artefact page is in view when it has focus, 320 px wide', 
     await page.keyboard.press('ArrowRight');
   }
 });
+
+test('Get set up offers a long repository to narrow a token to without scrolling sideways, 320 px wide', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+  await page.goto('/supply/settings/tokens');
+
+  const choice = page.getByText(`read on ${LONG}`, { exact: true });
+  await expect(choice).toBeVisible();
+  const shown = (await choice.boundingBox())!;
+  expect(shown.x + shown.width).toBeLessThanOrEqual(320);
+  expect(await scrollsSideways(page)).toBe(false);
+});
