@@ -758,10 +758,12 @@ rule = { kind = "advisory_data_staleness", maximum_age_hours = 48 }
 
 With `accepts_signed_supply = true` beside `refuses_partial`, `composition_quality` lets an SBOM
 stand in for a composition Vauban could not read: one its publisher pushed as a referrer of the
-artefact and signed, by a signer or a key the artefact's repository trusts. The artefact is judged
-on what the first such SBOM claims, and the verdict, like any refusal, names that SBOM and its
-signer. A component it claims that Vauban compares with no advisory counts as read only in part,
-which `refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
+artefact and signed, by a signer or a key the artefact's repository trusts. Where it has several,
+the artefact is judged on what the first such SBOM to be recorded claims. Its page says the
+composition was supplied, names that SBOM's signer or key, and leads to the SBOM; beside each
+repository's verdict it says whether that repository judged on it, and a denial names it too. A
+component it claims that Vauban compares with no advisory counts as read only in part, which
+`refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
 For a Debian, Ubuntu or Alpine package, the purl's `upstream=` names the source package its
 advisories are filed under; one that leaves it out is compared under its own name and counts as not
 compared, so an SBOM of such packages that all leave it out counts for nothing. A
