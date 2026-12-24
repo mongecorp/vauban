@@ -26,7 +26,10 @@ import { PasswordReveal } from './password-reveal';
     <hlm-dialog [state]="asked() ? 'open' : 'closed'" (closed)="cancelled.emit()">
       <ng-template hlmDialogPortal>
         @if (asked(); as asked) {
-          <hlm-dialog-content [showCloseButton]="false">
+          <hlm-dialog-content
+            [showCloseButton]="false"
+            class="max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-[calc(100%-1rem)] gap-4 overflow-y-auto p-4 wrap-anywhere sm:max-w-md sm:gap-6 sm:p-6"
+          >
             <hlm-dialog-header>
               <h2 hlmDialogTitle i18n>Prove it is you</h2>
               <p hlmDialogDescription>{{ asked.change }}</p>
@@ -96,7 +99,9 @@ import { PasswordReveal } from './password-reveal';
             @if (refusal(); as refusal) {
               <p role="alert" class="text-destructive text-sm">{{ refusal }}</p>
             }
-            <hlm-dialog-footer>
+            <hlm-dialog-footer
+              class="bg-popover sticky -bottom-4 -mb-4 flex-row flex-wrap justify-end pb-4 sm:-bottom-6 sm:-mb-6 sm:pb-6 [&_button]:h-auto [&_button]:min-h-9 [&_button]:whitespace-normal [&_button]:max-w-full [&_button]:wrap-normal"
+            >
               <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>
