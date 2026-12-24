@@ -5,7 +5,10 @@ pub const VERDICT_INPUTS_CHANGED: &str = "verdict_inputs.changed";
 
 /// The outbox topic of a [`VerdictInputsChanged`] an upgrade asks of the release it installs: only
 /// that release subscribes, so a previous release still running takes none of its pages.
-pub const JUDGING_UPGRADED: &str = "judging.components_known";
+pub const JUDGING_UPGRADED: &str = "judging.upgraded";
+
+/// The same, asked by the upgrade that brings the rule on unknown components.
+pub const COMPONENTS_KNOWN_JUDGING: &str = "judging.components_known";
 
 /// A policy or waiver change left every kept verdict behind: what repositories that enforce
 /// policy hold is judged again, a page at a time, after `after`.
