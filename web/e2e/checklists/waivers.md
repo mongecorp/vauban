@@ -33,6 +33,8 @@ does yet.
 | Each waiver's standing is read as words with its date                                                             |        |      |
 | The grant form's fields are labelled and say they are required; what a waiver suppresses is read before granting  |        |      |
 | What a waiver would suppress, then "Waiver granted.", are each announced once, and focus is never lost on the way |        |      |
+| The advisory a waiver leaves out is named with why, and read before granting                                      |        |      |
+| Several left out are read as one list, "A, B, or C", each id whole                                                |        |      |
 | Revoking asks first, and the row that remains is reached next                                                     |        |      |
 
 **Notes**

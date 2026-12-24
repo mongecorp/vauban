@@ -69,7 +69,9 @@ And across them:
   refusal, the first time each reader meets that refusal.
 - **Waivers.** A finding can be waived for one artefact, a repository or a component, with a
   justification and an end date; waivers lapse on their own and every grant and revocation is
-  audited.
+  audited. A waiver of a CVE also covers each advisory that comes from it alone, such as
+  `DEBIAN-CVE-2026-1234`, even one published after it was granted, until it expires. An advisory that
+  concerns other CVEs too, as many a DSA, USN or RHSA does, is waived by its own id.
 - **Advisories.** OSV feeds, from a mirror the operator hosts or downloaded by `maintain`. A new
   advisory changes the verdict of every artefact already stored, without reading it again; one its
   feed withdraws or no longer lists stops producing findings. A version that cannot be compared

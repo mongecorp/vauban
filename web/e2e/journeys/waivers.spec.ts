@@ -44,13 +44,13 @@ test('a person grants a waiver once shown what it suppresses, then revokes it, k
   const inForce = page.locator('[aria-labelledby="in-force"]').getByRole('listitem').filter({
     hasText: artefact,
   });
-  await expect(inForce.getByText(advisory)).toBeVisible();
+  await expect(inForce).toContainText(advisory);
   await inForce.getByRole('button', { name: `Revoke the waiver of ${advisory}` }).click();
 
   const ended = page.locator('[aria-labelledby="ended"]').getByRole('listitem').filter({
     hasText: artefact,
   });
-  await expect(ended.getByText(advisory)).toBeVisible();
+  await expect(ended).toContainText(advisory);
   await expect(ended.getByText(/revoked .* · kept for audit/)).toBeVisible();
   await expect(inForce).toBeHidden();
 });

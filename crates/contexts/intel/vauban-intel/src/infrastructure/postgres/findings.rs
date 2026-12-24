@@ -745,6 +745,12 @@ impl AdvisoryRecords for PostgresFindings {
             .named(id)
             .await
     }
+
+    async fn recorded(&self, ids: &[String]) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        PostgresAdvisoryResolution::new(self.pool.clone())
+            .recorded(ids)
+            .await
+    }
 }
 
 fn findings_unavailable(error: sqlx::Error) -> FindingsUnavailable {

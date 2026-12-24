@@ -9346,7 +9346,8 @@
         "type": "object",
         "description": "What a waiver would cover and suppress.",
         "required": [
-          "covers"
+          "covers",
+          "moreCovered"
         ],
         "properties": {
           "covers": {
@@ -9354,7 +9355,25 @@
             "items": {
               "$ref": "#/components/schemas/CoveredRecordView"
             },
-            "description": "The records the waiver would cover, which the findings it suppresses carry."
+            "description": "The records the waiver would cover, which the findings it suppresses carry: every one found\nin what it waives, and up to ten others."
+          },
+          "leavesOut": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The advisories found in what it waives that it would not cover, since they concern other\nCVEs too: each is waived by its own id. Absent for a scope broader than an artefact, whose\nfindings are not read yet.",
+            "example": [
+              "DSA-5000-1"
+            ]
+          },
+          "moreCovered": {
+            "type": "integer",
+            "description": "How many more records it would cover than `covers` names.",
+            "minimum": 0
           },
           "suppressedFindings": {
             "type": [
@@ -14893,6 +14912,7 @@
           "id",
           "advisory",
           "records",
+          "coversUpstream",
           "scope",
           "justification",
           "grantedAt",
@@ -14903,6 +14923,10 @@
           "advisory": {
             "type": "string",
             "example": "CVE-2026-1234"
+          },
+          "coversUpstream": {
+            "type": "boolean",
+            "description": "Whether it also covers the records that come from the advisory alone, published before it was\ngranted or after."
           },
           "endedAt": {
             "type": [

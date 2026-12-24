@@ -64,7 +64,7 @@ import { HeldAs } from './components/held-as';
             @if (answer.moreAdvisories > 0) {
               <li class="text-muted-foreground" i18n="@@affected.moreAdvisories">
                 {answer.moreAdvisories, plural,
-                  =1 {and 1 more advisory, none found in an artefact you read}
+                  =1 {and 1 more advisory, not found in an artefact you read}
                   other {
                     and {{ answer.moreAdvisories | number }} more advisories, none found in an
                     artefact you read

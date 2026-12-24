@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, advisory, records, scope, artefact, repository, component, authority, justification,\n                    granted_at, expires_at, revoked_at, lapsed_at\n             FROM waiver\n             ORDER BY granted_at DESC, id",
+  "query": "UPDATE waiver SET lapsed_at = $1\n             WHERE revoked_at IS NULL AND lapsed_at IS NULL AND expires_at <= $1\n             RETURNING id, advisory, records, covers_upstream, scope, artefact, repository, component, authority, justification,\n                       granted_at, expires_at",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,17 @@
       },
       {
         "ordinal": 3,
+        "name": "covers_upstream",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "covers_upstream"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "scope",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "artefact",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "repository",
         "type_info": "Text",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "component",
         "type_info": "Text",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "authority",
         "type_info": "Uuid",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "justification",
         "type_info": "Text",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "granted_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -114,7 +125,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "expires_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -123,48 +134,27 @@
             "name": "expires_at"
           }
         }
-      },
-      {
-        "ordinal": 11,
-        "name": "revoked_at",
-        "type_info": "Timestamptz",
-        "origin": {
-          "Table": {
-            "table": "waiver",
-            "name": "revoked_at"
-          }
-        }
-      },
-      {
-        "ordinal": 12,
-        "name": "lapsed_at",
-        "type_info": "Timestamptz",
-        "origin": {
-          "Table": {
-            "table": "waiver",
-            "name": "lapsed_at"
-          }
-        }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Timestamptz"
+      ]
     },
     "nullable": [
       false,
       false,
       true,
       false,
+      false,
       true,
       true,
       true,
       false,
       false,
       false,
-      false,
-      true,
-      true
+      false
     ]
   },
-  "hash": "b89e99f640f1a6df6aaebf4105a1e3f69c8c236bbf228d3dc046d006bc6f20b6"
+  "hash": "515ea71db4fcdb9bba9a23e4ad34c8b74ecd99b4b2b7102a5d8a32b0ad425759"
 }

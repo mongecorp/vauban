@@ -5,6 +5,7 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::PrincipalId;
+use vauban_intel::contract::{AdvisoryRecords, FindingsUnavailable, NamedRecord};
 use vauban_policy::application::LiveWaivers;
 use vauban_policy::application::port::{Waivers, WaiversError};
 use vauban_policy::domain::{Waiver, WaiverRequest, WaiverScope};
@@ -80,8 +81,29 @@ impl Waivers for Live {
     }
 }
 
+/// What the feeds keep under the ids found.
+struct Feeds;
+
+impl AdvisoryRecords for Feeds {
+    async fn named(&self, _: &str) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        unreachable!("reading coverage grants no waiver")
+    }
+
+    async fn recorded(&self, ids: &[String]) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        let coming_from_it = NamedRecord {
+            id: "ALPINE-CVE-2026-1234".to_owned(),
+            aliases: Vec::new(),
+            upstream: vec![ADVISORY.to_owned()],
+        };
+        Ok(vec![coming_from_it]
+            .into_iter()
+            .filter(|record| ids.contains(&record.id))
+            .collect())
+    }
+}
+
 async fn covering(live: Vec<Waiver>, advisory: &str, asked: &[HeldFinding]) -> Vec<bool> {
-    LiveWaivers::new(Live(live))
+    LiveWaivers::new(Live(live), Feeds)
         .covering(advisory, asked, NOW)
         .await
         .expect("the waivers in force are readable")
@@ -157,4 +179,23 @@ async fn a_component_waiver_covers_that_component_in_every_artefact_under_its_au
     .await;
 
     assert_eq!(covered, vec![true, true]);
+}
+
+#[tokio::test]
+async fn covers_a_finding_whose_advisory_comes_from_the_cve_waived() {
+    let live = vec![waiver(
+        ADVISORY,
+        WaiverScope::Component {
+            component: OPENSSL.to_owned(),
+        },
+    )];
+
+    let covered = covering(
+        live,
+        "ALPINE-CVE-2026-1234",
+        &[held("sha256:aaaa", AUTHORITY)],
+    )
+    .await;
+
+    assert_eq!(covered, vec![true]);
 }

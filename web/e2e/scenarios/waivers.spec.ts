@@ -60,7 +60,7 @@ test('a person waives a finding of an artefact once shown what it suppresses, th
   await page.getByRole('button', { name: 'Grant waiver' }).click();
 
   const inForce = page.locator('[aria-labelledby="in-force"]');
-  await expect(inForce.getByText(RECORD)).toBeVisible();
+  await expect(inForce).toContainText(RECORD);
   await expectAccessible(page, 'Waivers, one in force');
   await page.goto(`/supply/artefacts/${digest}`);
   await page.getByRole('tab', { name: 'Waivers' }).click();
@@ -73,7 +73,7 @@ test('a person waives a finding of an artefact once shown what it suppresses, th
     .click();
   await page.getByRole('button', { name: `Revoke the waiver of ${RECORD}` }).click();
   const ended = page.locator('[aria-labelledby="ended"]');
-  await expect(ended.getByText(RECORD)).toBeVisible();
+  await expect(ended).toContainText(RECORD);
   await expect(ended.getByText(/revoked .* · kept for audit/).first()).toBeVisible();
   await expectAccessible(page, 'Waivers, one revoked');
   await page.goto(`/supply/artefacts/${digest}`);

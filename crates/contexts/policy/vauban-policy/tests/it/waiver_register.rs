@@ -159,12 +159,10 @@ async fn waivers_expiring_within_a_window_are_listed_before_they_lapse() {
 #[tokio::test]
 async fn a_waiver_reads_back_with_the_records_its_advisory_named() {
     let _turn = THE_WAIVER_SET.lock().await;
-    let waiver = granted_until(NOW + Duration::days(30))
-        .naming(vec![
-            "GHSA-aaaa-bbbb-cccc".to_owned(),
-            "DSA-5000-1".to_owned(),
-        ])
-        .expect("the advisory names two records");
+    let waiver = granted_until(NOW + Duration::days(30)).naming(vec![
+        "GHSA-aaaa-bbbb-cccc".to_owned(),
+        "DSA-5000-1".to_owned(),
+    ]);
 
     assert!(reads_back(&waiver).await);
 }
@@ -173,9 +171,8 @@ async fn a_waiver_reads_back_with_the_records_its_advisory_named() {
 async fn a_waiver_kept_without_its_records_reads_back_as_naming_its_own_advisory() {
     let _turn = THE_WAIVER_SET.lock().await;
     let pool = pool().await;
-    let waiver = granted_until(NOW + Duration::days(30))
-        .naming(vec!["GHSA-aaaa-bbbb-cccc".to_owned()])
-        .expect("the advisory names a record");
+    let waiver =
+        granted_until(NOW + Duration::days(30)).naming(vec!["GHSA-aaaa-bbbb-cccc".to_owned()]);
     PostgresWaivers::new(pool.clone())
         .keep(&waiver, alice())
         .await

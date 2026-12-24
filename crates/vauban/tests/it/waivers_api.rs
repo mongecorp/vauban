@@ -38,6 +38,16 @@ const ALSO: &str = "PYSEC-2026-42";
 const SHARED: &str = "DSA-5800-1";
 const SHARED_CVE: &str = "CVE-2026-2222";
 const SHARED_ALSO: &str = "CVE-2026-3333";
+/// A CVE one record comes from alone, while two others gather it with another CVE.
+const GATHERED_CVE: &str = "CVE-2026-4444";
+const GATHERED_ALSO: &str = "CVE-2026-5555";
+const GATHERED_ALONE: &str = "DEBIAN-CVE-2026-4444";
+const GATHERING: &str = "DSA-5000-1";
+const GATHERING_ELSEWHERE: &str = "DSA-5001-1";
+/// A CVE a distribution keeps one record for in each of 4,000 packages.
+const WIDE_CVE: &str = "CVE-2026-6666";
+/// A CVE only named by twelve updates, each gathering 1,500 others.
+const GATHERED_BY_MANY_CVE: &str = "CVE-2026-7777";
 const UNKNOWN: &str = "CVE-2026-0000";
 const OPENSSL: &str = "pkg:deb/debian/openssl@3.0.9-1";
 const ZLIB: &str = "pkg:deb/debian/zlib1g@1.3";
@@ -105,14 +115,60 @@ impl AdvisoryRecords for Found {
             ADVISORY | ALSO | RECORD => vec![NamedRecord {
                 id: RECORD.to_owned(),
                 aliases: vec![ADVISORY.to_owned(), ALSO.to_owned()],
+                upstream: Vec::new(),
             }],
             SHARED | SHARED_CVE | SHARED_ALSO => vec![NamedRecord {
                 id: SHARED.to_owned(),
                 aliases: vec![SHARED_CVE.to_owned(), SHARED_ALSO.to_owned()],
+                upstream: Vec::new(),
             }],
+            GATHERED_CVE => [
+                (GATHERED_ALONE, vec![GATHERED_CVE.to_owned()]),
+                (
+                    GATHERING,
+                    vec![GATHERED_CVE.to_owned(), GATHERED_ALSO.to_owned()],
+                ),
+                (
+                    GATHERING_ELSEWHERE,
+                    vec![GATHERED_CVE.to_owned(), GATHERED_ALSO.to_owned()],
+                ),
+            ]
+            .into_iter()
+            .map(|(id, upstream)| coming_from(id, upstream))
+            .collect(),
+            WIDE_CVE => (1..=4_000)
+                .map(|package| coming_from(&wide(package), vec![WIDE_CVE.to_owned()]))
+                .collect(),
+            GATHERED_BY_MANY_CVE => (1..=12)
+                .map(|update| {
+                    let gathered = (1..=1_500).map(|cve| format!("CVE-2025-{cve:04}"));
+                    let named = std::iter::once(GATHERED_BY_MANY_CVE.to_owned());
+                    coming_from(
+                        &format!("USN-{update:02}-1"),
+                        named.chain(gathered).collect(),
+                    )
+                })
+                .collect(),
             _ => Vec::new(),
         })
     }
+
+    async fn recorded(&self, _: &[String]) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        unreachable!("no artefact is judged here")
+    }
+}
+
+fn coming_from(id: &str, upstream: Vec<String>) -> NamedRecord {
+    NamedRecord {
+        id: id.to_owned(),
+        aliases: Vec::new(),
+        upstream,
+    }
+}
+
+/// The record of one package a widely shipped CVE concerns.
+fn wide(package: u32) -> String {
+    format!("CGA-{package:04}")
 }
 
 struct Unrecorded;
@@ -120,6 +176,13 @@ struct Unrecorded;
 impl Audit for Unrecorded {
     async fn record(&self, _: &Decision, _: AuditEvent) -> Result<(), AuditError> {
         Ok(())
+    }
+}
+
+fn finding_of(advisory: &str, component: &str) -> PublishedFinding {
+    PublishedFinding {
+        advisory: advisory.to_owned(),
+        ..finding(component, "/var/lib/dpkg/status")
     }
 }
 
@@ -162,6 +225,9 @@ async fn install() -> Install {
         vec![
             finding(OPENSSL, "/var/lib/dpkg/status"),
             finding(ZLIB, "/var/lib/dpkg/status"),
+            finding_of(GATHERED_ALONE, OPENSSL),
+            finding_of(GATHERING, OPENSSL),
+            finding_of(&wide(3_999), OPENSSL),
         ],
     )]));
     let api = WaiversApi::new(
@@ -219,6 +285,20 @@ impl Install {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    async fn considered(&self, advisory: &str, scope: Value) -> (StatusCode, Value) {
+        self.send(
+            Method::POST,
+            "/api/waiver-consequences",
+            Some(self.author),
+            Some(json!({ "advisory": advisory, "scope": scope, "repository": self.repository })),
+        )
+        .await
+    }
+
+    fn in_the_artefact(&self) -> Value {
+        json!({ "kind": "artefact", "artefact": self.artefact })
     }
 
     fn artefact_waiver(&self, justification: &str) -> Value {
@@ -505,7 +585,10 @@ async fn a_repository_waiver_s_review_names_the_records_it_would_cover_without_a
         (status, body),
         (
             StatusCode::OK,
-            json!({ "covers": [{ "record": RECORD, "alsoKnownAs": [ADVISORY, ALSO] }] })
+            json!({
+                "covers": [{ "record": RECORD, "alsoKnownAs": [ADVISORY, ALSO] }],
+                "moreCovered": 0,
+            })
         )
     );
 }
@@ -755,5 +838,104 @@ async fn the_review_of_a_waiver_named_by_a_record_standing_for_several_cves_list
     assert_eq!(
         body["covers"],
         json!([{ "record": SHARED, "alsoKnownAs": [SHARED_CVE, SHARED_ALSO] }])
+    );
+}
+
+#[tokio::test]
+async fn a_waiver_of_a_cve_says_it_covers_what_comes_from_it_alone() {
+    let install = install().await;
+
+    let (_, granted) = install
+        .send(
+            Method::POST,
+            "/api/waivers",
+            Some(install.author),
+            Some(json!({
+                "advisory": GATHERED_CVE,
+                "scope": install.in_the_artefact(),
+                "repository": install.repository,
+                "justification": "Not reachable from the service",
+                "expiresAt": in_days(30),
+            })),
+        )
+        .await;
+
+    assert_eq!(
+        (
+            granted["records"].clone(),
+            granted["coversUpstream"].clone()
+        ),
+        (json!([]), json!(true))
+    );
+}
+
+#[tokio::test]
+async fn the_review_names_the_advisory_found_that_concerns_other_cves_too() {
+    let install = install().await;
+
+    let (_, body) = install
+        .considered(GATHERED_CVE, install.in_the_artefact())
+        .await;
+
+    assert_eq!(
+        (
+            body["leavesOut"].clone(),
+            body["suppressedFindings"].clone()
+        ),
+        (json!([GATHERING]), json!(1))
+    );
+}
+
+#[tokio::test]
+async fn the_review_of_one_finding_leaves_out_nothing_found_on_another_component() {
+    let install = install().await;
+    let on_zlib = json!({ "kind": "finding", "artefact": install.artefact, "component": ZLIB });
+
+    let (_, body) = install.considered(GATHERED_CVE, on_zlib).await;
+
+    assert_eq!(body["leavesOut"], json!([]));
+}
+
+#[tokio::test]
+async fn the_review_names_the_records_found_first_then_ten_and_counts_the_rest() {
+    let install = install().await;
+
+    let (_, body) = install
+        .considered(WIDE_CVE, install.in_the_artefact())
+        .await;
+
+    let named: Vec<&str> = body["covers"]
+        .as_array()
+        .expect("covers")
+        .iter()
+        .filter_map(|covered| covered["record"].as_str())
+        .collect();
+    assert_eq!(
+        (named.len(), named[0], body["moreCovered"].clone()),
+        (11, wide(3_999).as_str(), json!(3_989))
+    );
+}
+
+#[tokio::test]
+async fn refusing_a_cve_only_gathered_with_others_names_ten_of_them_and_counts_the_rest() {
+    let install = install().await;
+
+    let (status, body) = install
+        .considered(GATHERED_BY_MANY_CVE, install.in_the_artefact())
+        .await;
+
+    assert_eq!(
+        (status, body["detail"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!(
+                "CVE-2026-7777 is kept under USN-01-1, USN-02-1, USN-03-1, USN-04-1, USN-05-1, \
+                 USN-06-1, USN-07-1, USN-08-1, USN-09-1, USN-10-1 and 2 more, which also stands for \
+                 CVE-2025-0001, CVE-2025-0002, CVE-2025-0003, CVE-2025-0004, CVE-2025-0005, \
+                 CVE-2025-0006, CVE-2025-0007, CVE-2025-0008, CVE-2025-0009, CVE-2025-0010 and \
+                 1490 more. Waive USN-01-1, USN-02-1, USN-03-1, USN-04-1, USN-05-1, USN-06-1, \
+                 USN-07-1, USN-08-1, USN-09-1, USN-10-1 and 2 more to accept them all."
+            )
+        )
     );
 }

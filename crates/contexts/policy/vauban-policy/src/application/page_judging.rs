@@ -7,7 +7,9 @@ use time::OffsetDateTime;
 use vauban_composition::contract::{
     ArtefactCompositions, AwaitedCompositions, CompositionQuality, Occurrence,
 };
-use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, Matching, PublishedFinding};
+use vauban_intel::contract::{
+    AdvisoryRecords, ArtefactFindings, CurrentAdvisorySet, Matching, PublishedFinding,
+};
 use vauban_registry::contract::Holding;
 
 use super::artefact_judging::{ArtefactJudging, JudgingError, failed, judged_finding, unmatched};
@@ -15,6 +17,7 @@ use super::port::{
     Evidence, InheritedPolicies, KeptVerdict, ProvenanceEvidence, SignedSupply, VerdictCache,
     VerdictKeys, Waivers,
 };
+use super::reaching_waivers::with_waivers_reaching;
 use crate::domain::{ArtefactFacts, Policy, UnevaluableReason, Verdict, VerdictKey, Waiver};
 
 /// How many holdings are judged on inputs read together: it bounds the findings held in memory.
@@ -72,7 +75,7 @@ where
     C: VerdictCache,
     O: ArtefactCompositions,
     N: AwaitedCompositions,
-    F: ArtefactFindings,
+    F: ArtefactFindings + AdvisoryRecords,
     A: CurrentAdvisorySet,
     P: InheritedPolicies,
     W: Waivers,
@@ -181,6 +184,9 @@ where
             let (facts, claims_read_in) = self
                 .on_signed_supply(inherited, facts, &holding.digest, holding.authority)
                 .await?;
+            let facts = with_waivers_reaching(facts, &self.findings)
+                .await
+                .map_err(failed)?;
             let key = VerdictKey {
                 policy_version,
                 waiver_set_version,

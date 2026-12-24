@@ -157,11 +157,16 @@ impl AdvisoryRecords for Feeds {
         let aliasing = |record: &str| NamedRecord {
             id: record.to_owned(),
             aliases: vec!["CVE-2026-1234".to_owned()],
+            upstream: Vec::new(),
         };
         Ok(match id {
             "CVE-2026-1234" => vec![aliasing("GHSA-aaaa-bbbb-cccc"), aliasing("DSA-5000-1")],
             _ => Vec::new(),
         })
+    }
+
+    async fn recorded(&self, _: &[String]) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        unreachable!("no artefact is judged here")
     }
 }
 

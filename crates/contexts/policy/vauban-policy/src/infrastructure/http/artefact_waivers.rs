@@ -14,7 +14,7 @@ use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 use vauban_identity_contract::Sessions;
-use vauban_intel::contract::ArtefactFindings;
+use vauban_intel::contract::{AdvisoryRecords, ArtefactFindings};
 use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
 
@@ -159,7 +159,7 @@ pub async fn read<P, F, W, S>(
 ) -> Response
 where
     P: ArtefactPlacements,
-    F: ArtefactFindings,
+    F: ArtefactFindings + AdvisoryRecords,
     W: Waivers,
     S: Sessions,
 {
@@ -197,7 +197,7 @@ where
 pub fn artefact_waivers_router<P, F, W, S>(api: ArtefactWaiversApi<P, F, W, S>) -> Router
 where
     P: ArtefactPlacements + 'static,
-    F: ArtefactFindings + 'static,
+    F: ArtefactFindings + AdvisoryRecords + 'static,
     W: Waivers + 'static,
     S: Sessions + 'static,
 {

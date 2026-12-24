@@ -15,8 +15,8 @@ use vauban_composition::contract::{
 };
 use vauban_identity_contract::PrincipalId;
 use vauban_intel::contract::{
-    AdvisorySetUnavailable, ArtefactFindings, CurrentAdvisorySet, FindingsUnavailable, Matching,
-    PublishedFinding,
+    AdvisoryRecords, AdvisorySetUnavailable, ArtefactFindings, CurrentAdvisorySet,
+    FindingsUnavailable, Matching, NamedRecord, PublishedFinding,
 };
 use vauban_policy::application::port::{
     Evidence, InheritedPolicies, JudgeArtefact, KeptVerdict, PoliciesError, ProvenanceEvidence,
@@ -314,6 +314,16 @@ impl ArtefactFindings for &Install {
             .filter(|digest| is_answered(digest))
             .map(|digest| (digest.clone(), Install::matching(digest)))
             .collect())
+    }
+}
+
+impl AdvisoryRecords for &Install {
+    async fn named(&self, _: &str) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        unreachable!("only a waiver to grant names an advisory")
+    }
+
+    async fn recorded(&self, _: &[String]) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        Ok(Vec::new())
     }
 }
 

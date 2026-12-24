@@ -24,7 +24,13 @@ describe('GrantForm, translated', () => {
 
   function shown(suppressedFindings: number): string {
     const fixture = TestBed.createComponent(GrantForm);
-    fixture.componentRef.setInput('consequence', { waiver: WAIVER, suppressedFindings });
+    fixture.componentRef.setInput('consequence', {
+      waiver: WAIVER,
+      covers: [],
+      moreCovered: 0,
+      leavesOut: [],
+      suppressedFindings,
+    });
     fixture.detectChanges();
     return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
   }
@@ -50,12 +56,68 @@ describe('GrantForm', () => {
     ({ GrantForm } = await import('./grant-form'));
   });
 
-  function reached(waiver: object): string {
+  function considered(consequence: object): HTMLElement {
     const fixture = TestBed.createComponent(GrantForm);
-    fixture.componentRef.setInput('consequence', { waiver, covers: [], suppressedFindings: 0 });
+    fixture.componentRef.setInput('consequence', {
+      waiver: WAIVER,
+      covers: [],
+      moreCovered: 0,
+      leavesOut: [],
+      suppressedFindings: 0,
+      ...consequence,
+    });
     fixture.detectChanges();
-    return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+    return fixture.nativeElement as HTMLElement;
   }
+
+  function read(page: HTMLElement): string {
+    return (page.textContent ?? '').replace(/\s+/g, ' ');
+  }
+
+  function codes(page: HTMLElement): (string | null)[] {
+    return Array.from(page.querySelectorAll('code')).map((code) => code.textContent);
+  }
+
+  function reached(waiver: object): string {
+    return read(considered({ waiver }));
+  }
+
+  it('says it covers what comes from its advisory alone, published later too', () => {
+    expect(read(considered({}))).toContain(
+      'It also covers any other advisory that comes from CVE-2026-1234 alone, even one published after it is granted, until it expires.',
+    );
+  });
+
+  it('names the advisory it leaves out, which concerns other CVEs too', () => {
+    const page = considered({ leavesOut: ['DSA-5000-1'] });
+
+    expect(read(page)).toContain(
+      'It doesn’t cover DSA-5000-1, which also concerns other CVEs: waive that one by its own id.',
+    );
+    expect(codes(page)).toContain('DSA-5000-1');
+  });
+
+  it('names each advisory it leaves out when there are several', () => {
+    const page = considered({ leavesOut: ['DSA-5000-1', 'DSA-5001-1', 'DSA-5002-1'] });
+
+    expect(read(page)).toContain(
+      'It doesn’t cover DSA-5000-1, DSA-5001-1, or DSA-5002-1, which also concern other CVEs: waive each by its own id.',
+    );
+    expect(codes(page).slice(-3)).toEqual(['DSA-5000-1', 'DSA-5001-1', 'DSA-5002-1']);
+  });
+
+  it('says nothing of leaving out when it leaves out none', () => {
+    expect(read(considered({ leavesOut: [] }))).not.toContain('It doesn’t cover');
+  });
+
+  it('counts the advisories it covers beyond those it names', () => {
+    expect(read(considered({ moreCovered: 3989 }))).toContain(
+      'Covers 3,989 more advisories, none found in what it waives.',
+    );
+    expect(read(considered({ moreCovered: 1 }))).toContain(
+      'Covers 1 more advisory, not found in what it waives.',
+    );
+  });
 
   it('names the repository a waiver on everything a repository holds reaches', () => {
     expect(

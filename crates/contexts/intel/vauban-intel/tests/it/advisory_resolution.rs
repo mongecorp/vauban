@@ -355,6 +355,74 @@ async fn a_record_named_by_one_cve_says_every_other_id_it_stands_for() {
         vec![NamedRecord {
             id: ghsa,
             aliases: vec![waived, other],
+            upstream: Vec::new(),
         }]
+    );
+}
+
+#[tokio::test]
+async fn another_context_reads_the_records_that_come_from_a_cve_and_all_they_come_from() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let feed = unique("feed-a");
+    let waived = format!("CVE-2026-{}", Uuid::now_v7().as_u128() % 10_000_000);
+    let other = format!("CVE-2027-{}", Uuid::now_v7().as_u128() % 10_000_000);
+    let dsa = unique("DSA");
+    kept(
+        &pool,
+        &[(&feed, vec![coming_from(&dsa, &[&waived, &other])])],
+    )
+    .await;
+
+    let named = PostgresAdvisoryResolution::new(pool)
+        .named(&waived)
+        .await
+        .expect("the records are readable");
+
+    assert_eq!(
+        named,
+        vec![NamedRecord {
+            id: dsa,
+            aliases: Vec::new(),
+            upstream: vec![waived, other],
+        }]
+    );
+}
+
+#[tokio::test]
+async fn another_context_reads_the_records_of_findings_by_their_ids_in_every_feed() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (first, second) = (unique("feed-a"), unique("feed-b"));
+    let (alpine, debian) = (unique("ALPINE"), unique("DEBIAN"));
+    kept(
+        &pool,
+        &[
+            (&first, vec![coming_from(&alpine, &["CVE-2026-1"])]),
+            (&second, vec![record(&debian, &["CVE-2026-2"])]),
+        ],
+    )
+    .await;
+
+    let mut recorded = PostgresAdvisoryResolution::new(pool)
+        .recorded(&[debian.clone(), alpine.clone(), unique("ABSENT")])
+        .await
+        .expect("the records are readable");
+    recorded.sort_by(|one, other| one.id.cmp(&other.id));
+
+    assert_eq!(
+        recorded,
+        [
+            NamedRecord {
+                id: alpine,
+                aliases: Vec::new(),
+                upstream: vec!["CVE-2026-1".to_owned()],
+            },
+            NamedRecord {
+                id: debian,
+                aliases: vec!["CVE-2026-2".to_owned()],
+                upstream: Vec::new(),
+            },
+        ]
     );
 }

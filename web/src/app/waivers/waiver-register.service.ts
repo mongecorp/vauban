@@ -79,6 +79,8 @@ export class WaiverRegister {
     this.consequence.set({
       waiver,
       covers: sent.answer.covers,
+      moreCovered: sent.answer.moreCovered,
+      leavesOut: sent.answer.leavesOut,
       suppressedFindings: sent.answer.suppressedFindings,
     });
   }
