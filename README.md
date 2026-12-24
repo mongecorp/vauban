@@ -750,10 +750,12 @@ rule = { kind = "advisory_data_staleness", maximum_age_hours = 48 }
 
 With `accepts_signed_supply = true` beside `refuses_partial`, `composition_quality` lets an SBOM
 stand in for a composition Vauban could not read: one its publisher pushed as a referrer of the
-artefact and signed, by a signer or a key the artefact's repository trusts. The artefact is judged
-on what the first such SBOM claims, and the verdict, like any refusal, names that SBOM and its
-signer. A component it claims that Vauban compares with no advisory counts as read only in part,
-which `refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing. A
+artefact and signed, by a signer or a key the artefact's repository trusts. Where it has several,
+the artefact is judged on what the first such SBOM to be recorded claims. Its page says the
+composition was supplied, names that SBOM's signer or key, and leads to the SBOM; beside each
+repository's verdict it says whether that repository judged on it, and a denial names it too. A
+component it claims that Vauban compares with no advisory counts as read only in part, which
+`refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing. A
 repository where a licence rule is in force judges no artefact on an SBOM, which names no licence.
 Turn it on once every `serve` runs this release, which
 `kubectl -n vauban rollout status deployment/vauban-serve` reports as rolled out; until then, an
