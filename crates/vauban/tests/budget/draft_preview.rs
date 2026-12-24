@@ -17,7 +17,8 @@ use vauban_policy::application::port::{
     JudgePreviewPage, Policies, PolicyPreviews, PreviewDraft, RepositoryNames, RepositoryNamesError,
 };
 use vauban_policy::application::{
-    ArtefactJudging, CurrentVerdictKeys, DraftPreview, PREVIEW_PAGE, PreviewPages, PreviewProgress,
+    ArtefactJudging, CurrentVerdictKeys, DraftPreview, PREVIEW_PAGE, PoliciesUnderNames,
+    PreviewPages, PreviewProgress,
 };
 use vauban_policy::domain::{AuthoredRule, Policy, Rule};
 use vauban_policy::infrastructure::postgres::{
@@ -97,7 +98,7 @@ async fn a_repository_holding_many(pool: &PgPool) -> (Uuid, String) {
     (id, REPOSITORY.to_owned())
 }
 
-struct Declared(Vec<(Uuid, String)>);
+pub struct Declared(pub Vec<(Uuid, String)>);
 
 impl RepositoryNames for Declared {
     async fn declared(&self) -> Result<Vec<(Uuid, String)>, RepositoryNamesError> {
@@ -177,7 +178,10 @@ fn preview_pages(pool: &PgPool, declared: (Uuid, String)) -> impl JudgePreviewPa
             awaited: NoneAwaited,
             findings: PostgresFindings::new(pool.clone()),
             advisory_set: PostgresAdvisorySets::new(pool.clone()),
-            policies: PostgresPolicies::new(pool.clone()),
+            policies: PoliciesUnderNames {
+                policies: PostgresPolicies::new(pool.clone()),
+                names: Declared(Vec::new()),
+            },
             waivers: PostgresWaivers::new(pool.clone()),
             provenance: NothingVerified,
         },

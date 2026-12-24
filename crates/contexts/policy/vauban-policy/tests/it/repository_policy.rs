@@ -2,7 +2,9 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
 use vauban_composition::contract::{CompositionQuality, UnknownReason};
-use vauban_policy::domain::{ArtefactFacts, AuthoredRule, Policy, Rule, Verdict, VerdictKey};
+use vauban_policy::domain::{
+    ArtefactFacts, AuthoredRule, InheritedPolicy, Policy, Rule, Verdict, VerdictKey,
+};
 use vauban_provenance::contract::ProvenanceRead;
 use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
@@ -52,25 +54,31 @@ fn signature_required_except_in(repositories: &[&str]) -> Policy {
     .expect("one rule")
 }
 
+/// The rules a repository declared as `name` inherits where a signature is required except in
+/// `exempted`.
+fn as_declared(exempted: &[&str], name: &str) -> Policy {
+    InheritedPolicy::new(signature_required_except_in(exempted), []).by_declared(name)
+}
+
 fn is_refused(verdict: Verdict) -> bool {
     matches!(verdict, Verdict::NonCompliant { .. })
 }
 
 #[test]
 fn a_repository_inherits_every_rule_of_the_policy() {
-    let policy = signature_required_except_in(&[]).for_repository("team/app");
+    let policy = as_declared(&[], "team/app");
     assert!(is_refused(policy.judge(key(), &unsigned_facts(), NOW)));
 }
 
 #[test]
 fn a_rule_disabled_for_a_repository_does_not_judge_its_artefacts() {
-    let policy = signature_required_except_in(&["team/sandbox"]).for_repository("team/sandbox");
+    let policy = as_declared(&["team/sandbox"], "team/sandbox");
     assert!(!is_refused(policy.judge(key(), &unsigned_facts(), NOW)));
 }
 
 #[test]
 fn a_rule_disabled_for_one_repository_still_judges_the_others() {
-    let policy = signature_required_except_in(&["team/sandbox"]).for_repository("team/app");
+    let policy = as_declared(&["team/sandbox"], "team/app");
     assert!(is_refused(policy.judge(key(), &unsigned_facts(), NOW)));
 }
 
@@ -81,9 +89,8 @@ const TEAM_APP: Uuid = Uuid::from_u128(2);
 /// where a signature is required except in `exempted`.
 fn is_refused_in(repository: &str, authority: Uuid, exempted: &[&str]) -> bool {
     let declared = [(HUB, "hub".to_owned()), (TEAM_APP, "team/app".to_owned())];
-    let policy = signature_required_except_in(exempted)
-        .knowing(declared)
-        .for_reached(repository, authority);
+    let policy = InheritedPolicy::new(signature_required_except_in(exempted), declared);
+    let policy = policy.by_reached(repository, authority);
     is_refused(policy.judge(key(), &unsigned_facts(), NOW))
 }
 

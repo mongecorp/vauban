@@ -2,11 +2,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use time::macros::datetime;
 use uuid::Uuid;
-use vauban_policy::application::InheritedPolicies;
+use vauban_policy::application::PoliciesUnderNames;
 use vauban_policy::application::port::{
-    Policies, PoliciesError, RepositoryNames, RepositoryNamesError,
+    InheritedPolicies, Policies, PoliciesError, RepositoryNames, RepositoryNamesError,
 };
-use vauban_policy::domain::{AuthoredRule, Policy, Rule};
+use vauban_policy::domain::{AuthoredRule, InheritedPolicy, Policy, Rule};
 
 /// A signature required at version 3, except in the repositories named.
 struct InForce(Vec<String>);
@@ -51,9 +51,12 @@ impl RepositoryNames for &Declared {
     }
 }
 
-async fn inherited(exempted: &[&str], names: &Declared) -> Result<(i64, Policy), PoliciesError> {
+async fn inherited(
+    exempted: &[&str],
+    names: &Declared,
+) -> Result<(i64, InheritedPolicy), PoliciesError> {
     let exempted = exempted.iter().map(|name| (*name).to_owned()).collect();
-    let policies = InheritedPolicies {
+    let policies = PoliciesUnderNames {
         policies: InForce(exempted),
         names,
     };
@@ -66,7 +69,7 @@ async fn a_rule_disabled_for_a_declared_repository_is_not_inherited_by_what_is_r
         .await
         .expect("the policy is readable");
 
-    let rules = policy.for_reached("hub/library/nginx", HUB).rules().len();
+    let rules = policy.by_reached("hub/library/nginx", HUB).rules().len();
     assert_eq!((version, rules), (3, 0));
 }
 

@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use vauban_composition::infrastructure::{PostgresCompositionRecords, StoredAwaitedCompositions};
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
 use vauban_policy::application::{
-    ArtefactJudging, CurrentVerdictKeys, InheritedPolicies, ReleasedReevaluation,
+    ArtefactJudging, CurrentVerdictKeys, PoliciesUnderNames, ReleasedReevaluation,
 };
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresReevaluations, PostgresVerdictCache, PostgresVersionsInForce,
@@ -51,7 +51,7 @@ pub type Judging = ArtefactJudging<
     StoredAwaitedCompositions<PostgresPlacements, InstalledManifests, PostgresCompositionRecords>,
     PostgresFindings,
     PostgresAdvisorySets,
-    InheritedPolicies<PostgresPolicies, DeclaredRepositories>,
+    PoliciesUnderNames<PostgresPolicies, DeclaredRepositories>,
     PostgresWaivers,
     StandingEvidence<
         StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>,
@@ -75,7 +75,7 @@ pub fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging 
         ),
         findings: PostgresFindings::new(pool.clone()),
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
-        policies: InheritedPolicies {
+        policies: PoliciesUnderNames {
             policies: PostgresPolicies::new(pool.clone()),
             names: DeclaredRepositories(PostgresRepositories::new(pool.clone())),
         },

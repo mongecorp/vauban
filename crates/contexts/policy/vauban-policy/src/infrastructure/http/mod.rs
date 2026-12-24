@@ -17,7 +17,7 @@ pub use advisory_sets::{ADVISORY_SET_CHANGES, AdvisorySetChangesApi, advisory_se
 pub use artefact_verdicts::{ArtefactVerdictsApi, artefact_verdicts_router};
 pub use artefact_waivers::{ArtefactWaiversApi, artefact_waivers_router};
 pub use denials::{DENIAL, DenialsApi, denials_router};
-pub use policy::{POLICY, PolicyApi, policy_router};
+pub use policy::{InheritedRulesApi, POLICY, PolicyApi, inherited_rules_router, policy_router};
 pub use policy_previews::{
     POLICY_PREVIEW, POLICY_PREVIEWS, PolicyPreviewsApi, policy_previews_router,
 };
