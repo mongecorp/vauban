@@ -47,6 +47,7 @@ mod oci_remote_indexes;
 mod oci_remote_layers;
 mod oci_retirement;
 mod oci_upstream_redirects;
+mod oci_upstream_tags;
 mod oci_virtual;
 mod package_deprecation;
 mod package_download;

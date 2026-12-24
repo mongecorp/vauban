@@ -2942,9 +2942,10 @@ export interface components {
             pulledRecently?: number | null;
             /** Format: int64 */
             refused: number;
-            /** @description Each declared repository the draft refuses an artefact from. */
+            /** @description Each declared repository the draft refuses an artefact from that its reader may read. */
             refusedByRepository: components["schemas"]["RepositoryRefusalsView"][];
             refusedByRule: components["schemas"]["RuleRefusalsView"][];
+            refusedElsewhere?: components["schemas"]["RefusedElsewhereView"] | null;
             /** Format: int64 */
             released: number;
             /** @description The draft's rules, as they would be put in force. */
@@ -3233,6 +3234,13 @@ export interface components {
              *     its own verdict.
              */
             images?: components["schemas"]["ImageVerdictView"][] | null;
+        };
+        /** @description What the draft refuses in the repositories its reader may not read, counted together. */
+        RefusedElsewhereView: {
+            /** Format: int64 */
+            artefacts: number;
+            /** Format: int64 */
+            repositories: number;
         };
         RegisteredAdvisoryLinks: {
             /** @description What the advisory affects, artefact by artefact, among what the caller may read. */

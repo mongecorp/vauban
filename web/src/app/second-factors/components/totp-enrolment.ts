@@ -99,6 +99,7 @@ const WRONG_CODE = 'urn:vauban:problem:totp-code-wrong';
     @if (otherRefusal(); as refusal) {
       <vb-refusal class="mt-2 block" [problem]="refusal" />
     }
+    <p role="status" class="text-sm">{{ addedSaid() }}</p>
   `,
 })
 export class TotpEnrolment {
@@ -112,6 +113,8 @@ export class TotpEnrolment {
   protected readonly awaiting = signal<TotpEnrolmentView | undefined>(undefined);
   private readonly refusal = signal<Problem | undefined>(undefined);
   protected readonly isWaiting = signal(false);
+  /** That an authenticator app was added, said once the focus has landed; nothing before. */
+  protected readonly addedSaid = signal('');
   protected readonly codeRefusal = computed(() => {
     const refusal = this.refusal();
     return refusal?.type === WRONG_CODE ? refusal.detail : undefined;
@@ -136,10 +139,11 @@ export class TotpEnrolment {
             return;
           }
           const { name, code } = field().value();
-          const refusal = await this.own.confirmTotp(awaiting, code, name);
-          this.refusal.set(refusal);
-          if (refusal === undefined) {
+          const enrolment = await this.own.confirmTotp(awaiting, code, name);
+          this.refusal.set('problem' in enrolment ? enrolment.problem : undefined);
+          if ('isWithRecoveryCodes' in enrolment) {
             this.awaiting.set(undefined);
+            this.added(name, enrolment.isWithRecoveryCodes);
           }
         },
       },
@@ -155,6 +159,7 @@ export class TotpEnrolment {
     if (this.isWaiting()) {
       return;
     }
+    this.addedSaid.set('');
     this.isWaiting.set(true);
     const begun = await this.own.beginTotp(this.offered());
     this.isWaiting.set(false);
@@ -163,5 +168,18 @@ export class TotpEnrolment {
       this.awaiting.set(begun.answer);
       afterNextRender(() => this.name()?.nativeElement.focus(), { injector: this.injector });
     }
+  }
+
+  /** Puts focus back on adding another, unless recovery codes came with it, then says it. */
+  private added(name: string, isWithRecoveryCodes: boolean) {
+    afterNextRender(
+      () => {
+        if (!isWithRecoveryCodes) {
+          this.addApp()?.nativeElement.focus();
+        }
+        this.addedSaid.set($localize`:@@totp.added:Authenticator app “${name}:name:” added.`);
+      },
+      { injector: this.injector },
+    );
   }
 }

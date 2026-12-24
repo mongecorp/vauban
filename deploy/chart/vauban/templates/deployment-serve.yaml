@@ -98,6 +98,8 @@ spec:
               value: {{ .upstreamDownloads | int64 | quote }}
             - name: VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS
               value: {{ .npmPackumentRefreshSeconds | int64 | quote }}
+            - name: VAUBAN_OCI_TAG_REFRESH_SECONDS
+              value: {{ .ociTagRefreshSeconds | int64 | quote }}
             {{- if .npmUpstreamCredentialsSecret.name }}
             - name: VAUBAN_NPM_UPSTREAM_CREDENTIALS
               value: /var/run/vauban/npm-upstream/.npmrc
