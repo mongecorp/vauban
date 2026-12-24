@@ -23,7 +23,7 @@ pub async fn ask_tag_refresh(
     reference: &str,
     interval: Option<Duration>,
 ) {
-    let (Some(interval), Some(_)) = (interval, repository.upstream()) else {
+    let (Some(interval), Some(_)) = (interval, repository.fetches_from()) else {
         return;
     };
     let Ok(tag) = reference.parse::<TagName>() else {
@@ -59,7 +59,7 @@ impl<U: TagUpstream> UpstreamTagRefresh<U> {
         repository: &Repository,
         tag: &TagName,
     ) -> Result<(), ManifestsError> {
-        let (Some(interval), Some(upstream)) = (self.interval, repository.upstream()) else {
+        let (Some(interval), Some(upstream)) = (self.interval, repository.fetches_from()) else {
             return Ok(());
         };
         if repository.rules().is_immutable {

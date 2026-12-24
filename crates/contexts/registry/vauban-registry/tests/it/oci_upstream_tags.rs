@@ -287,3 +287,27 @@ async fn learns_where_a_tag_points_from_the_manifest_when_the_upstream_names_no_
 
     assert_eq!(learnt(&mirror).await, Some(moved));
 }
+
+#[tokio::test]
+async fn asks_nothing_for_a_tag_of_a_retired_remote() {
+    let (_, mirror, _, _) = mirrored().await;
+    aged(&mirror).await;
+    mirror.retire().await;
+
+    mirror.manifest("v1").await;
+
+    assert_eq!(refreshes_asked(&mirror).await, 0);
+}
+
+#[tokio::test]
+async fn asks_the_upstream_nothing_for_a_remote_retired_after_the_ask() {
+    let (_, mirror, served, _) = mirrored().await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    mirror.retire().await;
+    let asked_upstream = served.requests();
+
+    delivered(&mirror).await;
+
+    assert_eq!(served.requests(), asked_upstream);
+}
