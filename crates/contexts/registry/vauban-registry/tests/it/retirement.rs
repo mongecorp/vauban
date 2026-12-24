@@ -124,6 +124,10 @@ impl Repositories for Kept {
         Ok(())
     }
 
+    async fn declare_itself(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("retirement declares nothing")
+    }
+
     async fn set_upstream(
         &self,
         _: &RepositoryName,

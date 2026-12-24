@@ -8,7 +8,8 @@ use vauban_ecosystem::contract::Ecosystem;
 
 use crate::application::port::{Repositories, RepositoriesError};
 use crate::contract::{
-    ENFORCEMENT_ENABLED, EnforcementEnabled, REPOSITORY_HOLDINGS_CHANGED, RepositoryHoldingsChanged,
+    ENFORCEMENT_ENABLED, EnforcementEnabled, REPOSITORY_DECLARED_ITSELF,
+    REPOSITORY_HOLDINGS_CHANGED, RepositoryDeclaredItself, RepositoryHoldingsChanged,
 };
 use crate::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, Upstream,
@@ -184,6 +185,36 @@ impl Repositories for PostgresRepositories {
         self.set_retirement(name, false).await
     }
 
+    async fn declare_itself(&self, name: &RepositoryName) -> Result<(), RepositoriesError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let changed = sqlx::query!(
+            "UPDATE repository AS held
+             SET declared_by = NULL, is_retired = false,
+                 is_enforcement_enabled = declaring.is_enforcement_enabled
+             FROM repository AS declaring
+             WHERE held.name = $1 AND declaring.id = held.declared_by",
+            name.to_string(),
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?
+        .rows_affected();
+        if changed > 0 {
+            let repository = name.to_string();
+            let declared = RepositoryDeclaredItself {
+                repository: repository.clone(),
+            };
+            vauban_outbox::enqueue(&mut transaction, REPOSITORY_DECLARED_ITSELF, &declared)
+                .await
+                .map_err(unavailable)?;
+            let holdings = RepositoryHoldingsChanged { repository };
+            vauban_outbox::enqueue(&mut transaction, REPOSITORY_HOLDINGS_CHANGED, &holdings)
+                .await
+                .map_err(unavailable)?;
+        }
+        transaction.commit().await.map_err(unavailable)
+    }
+
     async fn set_upstream(
         &self,
         name: &RepositoryName,
@@ -309,10 +340,7 @@ impl Repositories for PostgresRepositories {
         let rows = sqlx::query!(
             "SELECT held.name, ruling.keep_days, ruling.keep_last
              FROM repository AS held
-             JOIN repository AS ruling
-               ON ruling.id = CASE WHEN held.keep_days IS NULL AND held.keep_last IS NULL
-                                   THEN coalesce(held.declared_by, held.id)
-                                   ELSE held.id END
+             JOIN repository AS ruling ON ruling.id = coalesce(held.declared_by, held.id)
              WHERE ruling.keep_days IS NOT NULL OR ruling.keep_last IS NOT NULL"
         )
         .fetch_all(&self.pool)

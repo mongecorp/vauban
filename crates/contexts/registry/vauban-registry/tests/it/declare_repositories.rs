@@ -4,7 +4,9 @@ use crate::oci::{Accounted, RecordingTrail};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_registry::application::port::Repositories;
 use vauban_registry::application::{DeclarationError, declare_repositories};
-use vauban_registry::contract::{ENFORCEMENT_ENABLED, REPOSITORY_HOLDINGS_CHANGED};
+use vauban_registry::contract::{
+    ENFORCEMENT_ENABLED, REPOSITORY_DECLARED_ITSELF, REPOSITORY_HOLDINGS_CHANGED,
+};
 use vauban_registry::domain::{
     DeclaredKind, Repository, RepositoryDeclaration, RepositoryKind, RepositoryName,
     RepositoryRules,
@@ -488,12 +490,12 @@ async fn accounts_for_nothing_when_the_members_declared_are_the_ones_kept() {
     assert_eq!(trail.accounted(), []);
 }
 
-/// How many times the outbox says what `repository` holds changed as a whole.
-async fn published_repository_holdings_changes(repository: &RepositoryName) -> i64 {
+/// How many events of `topic` the outbox holds about `repository`.
+async fn published(topic: &str, repository: &RepositoryName) -> i64 {
     sqlx::query_scalar(
         "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'repository' = $2",
     )
-    .bind(REPOSITORY_HOLDINGS_CHANGED)
+    .bind(topic)
     .bind(repository.to_string())
     .fetch_one(&pool().await)
     .await
@@ -511,7 +513,7 @@ async fn declaring_a_repository_immutable_publishes_that_its_holdings_changed() 
     declare_repositories(&repositories, &RecordingTrail::default(), &[declared])
         .await
         .unwrap();
-    assert_eq!(published_repository_holdings_changes(&name).await, 1);
+    assert_eq!(published(REPOSITORY_HOLDINGS_CHANGED, &name).await, 1);
 }
 
 #[tokio::test]
@@ -529,7 +531,7 @@ async fn declaring_again_with_the_same_release_rule_publishes_no_holdings_change
     declare_repositories(&repositories, &RecordingTrail::default(), &[declared])
         .await
         .unwrap();
-    assert_eq!(published_repository_holdings_changes(&name).await, 0);
+    assert_eq!(published(REPOSITORY_HOLDINGS_CHANGED, &name).await, 0);
 }
 
 #[tokio::test]
@@ -628,21 +630,113 @@ async fn declare(repositories: &PostgresRepositories, declared: &str) {
         .expect("the declaration is accepted");
 }
 
-#[tokio::test]
-async fn a_repository_reached_below_a_remote_stays_below_it_once_declared_itself() {
-    let repositories = repositories().await;
+/// A remote of a whole registry declared under `rules`, and a repository reached below it.
+async fn reached_below_a_remote(
+    repositories: &PostgresRepositories,
+    rules: &str,
+) -> (RepositoryName, RepositoryName) {
     let remote = unique_name();
-    declare(&repositories, &format!("{remote}=registry.example")).await;
-    let remote = repositories.find(&remote).await.unwrap().expect("declared");
-    let name: RepositoryName = format!("{}/app", remote.name()).parse().unwrap();
-    let upstream = remote.upstream().expect("a remote's").below("app");
-    let reached = Repository::remote(name.clone(), Ecosystem::Oci, upstream).below(&remote);
+    declare(repositories, &format!("{remote}=registry.example{rules}")).await;
+    let kept = repositories.find(&remote).await.unwrap().expect("declared");
+    let name: RepositoryName = format!("{remote}/app").parse().unwrap();
+    let upstream = kept.upstream().expect("a remote's").below("app");
+    let reached = Repository::remote(name.clone(), Ecosystem::Oci, upstream).below(&kept);
     repositories.create(&reached).await.unwrap();
+    (remote, name)
+}
+
+#[tokio::test]
+async fn a_repository_reached_below_a_remote_answers_to_its_own_line_once_declared_itself() {
+    let repositories = repositories().await;
+    let (_, name) = reached_below_a_remote(&repositories, "").await;
 
     declare(&repositories, &format!("{name}=registry.example/app")).await;
 
     let kept = repositories.find(&name).await.unwrap().expect("kept");
-    assert_eq!(kept.declared_by(), Some(remote.id()));
+    assert_eq!(kept.authority(), kept.id());
+}
+
+#[tokio::test]
+async fn a_line_silent_on_enforcement_leaves_a_repository_enforcing_policy_as_its_remote_did() {
+    let repositories = repositories().await;
+    let (_, name) = reached_below_a_remote(&repositories, ";enforce").await;
+
+    declare(&repositories, &format!("{name}=registry.example/app")).await;
+
+    let kept = repositories.find(&name).await.unwrap().expect("kept");
+    assert_eq!(
+        (kept.declared_by(), kept.is_enforcement_enabled()),
+        (None, true)
+    );
+}
+
+#[tokio::test]
+async fn a_line_silent_on_enforcement_keeps_what_was_in_force_before_the_remote_s_line_changed() {
+    let repositories = repositories().await;
+    let (remote, name) = reached_below_a_remote(&repositories, ";enforce").await;
+
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        &[
+            declared(&format!("{remote}=registry.example;enforce=off")),
+            declared(&format!("{name}=registry.example/app")),
+        ],
+    )
+    .await
+    .unwrap();
+
+    assert!(is_enforcing(&repositories, &name).await);
+}
+
+#[tokio::test]
+async fn a_repository_reached_below_a_retired_remote_is_in_service_once_declared_itself() {
+    let repositories = repositories().await;
+    let (remote, name) = reached_below_a_remote(&repositories, "").await;
+    repositories.retire(&remote).await.unwrap();
+
+    declare(&repositories, &format!("{name}=registry.example/app")).await;
+
+    let kept = repositories.find(&name).await.unwrap().expect("kept");
+    assert!(!kept.is_retired());
+}
+
+#[tokio::test]
+async fn accounts_once_for_a_repository_reached_below_a_remote_then_declared_itself() {
+    let repositories = repositories().await;
+    let (_, name) = reached_below_a_remote(&repositories, "").await;
+    let line = [declared(&format!("{name}=registry.example/app"))];
+    let trail = RecordingTrail::default();
+
+    declare_repositories(&repositories, &trail, &line)
+        .await
+        .unwrap();
+    declare_repositories(&repositories, &trail, &line)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        trail.accounted(),
+        [Accounted::DeclaredItself {
+            repository: name.to_string(),
+        }]
+    );
+}
+
+#[tokio::test]
+async fn publishes_that_a_repository_reached_below_a_remote_was_declared_itself() {
+    let repositories = repositories().await;
+    let (_, name) = reached_below_a_remote(&repositories, "").await;
+
+    declare(&repositories, &format!("{name}=registry.example/app")).await;
+
+    assert_eq!(
+        (
+            published(REPOSITORY_DECLARED_ITSELF, &name).await,
+            published(REPOSITORY_HOLDINGS_CHANGED, &name).await
+        ),
+        (1, 1)
+    );
 }
 
 #[tokio::test]

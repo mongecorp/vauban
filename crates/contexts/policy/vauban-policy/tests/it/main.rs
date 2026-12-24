@@ -9,6 +9,7 @@ mod attachments_read;
 mod attachments_served;
 mod changed_findings;
 mod decide_among;
+mod declared_itself;
 mod denial_reading;
 mod denials_api;
 mod draft_preview;

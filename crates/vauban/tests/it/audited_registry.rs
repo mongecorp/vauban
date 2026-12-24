@@ -641,6 +641,25 @@ async fn enforcement_declared_in_configuration_is_audited_against_the_system() {
 }
 
 #[tokio::test]
+async fn a_repository_below_a_remote_declared_itself_is_audited_against_the_system() {
+    let pool = audit_writer().await;
+    let repository = released();
+    trail(grants().await, &pool)
+        .declared_itself(&repository)
+        .await;
+    assert_eq!(
+        recorded_for(&pool, &repository).await,
+        [(
+            uuid::Uuid::max(),
+            "set_policy".to_owned(),
+            "repository_declared_itself".to_owned(),
+            None,
+            "permitted".to_owned(),
+        )]
+    );
+}
+
+#[tokio::test]
 async fn retiring_a_repository_no_longer_declared_is_audited_against_the_system() {
     let pool = audit_writer().await;
     let repository = released();

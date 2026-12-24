@@ -17,15 +17,11 @@ const VIRTUAL: &str = "all";
 
 /// [`MIRROR`], a remote of a whole registry holding one unsigned image, `app`, where a signature is
 /// required except in `exempted`.
-async fn requiring_a_signature_except_in(exempted: &[&str]) -> Mirroring {
+pub async fn requiring_a_signature_except_in(exempted: &[&str]) -> Mirroring {
     let (upstream, _) = Upstream::holding_an_image();
     let mirroring = Mirroring::of(upstream, &OwnSigstore::new()).await;
+    of_the_whole_upstream(&mirroring).await;
     let pool = mirroring.registry.database.pool().await;
-    sqlx::query("UPDATE repository SET upstream = replace(upstream, '/app', '') WHERE name = $1")
-        .bind(MIRROR)
-        .execute(&pool)
-        .await
-        .expect("the remote is of the whole upstream");
     let signed = AuthoredRule {
         id: "signed".to_owned(),
         author: "operator".to_owned(),
@@ -40,6 +36,15 @@ async fn requiring_a_signature_except_in(exempted: &[&str]) -> Mirroring {
         .await
         .expect("the policy is kept");
     mirroring
+}
+
+/// Makes [`MIRROR`] a remote of the whole upstream, and not of its one image.
+pub async fn of_the_whole_upstream(mirroring: &Mirroring) {
+    sqlx::query("UPDATE repository SET upstream = replace(upstream, '/app', '') WHERE name = $1")
+        .bind(MIRROR)
+        .execute(&mirroring.registry.database.pool().await)
+        .await
+        .expect("the remote is of the whole upstream");
 }
 
 /// Declares [`VIRTUAL`] over [`MIRROR`], enforcing policy too.

@@ -286,6 +286,10 @@ impl Repositories for Declared {
         unreachable!("nothing is retired here")
     }
 
+    async fn declare_itself(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("nothing is declared here")
+    }
+
     async fn set_upstream(
         &self,
         _: &RepositoryName,

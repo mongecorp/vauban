@@ -51,6 +51,15 @@ pub struct EnforcementEnabled {
     pub repository: String,
 }
 
+/// The outbox topic of [`RepositoryDeclaredItself`].
+pub const REPOSITORY_DECLARED_ITSELF: &str = "repository.declared_itself";
+
+/// A repository reached below a declared one answers to a declaration of its own from now on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryDeclaredItself {
+    pub repository: String,
+}
+
 /// The manifest media types the registry pulls through and promotes: OCI's and Docker's.
 pub const OCI_MANIFEST_TYPES: [&str; 4] = [
     "application/vnd.oci.image.index.v1+json",
@@ -198,8 +207,8 @@ pub struct HoldingsChanged {
 /// The outbox topic of [`RepositoryHoldingsChanged`].
 pub const REPOSITORY_HOLDINGS_CHANGED: &str = "repository.holdings_changed";
 
-/// Every holding under the declared repository changed at once: it became, or stopped being,
-/// immutable.
+/// Every holding under the repository changed at once: it became, or stopped being, immutable, or
+/// was declared itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepositoryHoldingsChanged {
     pub repository: String,

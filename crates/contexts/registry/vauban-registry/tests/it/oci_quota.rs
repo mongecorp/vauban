@@ -247,6 +247,30 @@ async fn an_image_below_a_remote_declared_with_a_quota_of_its_own_counts_against
 }
 
 #[tokio::test]
+async fn an_image_below_a_remote_declared_with_no_quota_is_bounded_by_none() {
+    let full = FullRemote::start().await;
+    full.remote.manifest_below(&full.other, "1.0").await;
+    let below = format!("{}/{}", full.remote.name, full.other);
+    let upstream = full.served.repository_url(&full.other);
+    Registry::declaring_all(&[format!("{below}={upstream}")]).await;
+
+    let response = full.remote.manifest_below(&full.other, "1.0").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_remote_s_usage_leaves_out_an_image_below_it_with_a_line_of_its_own() {
+    let full = FullRemote::start().await;
+    let below = format!("{}/{}", full.remote.name, full.held);
+    let upstream = full.served.repository_url(&full.held);
+
+    Registry::declaring_all(&[format!("{below}={upstream}")]).await;
+
+    assert_eq!(full.remote.usage().await, 0);
+}
+
+#[tokio::test]
 async fn a_remote_s_usage_counts_the_images_held_below_it() {
     let full = FullRemote::start().await;
 

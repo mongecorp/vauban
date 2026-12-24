@@ -145,6 +145,10 @@ impl Repositories for Kept {
         unreachable!("nothing is retired here")
     }
 
+    async fn declare_itself(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
+        unreachable!("nothing is declared here")
+    }
+
     async fn set_upstream(
         &self,
         _: &RepositoryName,
@@ -261,6 +265,10 @@ impl AuditTrail for Trail {
     }
 
     async fn enforcement_declared(&self, _: &Repository, _: bool) {
+        unreachable!("the screen declares nothing")
+    }
+
+    async fn declared_itself(&self, _: &Repository) {
         unreachable!("the screen declares nothing")
     }
 

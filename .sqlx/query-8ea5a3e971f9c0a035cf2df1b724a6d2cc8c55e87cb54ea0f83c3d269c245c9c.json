@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT held.name, ruling.keep_days, ruling.keep_last\n             FROM repository AS held\n             JOIN repository AS ruling\n               ON ruling.id = CASE WHEN held.keep_days IS NULL AND held.keep_last IS NULL\n                                   THEN coalesce(held.declared_by, held.id)\n                                   ELSE held.id END\n             WHERE ruling.keep_days IS NOT NULL OR ruling.keep_last IS NOT NULL",
+  "query": "SELECT held.name, ruling.keep_days, ruling.keep_last\n             FROM repository AS held\n             JOIN repository AS ruling ON ruling.id = coalesce(held.declared_by, held.id)\n             WHERE ruling.keep_days IS NOT NULL OR ruling.keep_last IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -46,5 +46,5 @@
       true
     ]
   },
-  "hash": "8e928713ed56fef5e8b3a95bc5e5cf9981bac1ffa1d3d1f05d2eb3a7a15af2a0"
+  "hash": "8ea5a3e971f9c0a035cf2df1b724a6d2cc8c55e87cb54ea0f83c3d269c245c9c"
 }

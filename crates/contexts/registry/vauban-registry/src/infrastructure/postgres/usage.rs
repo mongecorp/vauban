@@ -27,10 +27,7 @@ pub(super) async fn quota_held(
     let bounding = sqlx::query!(
         r#"SELECT bounding.name, bounding.quota_bytes AS "quota_bytes!"
            FROM repository AS held
-           JOIN repository AS bounding
-             ON bounding.id = CASE WHEN held.quota_bytes IS NULL
-                                   THEN coalesce(held.declared_by, held.id)
-                                   ELSE held.id END
+           JOIN repository AS bounding ON bounding.id = coalesce(held.declared_by, held.id)
            WHERE held.name = $1 AND bounding.quota_bytes IS NOT NULL
            FOR UPDATE OF bounding"#,
         repository

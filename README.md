@@ -1115,9 +1115,22 @@ A remote of a whole registry, or of everything below a path, holds each image in
 own below it, and its `keep-days` and `keep-last` apply to each: `dockerhub=registry-1.docker.io;keep-last=20`
 keeps the twenty images fetched last of `dockerhub/library/alpine`, and twenty of `dockerhub/library/nginx`.
 Its `quota` counts everything held below it together: once it is reached, an image not held yet is
-refused, and what is held is still served. An image below it that is declared too, with a retention or
-a quota of its own, follows that instead. An image `maintain` deletes from a remote is fetched again
+refused, and what is held is still served. An image `maintain` deletes from a remote is fetched again
 when it is next asked for, as long as its upstream still has it.
+
+A path below such a remote may have a line of its own, as
+`dockerhub/library/alpine=registry-1.docker.io/library/alpine;keep-last=5`. Everything about it is
+then its own, whether or not an image was held there first: who may do what in it is what its line, or
+its entry in the access declared apart, says, and whether policy is enforced, its retention and its
+quota are what its line says. What they leave out isn't taken from the remote, with two exceptions,
+for a path an image was held in before: a line silent on `enforce` leaves enforcement as it was, and
+the path goes on trusting [whom the remote trusted](#naming-whom-a-repository-trusts), which the list
+can't say. Both are taken when the line is added, or at the upgrade for a line already there, and are
+the path's own from then on: the remote's may change later without it.
+
+The path counts in no quota but its own, and is covered by the waivers granted under it, not by the
+remote's. Retiring the remote leaves it in service. Taking its own line away retires it, as any other
+repository, and doesn't put it back below the remote: add the line again to return it to service.
 
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository
@@ -1319,8 +1332,9 @@ first sign-in through the identity provider, or once the service account is crea
 be the same, letter for letter. Through the identity provider it comes from the claim
 `VAUBAN_OIDC_NAME_CLAIM` names, so that claim must be one the provider assigns and people can't
 change themselves. A grant on a remote or virtual repository covers everything reached
-below it. Reading through a virtual repository takes the right to read both the virtual repository
-and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
+below it, except a path with a line of its own. Reading through a virtual repository takes the right to
+read both the virtual repository and the member that answers: a grant on the virtual repository alone
+reads nothing its members hold.
 `set-policy=` on a repository turns its enforcement on and off and declares which signers it
 trusts; the policy itself is one text for the whole install, and only the install's administrator
 changes it. `administer=` is kept, and named when a person's access is ended, but opens nothing in

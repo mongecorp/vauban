@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::PrincipalId;
-use vauban_policy::application::port::Waivers;
+use vauban_policy::application::port::{WaiverSet, Waivers};
 use vauban_policy::domain::{Waiver, WaiverRequest, WaiverScope};
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
 use vauban_policy_contract::VERDICT_INPUTS_CHANGED;
@@ -53,6 +53,16 @@ async fn granted(waivers: &PostgresWaivers) -> (Uuid, i64) {
         .await
         .expect("the waiver is kept");
     (waiver.id, version)
+}
+
+#[tokio::test]
+async fn renewing_the_waiver_set_publishes_that_it_changed() {
+    let pool = pool().await;
+    let version = PostgresWaivers::new(pool.clone())
+        .renew()
+        .await
+        .expect("the waiver set is renewed");
+    assert!(is_published(&pool, "waiver_set", version).await);
 }
 
 #[tokio::test]

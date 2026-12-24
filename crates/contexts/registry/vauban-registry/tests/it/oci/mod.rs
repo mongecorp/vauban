@@ -474,6 +474,9 @@ pub enum Accounted {
         repository: String,
         is_retired: bool,
     },
+    DeclaredItself {
+        repository: String,
+    },
     UpstreamDeclared {
         repository: String,
         upstream: String,
@@ -726,6 +729,12 @@ impl AuditTrail for RecordingTrail {
         self.keep(Accounted::EnforcementDeclared {
             repository: repository.name().to_string(),
             is_enforced,
+        });
+    }
+
+    async fn declared_itself(&self, repository: &Repository) {
+        self.keep(Accounted::DeclaredItself {
+            repository: repository.name().to_string(),
         });
     }
 

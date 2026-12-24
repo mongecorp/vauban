@@ -90,6 +90,10 @@ impl<T: AuditTrail, F: RefusalsMet> AuditTrail for OncePerReader<T, F> {
             .await
     }
 
+    async fn declared_itself(&self, repository: &Repository) {
+        self.trail.declared_itself(repository).await
+    }
+
     async fn retirement_declared(&self, repository: &Repository, is_retired: bool) {
         self.trail.retirement_declared(repository, is_retired).await
     }

@@ -21,15 +21,18 @@ use vauban_policy::infrastructure::{
     ArtefactsUnjudgedHandler, CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler,
     EnforcementEnabledHandler, FindingsChangedHandler, FindingsMatchedHandler,
     FindingsRebuiltHandler, LeftToTheDelivery, PolicyPreviewPageHandler, ProvenanceChangedHandler,
-    PushedAgainHandler, ReleasedJudgingHandler, RepositoryTrustChangedHandler,
-    VerdictInputsChangedHandler, VerdictsWantedHandler, WaiverExpiryReachedHandler,
+    PushedAgainHandler, ReleasedJudgingHandler, RepositoryDeclaredItselfHandler,
+    RepositoryTrustChangedHandler, VerdictInputsChangedHandler, VerdictsWantedHandler,
+    WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
     ARTEFACTS_UNJUDGED, ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE,
     RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, VERDICTS_WANTED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_provenance::contract::{PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
-use vauban_registry::contract::{ENFORCEMENT_ENABLED, HOLDINGS_CHANGED};
+use vauban_registry::contract::{
+    ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_DECLARED_ITSELF,
+};
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresPlacements, PostgresPullLog, PostgresRepositories,
 };
@@ -55,6 +58,7 @@ pub const SUBSCRIPTION: (&str, &[&str]) = (
         POLICY_PREVIEW_PAGE,
         PROVENANCE_CHANGED,
         RELEASED_JUDGING,
+        REPOSITORY_DECLARED_ITSELF,
         ENFORCEMENT_ENABLED,
         REPOSITORY_TRUST_CHANGED,
         VERDICT_INPUTS_CHANGED,
@@ -189,6 +193,11 @@ fn judging_whole_repositories(
             ENFORCEMENT_ENABLED,
             POLICY,
             EnforcementEnabledHandler::new(newly_enforced()),
+        )
+        .subscribe(
+            REPOSITORY_DECLARED_ITSELF,
+            POLICY,
+            RepositoryDeclaredItselfHandler::new(PostgresWaivers::new(pool.clone())),
         )
         .subscribe(
             REPOSITORY_TRUST_CHANGED,

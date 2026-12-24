@@ -24,7 +24,7 @@ pub use provenances_under_trust::ProvenancesUnderTrust;
 pub use read_attached_before::{AttachedReadingError, SECOND_PASS_AFTER, read_attached_before};
 pub use record_provenance::ProvenanceRecording;
 pub use repository_trust::{
-    RepositoryTrust, RepositoryTrustError, declare_trust, repository_trust,
+    RepositoryTrust, RepositoryTrustError, declare_trust, repository_trust, take_over_trust,
 };
 pub use rewrite_kept_keys::rewrite_kept_keys;
 pub use standings_under_trust::StandingsUnderTrust;
