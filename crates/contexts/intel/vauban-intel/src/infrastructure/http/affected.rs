@@ -1,5 +1,6 @@
 //! `/api/advisories/{id}/affected`: what an advisory affects across every held artefact —
-//! affected, undetermined, unaffected — for whoever administers the install.
+//! affected, undetermined, unaffected — for whoever administers the install, or over the artefacts a
+//! reader may read.
 
 use std::collections::HashMap;
 use std::sync::Arc;

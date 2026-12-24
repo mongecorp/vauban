@@ -98,9 +98,9 @@ import { HeldAs } from './components/held-as';
               </p>
             </div>
           </section>
-          <section aria-labelledby="affected" class="flex flex-col gap-2">
-            <h2 id="affected" class="text-lg font-semibold" i18n>Affected</h2>
-            @if (page.affected().length > 0) {
+          @if (page.affected().length > 0) {
+            <section aria-labelledby="affected" class="flex flex-col gap-2">
+              <h2 id="affected" class="text-lg font-semibold" i18n>Affected</h2>
               <ul class="flex flex-col divide-y rounded-md border">
                 @for (artefact of page.affected(); track artefact.digest) {
                   <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
@@ -122,24 +122,24 @@ import { HeldAs } from './components/held-as';
                   </li>
                 }
               </ul>
-            }
-            @if (page.moreAffected()) {
-              <div>
-                <button
-                  hlmBtn
-                  variant="outline"
-                  type="button"
-                  (click)="page.showMoreAffected()"
-                  i18n
-                >
-                  Show more affected
-                </button>
-              </div>
-            }
-          </section>
-          <section aria-labelledby="undetermined" class="flex flex-col gap-2">
-            <h2 id="undetermined" class="text-lg font-semibold" i18n>Undetermined</h2>
-            @if (page.undetermined().length > 0) {
+              @if (page.moreAffected()) {
+                <div>
+                  <button
+                    hlmBtn
+                    variant="outline"
+                    type="button"
+                    (click)="page.showMoreAffected()"
+                    i18n
+                  >
+                    Show more affected
+                  </button>
+                </div>
+              }
+            </section>
+          }
+          @if (page.undetermined().length > 0) {
+            <section aria-labelledby="undetermined" class="flex flex-col gap-2">
+              <h2 id="undetermined" class="text-lg font-semibold" i18n>Undetermined</h2>
               <ul class="flex flex-col divide-y rounded-md border">
                 @for (artefact of page.undetermined(); track artefact.digest) {
                   <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
@@ -157,21 +157,21 @@ import { HeldAs } from './components/held-as';
                   </li>
                 }
               </ul>
-            }
-            @if (page.moreUndetermined()) {
-              <div>
-                <button
-                  hlmBtn
-                  variant="outline"
-                  type="button"
-                  (click)="page.showMoreUndetermined()"
-                  i18n
-                >
-                  Show more undetermined
-                </button>
-              </div>
-            }
-          </section>
+              @if (page.moreUndetermined()) {
+                <div>
+                  <button
+                    hlmBtn
+                    variant="outline"
+                    type="button"
+                    (click)="page.showMoreUndetermined()"
+                    i18n
+                  >
+                    Show more undetermined
+                  </button>
+                </div>
+              }
+            </section>
+          }
         }
       }
     </section>

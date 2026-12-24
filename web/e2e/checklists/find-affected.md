@@ -32,7 +32,7 @@ does yet.
 | Every check in `TEMPLATE.md`, on each of the three screens                                |        |      |
 | The advisory id field is labelled, and Enter in it asks the question                      |        |      |
 | The answer's heading names the id asked about                                             |        |      |
-| Affected, Undetermined and Unaffected are headings, each announced with its count         |        |      |
+| Each group is announced with its count; only one that lists artefacts has a heading       |        |      |
 | A withdrawn record is announced as withdrawn, in words                                    |        |      |
 | A record its feed no longer lists is announced as no longer listed, in words              |        |      |
 | A released artefact is announced as released, in words, never by colour or position alone |        |      |

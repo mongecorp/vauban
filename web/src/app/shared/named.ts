@@ -1,5 +1,6 @@
 import { components } from '@contract';
 
+type AffectedPlacementView = components['schemas']['AffectedPlacementView'];
 type HeldPackageView = components['schemas']['HeldPackageView'];
 
 const NPM_TARBALL = 'application/vnd.vauban.npm.tarball+gzip';
@@ -25,4 +26,9 @@ export function mediaTypeSaid(mediaType: string): string {
     default:
       return mediaType;
   }
+}
+
+/** Each repository holding an artefact, once, though it may be held there as several versions. */
+export function repositoriesOf(placements: readonly AffectedPlacementView[]): string {
+  return [...new Set(placements.map((placement) => placement.repository))].join(', ');
 }
