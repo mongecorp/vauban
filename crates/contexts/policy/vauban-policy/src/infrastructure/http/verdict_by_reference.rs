@@ -146,9 +146,9 @@ pub(super) struct ImageVerdictAffordances {
 }
 
 impl ReferenceVerdictView {
-    fn of(judged: ReferenceVerdict, repository: &str) -> Self {
+    fn of(judged: ReferenceVerdict, repository: &str, now: OffsetDateTime) -> Self {
         let is_judged_by_image = judged.is_judged_by_image();
-        let verdict = RepositoryVerdictView::from(judged.verdict);
+        let verdict = RepositoryVerdictView::of(judged.verdict, now);
         let images = judged.images.map(|images| {
             images
                 .into_iter()
@@ -255,6 +255,7 @@ where
             Err(()) => return unavailable(),
         },
     };
+    let now = OffsetDateTime::now_utc();
     let judged = verdict_by_reference(
         &api.placements,
         &VerdictReading {
@@ -271,12 +272,12 @@ where
         &caller,
         &query.repository,
         &query.reference,
-        OffsetDateTime::now_utc(),
+        now,
     )
     .await;
     match judged {
         Ok(Some(verdict)) => {
-            Json(ReferenceVerdictView::of(verdict, &query.repository)).into_response()
+            Json(ReferenceVerdictView::of(verdict, &query.repository, now)).into_response()
         }
         Ok(None) => unknown(),
         Err(error) => {

@@ -36,8 +36,6 @@ kind = "severity_threshold"
 minimum = "critical"
 `;
 
-test.use({ refusals: ['422 POST /api/waivers'] });
-
 async function signedIn(page: Page): Promise<void> {
   await page.goto('/login');
   await signInAsOperator(page);
@@ -252,7 +250,7 @@ test('a person who may not waive a finding is told who may', async ({ page }) =>
   });
 });
 
-test('a waiver beyond the longest one may last is refused in the denial’s form', async ({
+test('an expiry past the latest day is refused at Review, by its field, in the denial’s form', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -262,10 +260,14 @@ test('a waiver beyond the longest one may last is refused in the denial’s form
     await page
       .getByLabel('Justification (required)')
       .fill('Accepted until the upstream fix ships.');
-    await page.getByLabel('Expires on (required)').fill('2099-01-01');
+    const expiry = page.getByLabel('Expires on (required)');
+    await expect(expiry).toHaveAccessibleDescription(/, \d{4}-\d{2}-\d{2} at the latest\./);
+    await expiry.fill('2099-01-01');
     await page.getByRole('button', { name: 'Review' }).click();
-    await page.getByRole('button', { name: 'Grant waiver' }).click();
-    await expect(page.getByRole('main').getByRole('alert')).not.toBeEmpty();
-    await expectAccessible(page, 'Denial, a waiver refused');
+    await expect(expiry).toBeFocused();
+    await expect(expiry).toHaveAttribute('aria-invalid', 'true');
+    await expect(expiry).toHaveAccessibleDescription(/Choose \d{4}-\d{2}-\d{2} or earlier\./);
+    await expect(page.getByRole('button', { name: 'Grant waiver' })).toBeHidden();
+    await expectAccessible(page, 'Denial, an expiry refused');
   });
 });
