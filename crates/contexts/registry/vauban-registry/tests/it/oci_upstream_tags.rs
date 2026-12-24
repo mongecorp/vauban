@@ -1051,3 +1051,66 @@ async fn asks_for_the_member_that_answered_a_pull_through_a_virtual_repository()
 
     assert_eq!(refreshes_asked_in(&registry, &member).await, 1);
 }
+
+/// A remote declared with `rules` whose `v1` followed its upstream; the image it left, and the
+/// one `v1` names now.
+async fn followed_in_a_remote_retaining(rules: &str) -> (Registry, String, String) {
+    let upstream = Registry::start().await;
+    let (_, left) = upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
+    let declaration = format!("{name}={};{rules}", served.repository_url(&upstream.name));
+    let mirror = Registry::declaring_all(&[declaration])
+        .await
+        .refreshing_tags_after(Some(INTERVAL));
+    mirror.manifest("v1").await;
+    let (_, followed) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    delivered_judged(&mirror, VerdictState::Compliant).await;
+    (mirror, left, followed)
+}
+
+/// The manifests retention expired from `mirror`, as its trail heard them.
+fn expired(mirror: &Registry) -> Vec<String> {
+    let accounted = mirror.accounted().into_iter();
+    accounted
+        .filter_map(|accounted| match accounted {
+            Accounted::ManifestExpired { digest, .. } => Some(digest),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn keeps_the_image_a_tag_left_while_it_is_younger_than_the_grace() {
+    let _turn = crate::retention::ONE_AT_A_TIME.lock().await;
+    let (mirror, _, _) = followed_in_a_remote_retaining("keep-last=1").await;
+
+    mirror.apply_retention().await;
+
+    assert_eq!(expired(&mirror), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn expires_the_image_a_tag_left_once_older_than_the_grace_where_tagged_ones_take_the_places()
+{
+    let _turn = crate::retention::ONE_AT_A_TIME.lock().await;
+    let (mirror, left, _) = followed_in_a_remote_retaining("keep-last=1").await;
+    mirror.backdate(&left, 2).await;
+
+    mirror.apply_retention().await;
+
+    assert_eq!(expired(&mirror), vec![left]);
+}
+
+#[tokio::test]
+async fn keeps_the_image_a_tag_left_in_a_place_the_tagged_ones_leave() {
+    let _turn = crate::retention::ONE_AT_A_TIME.lock().await;
+    let (mirror, left, _) = followed_in_a_remote_retaining("keep-last=2").await;
+    mirror.backdate(&left, 2).await;
+
+    mirror.apply_retention().await;
+
+    assert_eq!(expired(&mirror), Vec::<String>::new());
+}
