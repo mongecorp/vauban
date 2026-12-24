@@ -167,6 +167,10 @@ old pods keep serving meanwhile.
 psql "$VAUBAN_MIGRATION_DATABASE_URL" -c 'DROP INDEX CONCURRENTLY vauban.manifest_reference_by_blob'
 ```
 
+The operator `bootstrapSecret` names must be a person. A `serve` naming a service account there stops
+at startup, saying so, and the rollout waits on it while the old pods keep serving: name a person
+there, one who holds a password or has signed in through the identity provider, then upgrade again.
+
 A change of `registry.repositories` alone restarts no pod. The list is kept in the ConfigMap
 `vauban-repositories`, and the declare hook Job reads it there: `helm upgrade` runs the Job every
 time, and Argo CD sees the ConfigMap change, starts a sync if the application syncs by itself, and

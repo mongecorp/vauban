@@ -341,6 +341,29 @@ async fn appointing_a_name_nobody_holds_the_install_s_administrator_says_nobody_
 }
 
 #[tokio::test]
+async fn a_service_account_is_refused_as_the_install_s_administrator_saying_it_is_no_person() {
+    use vauban_identity::application::{Principals, appoint_install_administrator};
+    use vauban_identity::infrastructure::postgres::PostgresPrincipals;
+
+    let pool = pool().await;
+    let principals = PostgresPrincipals::new(pool.clone());
+    let name = format!("ci-{}", uuid::Uuid::now_v7().simple())
+        .parse()
+        .unwrap();
+    principals.create_service(&name).await.unwrap();
+
+    let appointed =
+        appoint_install_administrator(&principals, &PostgresGrants::new(pool), &name).await;
+
+    assert_eq!(
+        appointed.map_err(|error| error.to_string()),
+        Err(format!(
+            "the identity store failed: `{name}` is a service account, and the install's administrator is a person"
+        ))
+    );
+}
+
+#[tokio::test]
 async fn administering_the_install_does_not_by_itself_allow_setting_its_policy() {
     let grants = PostgresGrants::new(pool().await);
     let administrator = PrincipalId::from_uuid(uuid::Uuid::now_v7());

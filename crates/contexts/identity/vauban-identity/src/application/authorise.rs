@@ -120,13 +120,18 @@ fn is_own_credentials(actor: PrincipalId, action: Action, resource: Resource) ->
         && actor != PrincipalId::SYSTEM
 }
 
-/// Makes the principal named the install's administrator: it administers the install and sets
-/// its policy, each by a grant of its own, and by that alone reads no repository.
+/// Makes the person named the install's administrator: they administer the install and set its
+/// policy, each by a grant of their own, and by that alone read no repository.
 pub async fn appoint_install_administrator(
     principals: &impl Principals,
     grants: &impl Grants,
     name: &PrincipalName,
 ) -> Result<(), IdentityStoreError> {
+    if principals.service_named(name).await?.is_some() {
+        return Err(IdentityStoreError(format!(
+            "`{name}` is a service account, and the install's administrator is a person"
+        )));
+    }
     let Some(principal) = principals.named(name).await? else {
         return Err(IdentityStoreError(format!(
             "no principal is named `{name}`"
