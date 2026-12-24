@@ -318,6 +318,7 @@ airgap-test:
 release-test:
     ./tests/release/tag.sh
     ./tests/release/images.sh
+    ./tests/release/versions.sh
     ./tests/release/registry.sh
     ./tests/release/run.sh
 
@@ -469,17 +470,36 @@ prune-candidates days="14":
     done
 
 # Main's and a version's images, built from this tree with a cache only main and tags write.
-release-images tag:
+release-images tag version:
     #!/usr/bin/env bash
     set -euo pipefail
+    commit=$(git rev-parse HEAD)
     pushed=$(mktemp)
     trap 'rm -f "$pushed"' EXIT
     for image in vauban:. vauban-web:web; do
       name="${image%%:*}"
       cache="type=gha,scope=$name"
       docker buildx build --push --tag "{{ REGISTRY }}/$name:{{ tag }}" --build-context contract=contract/ts \
+        --build-arg VERSION="{{ version }}" --build-arg COMMIT="$commit" \
         --metadata-file "$pushed" --cache-from "$cache" --cache-to "$cache,mode=max" "${image#*:}"
       {{ just_executable() }} served "{{ REGISTRY }}/$name:{{ tag }}" "$(jq -r '."containerimage.digest"' "$pushed")"
+    done
+
+# Refuses a build whose binary, images and packaged chart don't all name its version and this commit.
+versions-agree tag package:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    commit=$(git rev-parse HEAD)
+    chart=$(helm show chart "{{ package }}")
+    version=$(sed -n 's/^version: //p' <<<"$chart")
+    agree() { [[ "$2" == "$3" ]] || { echo "$1 says '$2', not '$3'" >&2; exit 1; }; }
+    agree "the chart's appVersion" "$(sed -n 's/^appVersion: //p' <<<"$chart")" "{{ tag }}"
+    agree "the binary" "$(docker run --rm "{{ REGISTRY }}/vauban:{{ tag }}" --version)" "vauban $version (commit $commit)"
+    labels='version revision source'
+    format=$(for label in $labels; do printf '{{{{index .Config.Labels "org.opencontainers.image.%s"}} ' "$label"; done)
+    for name in vauban vauban-web; do
+      agree "$name's labels" "$(docker inspect --format "${format% }" "{{ REGISTRY }}/$name:{{ tag }}")" \
+        "$version $commit https://github.com/mongecorp/vauban"
     done
 
 # The digest the registry serves under a name.
@@ -529,16 +549,17 @@ version-tag tag:
     @[[ {{ quote(tag) }} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a version tag: "{{ quote(tag) }} >&2; exit 1; }
 
 # Builds this tree's images, then pushes the chart, each signed and verified offline before the next.
-promote tag chart_version: release-test (release-images tag) (web-check REGISTRY + "/vauban-web:" + tag)
+promote tag chart_version: release-test (release-images tag chart_version) (web-check REGISTRY + "/vauban-web:" + tag)
     #!/usr/bin/env bash
     set -euo pipefail
+    helm package deploy/chart/vauban --version "{{ chart_version }}" --app-version "{{ tag }}" --destination dist
+    {{ just_executable() }} versions-agree "{{ tag }}" "dist/vauban-{{ chart_version }}.tgz"
     for name in vauban vauban-web; do
       image="{{ REGISTRY }}/$name:{{ tag }}"
       {{ just_executable() }} sign "$image"
       {{ just_executable() }} attest-provenance "$image"
       {{ just_executable() }} release-verify "$image"
     done
-    helm package deploy/chart/vauban --version "{{ chart_version }}" --app-version "{{ tag }}" --destination dist
     chart="{{ REGISTRY }}/charts/vauban:{{ chart_version }}"
     {{ just_executable() }} push-chart "dist/vauban-{{ chart_version }}.tgz" "$chart"
     {{ just_executable() }} sign "$chart" "file:/source/dist/vauban-{{ chart_version }}.tgz"
