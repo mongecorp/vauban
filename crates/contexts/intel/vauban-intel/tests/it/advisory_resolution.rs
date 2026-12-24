@@ -83,11 +83,11 @@ fn reference(feed: &str, id: &str) -> ResolvedAdvisory {
     }
 }
 
-/// Records that `feed` lists none of its advisories any longer.
-async fn no_longer_listed(pool: &PgPool, feed: &str) {
+/// Records that `feed` no longer lists `id`.
+async fn no_longer_listed(pool: &PgPool, feed: &str, id: &str) {
     let sets = PostgresAdvisorySets::new(pool.clone());
     let set = sets.open().await.expect("a set opens");
-    sets.no_longer_listed(set, feed, &[])
+    sets.no_longer_listed(set, feed, &[id.to_owned()])
         .await
         .expect("the unlisted advisories are recorded");
     sets.commit(set).await.expect("the set commits");
@@ -215,7 +215,7 @@ async fn marks_a_record_its_feed_no_longer_lists() {
     let pool = pool().await;
     let (feed, ghsa) = (unique("feed"), format!("GHSA-{}", Uuid::now_v7().simple()));
     kept(&pool, &[(&feed, vec![record(&ghsa, &[])])]).await;
-    no_longer_listed(&pool, &feed).await;
+    no_longer_listed(&pool, &feed, &ghsa).await;
 
     assert_eq!(
         resolved(&pool, &ghsa).await,
@@ -240,7 +240,7 @@ async fn keeps_listed_the_record_another_feed_still_lists() {
         ],
     )
     .await;
-    no_longer_listed(&pool, &dropping).await;
+    no_longer_listed(&pool, &dropping, &ghsa).await;
 
     let mut expected = vec![
         ResolvedAdvisory {

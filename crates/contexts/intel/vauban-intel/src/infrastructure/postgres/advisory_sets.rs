@@ -1,5 +1,6 @@
 //! Advisories and their ranges kept in PostgreSQL, tagged with the set that changed them.
 
+use futures_util::TryStreamExt;
 use sqlx::{PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
@@ -13,7 +14,7 @@ use crate::contract::{
     AdvisorySetChanges, AdvisorySetUnavailable, BaseScore, ChangedAdvisory, CurrentAdvisorySet,
     SetChanges,
 };
-use crate::domain::{Advisory, AdvisoryRange, UpperBound};
+use crate::domain::{Advisory, AdvisoryRange, Listing, UpperBound};
 
 pub struct PostgresAdvisorySets {
     pool: PgPool,
@@ -162,18 +163,19 @@ impl FeedListings for PostgresAdvisorySets {
         .map_err(unavailable)
     }
 
-    async fn unlisted(&self, feed: &str, listing: &[String]) -> Result<u64, AdvisorySetsError> {
+    async fn unlisted(
+        &self,
+        feed: &str,
+        listing: &Listing,
+    ) -> Result<Vec<String>, AdvisorySetsError> {
         sqlx::query_scalar!(
-            r#"SELECT count(*) AS "unlisted!" FROM advisory
-               WHERE feed = $1 AND unlisted_in_set IS NULL
-                 AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS listing (id)
-                                  WHERE listing.id = advisory.id)"#,
+            "SELECT id FROM advisory WHERE feed = $1 AND unlisted_in_set IS NULL",
             feed,
-            listing,
         )
-        .fetch_one(&self.pool)
+        .fetch(&self.pool)
+        .try_filter(|id| std::future::ready(!listing.names(id)))
+        .try_collect()
         .await
-        .map(|unlisted| unlisted.unsigned_abs())
         .map_err(unavailable)
     }
 
@@ -181,7 +183,7 @@ impl FeedListings for PostgresAdvisorySets {
         &self,
         set: i64,
         feed: &str,
-        listing: &[String],
+        advisories: &[String],
     ) -> Result<(), AdvisorySetsError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         sqlx::query!(
@@ -195,9 +197,7 @@ impl FeedListings for PostgresAdvisorySets {
             "WITH unlisted AS (
                UPDATE advisory
                   SET unlisted_in_set = $1, changed_in_set = $1, changed_at = clock_timestamp()
-                WHERE feed = $2 AND unlisted_in_set IS NULL
-                  AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) AS listing (id)
-                                   WHERE listing.id = advisory.id)
+                WHERE feed = $2 AND id = ANY($3) AND unlisted_in_set IS NULL
                RETURNING feed, id
              )
              DELETE FROM advisory_range
@@ -205,7 +205,7 @@ impl FeedListings for PostgresAdvisorySets {
               WHERE advisory_range.feed = unlisted.feed AND advisory_range.advisory_id = unlisted.id",
             set,
             feed,
-            listing,
+            advisories,
         )
         .execute(&mut *transaction)
         .await

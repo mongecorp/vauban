@@ -13,5 +13,5 @@ pub use exposure::{AdvisoryKey, ArtefactExposure, ExposureChange, FoundFacts, He
 pub use finding::Finding;
 pub use matching::{Candidate, ecosystem_of, package_named};
 pub use package_system::system_of;
-pub use unlisting::UnlistingLimit;
+pub use unlisting::{Listing, UnlistingLimit};
 pub use version::{PackageEcosystem, VersionOrdering};

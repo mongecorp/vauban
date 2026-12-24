@@ -12,6 +12,7 @@ publish.workspace = true
 axum.workspace = true
 base64 = "0.22"
 cvss = "3.0.0"
+futures-util = "0.3"
 reqwest = { version = "0.12", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
