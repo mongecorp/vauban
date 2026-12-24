@@ -15,6 +15,7 @@ use super::{InvalidPrincipalGroup, PrincipalGroups, PrincipalName};
 pub struct AccessDeclaration {
     service_accounts: Option<Vec<PrincipalName>>,
     groups: PrincipalGroups,
+    install: Vec<(Action, Vec<String>)>,
     repositories: BTreeMap<String, Vec<(Action, Vec<String>)>>,
 }
 
@@ -39,6 +40,8 @@ struct Declared {
     service_accounts: Option<BTreeMap<String, DeclaredAccount>>,
     #[serde(default, deserialize_with = "each_once")]
     groups: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    install: DeclaredInstallRights,
     #[serde(default, deserialize_with = "each_once")]
     repositories: BTreeMap<String, DeclaredRights>,
 }
@@ -101,6 +104,27 @@ struct DeclaredRights {
     set_policy: Vec<String>,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeclaredInstallRights {
+    #[serde(default)]
+    administer: Vec<String>,
+    #[serde(default, rename = "set-policy")]
+    set_policy: Vec<String>,
+}
+
+impl DeclaredInstallRights {
+    fn granted(self) -> Vec<(Action, Vec<String>)> {
+        [
+            (Action::Administer, self.administer),
+            (Action::SetPolicy, self.set_policy),
+        ]
+        .into_iter()
+        .filter(|(_, names)| !names.is_empty())
+        .collect()
+    }
+}
+
 impl DeclaredRights {
     fn granted(self) -> Vec<(Action, Vec<String>)> {
         [
@@ -123,8 +147,8 @@ fn named(account: String) -> Result<PrincipalName, InvalidAccess> {
 }
 
 impl AccessDeclaration {
-    /// The declaration `text` holds, as JSON: `{"groups": {"<name>": [...]}, "repositories":
-    /// {"<name>": {"read": [...]}}}`.
+    /// The declaration `text` holds, as JSON: `{"groups": {"<name>": [...]}, "install":
+    /// {"administer": [...]}, "repositories": {"<name>": {"read": [...]}}}`.
     pub fn read(text: &str) -> Result<Self, InvalidAccess> {
         let declared: Declared = serde_json::from_str(text)?;
         let repositories = declared
@@ -139,6 +163,7 @@ impl AccessDeclaration {
         Ok(Self {
             service_accounts,
             groups: PrincipalGroups::of(declared.groups)?,
+            install: declared.install.granted(),
             repositories,
         })
     }
@@ -151,6 +176,11 @@ impl AccessDeclaration {
     /// The groups it declares.
     pub fn groups(&self) -> &PrincipalGroups {
         &self.groups
+    }
+
+    /// The rights it gives on the install, none when it names none.
+    pub fn install_rights(&self) -> &[(Action, Vec<String>)] {
+        &self.install
     }
 
     /// The names of the repositories it gives rights on, in order.
@@ -270,6 +300,46 @@ mod tests {
         );
 
         assert!(refused.unwrap_err().to_string().contains("read"));
+    }
+
+    #[test]
+    fn reads_who_administers_the_install_and_who_sets_its_policy() {
+        let access = AccessDeclaration::read(
+            r#"{"install": {"administer": ["ana"], "set-policy": ["ben", "@security"]}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            access.install_rights(),
+            [
+                (Action::Administer, vec!["ana".to_owned()]),
+                (
+                    Action::SetPolicy,
+                    vec!["ben".to_owned(), "@security".to_owned()]
+                )
+            ]
+        );
+    }
+
+    #[test]
+    fn refuses_an_install_right_it_does_not_offer_naming_it() {
+        let refused = AccessDeclaration::read(r#"{"install": {"read": ["ana"]}}"#);
+
+        assert!(refused.unwrap_err().to_string().contains("read"));
+    }
+
+    #[test]
+    fn refuses_an_install_right_given_twice_naming_it() {
+        let refused = AccessDeclaration::read(
+            r#"{"install": {"administer": ["ana"], "administer": ["ben"]}}"#,
+        );
+
+        assert!(refused.unwrap_err().to_string().contains("administer"));
+    }
+
+    #[test]
+    fn gives_no_install_right_when_it_names_none() {
+        assert_eq!(AccessDeclaration::default().install_rights(), []);
     }
 
     #[test]

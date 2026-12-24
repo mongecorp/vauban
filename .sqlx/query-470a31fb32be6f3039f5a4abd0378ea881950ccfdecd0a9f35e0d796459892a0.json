@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO permission_grant (principal_id, action, repository) VALUES ($1, $2, $3)\n             ON CONFLICT (principal_id, action, COALESCE(repository, '00000000-0000-0000-0000-000000000000'))\n             DO UPDATE SET is_taken_back_when_undeclared = false",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "470a31fb32be6f3039f5a4abd0378ea881950ccfdecd0a9f35e0d796459892a0"
+}

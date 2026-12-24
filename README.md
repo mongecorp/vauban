@@ -1061,7 +1061,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry on — `/v2` for images, `/npm` and `/maven` — off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
-| `VAUBAN_ACCESS_FILE` | `serve` · `maintain --apply-declaration` | A JSON file of who may do what on the repositories declared, applied with them — see below. `registry.access` in the chart |
+| `VAUBAN_ACCESS_FILE` | `serve` · `maintain --apply-declaration` | A JSON file of who may do what on the repositories declared and on the install, applied with them — see below. `registry.access` in the chart |
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` · `work` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, or less than 1 KiB over 30 seconds of waiting for a layer, is given up on; a download that goes on faster has no limit |
 | `VAUBAN_UPSTREAM_DOWNLOADS` | `serve` | How many layers each `serve` downloads at once from one upstream registry, 8 by default, shared by every pull and promotion. Several upstreams share these too, but for one place kept for each, so a slow one never holds up another: each upstream beyond the first can add one, up to four in all. Each download takes about 20 MiB of memory on S3, so raise the memory limit with it. `registry.upstreamDownloads` in the chart |
 | `VAUBAN_TRUSTED_ROOT` | `work` · `maintain` | The Sigstore `trusted_root.json` signatures are checked against, in place of the one built in; neither command starts on one it cannot use. Unset, the one built in. `registry.trustedRootConfigMap` in the chart — see [Renewing the trusted root](#renewing-the-trusted-root) |
@@ -1361,9 +1361,9 @@ below it, except a path with a line of its own. Reading through a virtual reposi
 read both the virtual repository and the member that answers: a grant on the virtual repository alone
 reads nothing its members hold.
 `set-policy=` on a repository turns its enforcement on and off and declares which signers it
-trusts; the policy itself is one text for the whole install, and only the install's administrator
-changes it. `administer=` is kept, and named when a person's access is ended, but opens nothing in
-this release: administering is a right on the install.
+trusts; the policy itself is one text for the whole install, and only whoever sets the install's
+policy changes it. `administer=` is kept, and named when a person's access is ended, but opens
+nothing in this release: administering is a right on the install.
 
 Who may do what can be declared apart instead, in the file `VAUBAN_ACCESS_FILE` names, by each
 repository's name:
@@ -1380,6 +1380,21 @@ principal can be, in the file or on a repository's line:
 {"groups": {"backend": ["ana", "ben"]},
  "repositories": {"web": {"read": ["@backend", "ci"]}, "api": {"write": ["@backend"]}}}
 ```
+
+The file also names who administers the install and who sets its policy, people or groups of
+them, in `install`:
+
+```json
+{"groups": {"security": ["sam"]},
+ "install": {"administer": ["ana"], "set-policy": ["@security"]}}
+```
+
+Only a person whose account is active holds them: a service account named there, kept or listed in
+`service-accounts`, refuses the whole declaration, and any other name is skipped and said, and is not given the right once its account is
+active; apply again then. A right the file no longer gives, or gave to an account since ended, is
+taken back, unless its holder held it otherwise: the operator keeps both rights `serve` appoints
+them to. Each right given or taken back on the install is audited. A declaration that names no
+repository applies nothing, `install` included.
 
 Applying gives each member what its groups are granted, and takes back from whoever left a group
 what only the group gave them. A group holds names, not groups. A member nobody holds the name of
