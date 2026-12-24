@@ -1208,7 +1208,8 @@ below it. Reading through a virtual repository takes the right to read both the 
 and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
 `set-policy=` on a repository turns its enforcement on and off and declares which signers it
 trusts; the policy itself is one text for the whole install, and only the install's administrator
-changes it.
+changes it. `administer=` is kept, and named when a person's access is ended, but opens nothing in
+this release: administering is a right on the install.
 
 A registry client signs in with a token minted at `/api/tokens` (a person's own) or
 `/api/service-accounts/{name}/tokens` (a service account's, by an install administrator), sent as
