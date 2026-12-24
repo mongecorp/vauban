@@ -42,7 +42,8 @@ The signature, provenance and age rules judge every type of artefact: a Helm cha
 OCI artefact, as an image. An image index is judged image by image. What Vauban reads no
 composition of is never compliant: one these rules do not refuse is served as unevaluable, as an image
 whose composition is unknown is, and the composition, severity and licence rules judge nothing of
-it.
+it; where its repository's policy accepts a signed SBOM in its place, the severity rules judge it on
+that SBOM.
 
 Once it has read an image's composition, Vauban attaches it to the image as a CycloneDX SBOM, a
 referrer whose layer is named `sbom.cdx.json`, the file `oras pull` writes. An SBOM attached before
