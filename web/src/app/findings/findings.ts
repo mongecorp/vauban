@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, LOCALE_ID, OnInit } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleCheck, lucideCircleMinus } from '@ng-icons/lucide';
 import { DegradedBanners } from '@shared/degraded-banners';
 import { NoMatch } from '@shared/no-match';
 import { Refusal } from '@shared/refusal';
+import { scoreSaid } from '@shared/score';
 import { severitySaid } from '@shared/severity';
 import { TableImports } from '@shared/table';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -95,7 +96,7 @@ import { FindingsRegister } from './findings-register';
               <thead vbTableHead>
                 <tr>
                   <th vbHeaderCell scope="col" i18n>Advisory</th>
-                  <th vbHeaderCell scope="col" class="w-28" i18n>Severity</th>
+                  <th vbHeaderCell scope="col" class="w-36" i18n>Severity</th>
                   <th vbHeaderCell scope="col" class="w-20 text-right" i18n>Held</th>
                   <th vbHeaderCell scope="col" class="w-28 text-right" i18n>Released</th>
                   <th vbHeaderCell scope="col" class="w-40" i18n>Fix</th>
@@ -141,6 +142,9 @@ import { FindingsRegister } from './findings-register';
                         }}</span>
                       } @else {
                         <span class="text-muted-foreground" i18n>Not stated</span>
+                      }
+                      @if (scoreSaid(row.score, row.isScoreStated, locale); as score) {
+                        <span class="text-muted-foreground mt-1 block text-xs">{{ score }}</span>
                       }
                     </td>
                     <td vbCell class="text-right tabular-nums">{{ row.affectedHoldings }}</td>
@@ -221,7 +225,9 @@ import { FindingsRegister } from './findings-register';
 export class Findings implements OnInit {
   protected readonly register = inject(FindingsRegister);
   protected readonly placeholders = [1, 2, 3, 4, 5];
+  protected readonly scoreSaid = scoreSaid;
   protected readonly severitySaid = severitySaid;
+  protected readonly locale = inject(LOCALE_ID);
 
   ngOnInit(): Promise<void> {
     return this.register.load();

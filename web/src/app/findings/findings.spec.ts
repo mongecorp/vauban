@@ -165,6 +165,22 @@ describe('Findings', () => {
     expect([rows()[0][1], rows()[0][4]]).toEqual(['Not stated', 'None published']);
   });
 
+  it('says the CVSS base score an advisory states beside its severity', async () => {
+    await opened(
+      page({ advisories: [advisory('CVE-2026-1234', { score: 7.5, isScoreStated: true })] }),
+    );
+
+    expect(rows()[0][1]).toMatch(/^High\s*CVSS base score 7\.5$/);
+  });
+
+  it('says an advisory that states no CVSS base score states none', async () => {
+    await opened(
+      page({ advisories: [advisory('GHSA-4xq2', { score: null, isScoreStated: false })] }),
+    );
+
+    expect(rows()[0][1]).toMatch(/^High\s*No CVSS base score stated$/);
+  });
+
   it('says in UTC since when every feed was refreshed, whatever offset the instant is sent at', async () => {
     const fixture = await opened(page({ refreshedAt: '2026-12-16T02:46:00+02:00' }));
 
