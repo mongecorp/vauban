@@ -20,6 +20,7 @@ mod declared_groups;
 mod denial_access;
 mod denial_after_a_waiver;
 mod draft_preview;
+mod every_type_judged;
 mod exempted_repositories;
 mod expired_verdicts;
 mod failed_answers;

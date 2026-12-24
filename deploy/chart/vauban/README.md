@@ -301,8 +301,8 @@ imagePullSecrets:
 ```
 
 The kubelet signs in as a service account granted `read` there, `cluster` here. Create the account
-before the upgrade that declares the repository, since a grant to a name nobody holds yet is skipped;
-then an install administrator mints its token at `/api/service-accounts/cluster/tokens`:
+before or after the upgrade that declares the repository; then an install administrator mints its
+token at `/api/service-accounts/cluster/tokens`:
 
 ```sh
 kubectl -n vauban create secret docker-registry vauban-pull \

@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO verdict\n           (repository, artefact_digest, artefact_facts_version, matched_facts_version,\n            provenance_revision, policy_version, waiver_set_version, advisory_set_version,\n            state, denial_ref, reason, valid_until, signing_indexes, is_judged_on_claims,\n            is_end_known)\n         SELECT *, true FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],\n                       $6::bigint[], $7::bigint[], $8::bigint[], $9::text[], $10::text[],\n                       $11::text[], $12::timestamptz[], $13::text[], $14::boolean[])\n          ORDER BY 1, 2, 3, 4, 5, 6, 7\n         ON CONFLICT (repository, artefact_digest, artefact_facts_version, matched_facts_version,\n                      provenance_revision, policy_version, waiver_set_version)\n         DO UPDATE SET advisory_set_version = excluded.advisory_set_version,\n                       state = excluded.state, denial_ref = excluded.denial_ref,\n                       reason = excluded.reason, valid_until = excluded.valid_until,\n                       is_end_known = excluded.is_end_known,\n                       signing_indexes = excluded.signing_indexes,\n                       is_judged_on_claims = excluded.is_judged_on_claims\n          WHERE verdict.valid_until <= now()\n             OR verdict.signing_indexes <> excluded.signing_indexes\n             OR verdict.is_judged_on_claims\n                AND verdict.advisory_set_version <> excluded.advisory_set_version\n             OR verdict.reason = 'composition_unknown'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TimestamptzArray",
+        "TextArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eae7c941ca0a1de8bc6b4d85ddce0d5ce02c6a05e48fcdd5c95d5c709029a8ef"
+}

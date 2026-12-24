@@ -31,9 +31,18 @@ In a repository that enforces policy, a manifest holding only signatures or atte
 image that repository holds is served beside it, recognised by what it holds: each layer one whole
 cosign payload, Sigstore bundle or in-toto envelope, all about that image. Past 64 layers, or 4 MiB
 in one, it is judged like an image. So is an SBOM cosign 2 stores under the image's tag,
-`sha256-<digest>.sbom`: attach it as a referrer, which is served as it is, or as an attestation.
-What is served so is shown as attached to its image, never as compliant, and what enforcing a policy
-would refuse leaves it out.
+`sha256-<digest>.sbom`: attach it as a referrer of an image that repository holds, which is served
+beside it, recognised by what it holds too: no image's config and at most 64 layers, each one whole
+CycloneDX or SPDX JSON document of that media type, 64 MiB at most in all, as
+`oras attach --artifact-type application/vnd.cyclonedx+json <image> sbom.json:application/vnd.cyclonedx+json`
+pushes it; or attach it as an attestation. What is served so is shown as attached to its image, never as
+compliant, and what enforcing a policy would refuse leaves it out.
+
+The signature, provenance and age rules judge every type of artefact: a Helm chart, or any other
+OCI artefact, as an image. An image index is judged image by image. What Vauban reads no
+composition of is never compliant: one these rules do not refuse is served as unevaluable, as an image
+whose composition is unknown is, and the composition, severity and licence rules judge nothing of
+it.
 
 Once it has read an image's composition, Vauban attaches it to the image as a CycloneDX SBOM, a
 referrer whose layer is named `sbom.cdx.json`, the file `oras pull` writes. An SBOM attached before
@@ -802,7 +811,8 @@ rule = { kind = "licence_deny", licences = ["AGPL-3.0-only", "AGPL-3.0-or-later"
 id = "known-licences"
 rule = { kind = "undetermined_licence" }
 
-# An artefact whose composition is unknown, and, with refuses_partial, one read only in part.
+# An image, a package or a jar whose composition is unknown, and, with refuses_partial, one read
+# only in part.
 [[rules]]
 id = "complete-composition"
 rule = { kind = "composition_quality", refuses_partial = true }
@@ -1096,7 +1106,8 @@ nothing tags or lists yet, as a platform pushed before its index, while it is yo
 an image, but an untagged image never takes a tagged one's place: tagged images are counted first,
 and untagged ones, an index `latest` was moved from or a push that never finished, keep the places
 left. An image's age is counted from when it was first pushed, however often it is tagged since. A
-manifest an index pushed while `maintain` runs lists, or a tag moved onto then, is kept.
+manifest an index pushed while `maintain` runs lists, or a tag moved onto then, is kept, with
+what is attached to it.
 
 A remote of a whole registry, or of everything below a path, holds each image in a repository of its
 own below it, and its `keep-days` and `keep-last` apply to each: `dockerhub=registry-1.docker.io;keep-last=20`
@@ -1297,8 +1308,13 @@ rest, each kind by digest. `serve` logs how many it left behind.
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in
 `releases;read=jordan+ci;write=ci;promote=lead`. These are a repository's grants, made exactly
-what is declared each time the list is applied: a grant no longer declared is taken back, and a name no principal
-holds is skipped and logged. A grant on a remote or virtual repository covers everything reached
+what is declared each time the list is applied: a grant no longer declared is taken back. A name
+nobody holds yet is logged, and whoever comes to hold it receives what the list last applied grants
+it, without applying it again: once their invitation is accepted, their request approved, at their
+first sign-in through the identity provider, or once the service account is created. The name must
+be the same, letter for letter. Through the identity provider it comes from the claim
+`VAUBAN_OIDC_NAME_CLAIM` names, so that claim must be one the provider assigns and people can't
+change themselves. A grant on a remote or virtual repository covers everything reached
 below it. Reading through a virtual repository takes the right to read both the virtual repository
 and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
 `set-policy=` on a repository turns its enforcement on and off and declares which signers it
@@ -1373,8 +1389,8 @@ rm session
 The install's administrator is a person: a service account never administers the install nor sets
 its policy, whatever it is granted. The account may do nothing until a repository's declaration
 grants it something, such as `released;read=ci-releases;write=ci-releases`. Apply that declaration
-between the last two steps: a grant to a name nobody holds yet is skipped, and a token's scope names
-declared repositories only.
+before the last step, since a token's scope names declared repositories only; whether the account
+exists yet doesn't matter.
 The last answer holds the token in `secret`, shown this once, and what is known of it in `token`.
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.
@@ -1400,13 +1416,14 @@ curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
 
 `GET /api/verdict?repository=<repository>&reference=<tag or digest>`, with the bearer token
 `/v2/token` gives for a token's secret as `Authorization: Bearer`, as above, answers the verdict a
-pull of that reference would meet: `compliant`, `non-compliant` with its refusal, `pending` while
-it is still being judged, or another state the API names. An index is judged image by image. `images` lists each image it lists, its attestations left
-out, with its platform, its verdict and, in `affordances.read`, where to read that image's verdict
-whole. Where the index has no verdict of its own, `verdict` reads `judged-by-image`.
+pull of that reference would meet: `compliant`, `non-compliant` with its refusal, `pending` while it
+is still being judged, or another state the API names. An index is judged image by image. `images`
+lists each image it lists, its attestations left out, with its platform, its verdict and, in
+`affordances.read`, where to read that image's verdict whole. Where the index has no verdict of its
+own, `verdict` reads `judged-by-image`.
 
-A pipeline shipping a multi-platform image asks again while an image is pending, and fails when one is
-refused:
+A pipeline shipping a multi-platform image asks again while an image is pending, and fails when one
+is refused:
 
 ```sh
 while :; do
@@ -1618,6 +1635,7 @@ deploy/
 └─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
 deny.toml                the licence boundary, as cargo-deny reads it
+osv-scanner.toml         the advisories deny.toml accepts, as OSV scanners read them; web/ has its own
 .sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
 rust-toolchain.toml      the pinned toolchain — one version, local and CI
 .claude/cloud-setup.sh   the tools a Claude Code cloud session needs, as its environment's setup script

@@ -1948,6 +1948,25 @@ describe('Artefact', () => {
     ]);
   });
 
+  it('says a promotion in one change to its region, so it is announced once', async () => {
+    const fixture = await offeredPromotion();
+    const [region] = listening(fixture);
+    const changes: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => changes.push(...records));
+    observer.observe(region, { childList: true, subtree: true, characterData: true });
+
+    const asked = await promoted(fixture, '1.4.2');
+    asked.flush(
+      { links: { manifest: { method: 'GET', href: '/v2/releases/app/manifests/x' } } },
+      { status: 201, statusText: 'Created' },
+    );
+    await settled(fixture);
+    changes.push(...observer.takeRecords());
+    observer.disconnect();
+
+    expect(changes).toHaveLength(1);
+  });
+
   it('says why policy refused a promotion, and leads to the refusal', async () => {
     const fixture = await offeredPromotion();
 

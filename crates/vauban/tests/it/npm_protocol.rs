@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_identity::application::{Holder, declare_repository_grants};
 use vauban_identity::domain::TokenSecret;
-use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity::infrastructure::registry_token::SigningKeys;
 use vauban_identity_contract::{Action, PrincipalId, Resource};
 
@@ -143,7 +143,6 @@ async fn kept_for(ecosystem: &str, grants: &[(Action, Holder)]) -> String {
     .await
     .expect("a repository is insertable");
     declare_repository_grants(
-        &PostgresPrincipals::new(pool.clone()),
         &PostgresGrants::new(pool.clone()),
         Resource::repository(id),
         grants,
@@ -670,7 +669,6 @@ async fn a_remote_of(upstream: &str, grants: &[(Action, Holder)]) -> String {
     .await
     .expect("a repository is insertable");
     declare_repository_grants(
-        &PostgresPrincipals::new(pool.clone()),
         &PostgresGrants::new(pool.clone()),
         Resource::repository(id),
         grants,
@@ -847,7 +845,6 @@ async fn a_virtual_over(member: &str) -> String {
     .await
     .expect("a repository is insertable");
     declare_repository_grants(
-        &PostgresPrincipals::new(pool.clone()),
         &PostgresGrants::new(pool.clone()),
         Resource::repository(id),
         &[(Action::Read, Holder::Anyone)],
