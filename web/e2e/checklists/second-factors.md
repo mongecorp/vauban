@@ -28,15 +28,16 @@ does yet.
 
 ## Checks
 
-| Check                                                                                         | Result | Note |
-| --------------------------------------------------------------------------------------------- | ------ | ---- |
-| Every check in `TEMPLATE.md`, in each state above                                             |        |      |
-| Each factor is read with its kind and its name                                                |        |      |
-| Removing a factor asks first, and focus is not lost when its row leaves                       |        |      |
-| Adding an authenticator app puts focus in its name field                                      |        |      |
-| Cancelling it puts focus back on "Add an authenticator app"                                   |        |      |
-| Adding a passkey puts focus in its name field, and cancelling puts it back on "Add a passkey" |        |      |
-| A wrong first code is read with its field, which is said to be invalid                        |        |      |
-| Recovery codes shown once are read one by one, and leaving is said to lose them               |        |      |
+| Check                                                                                                  | Result | Note |
+| ------------------------------------------------------------------------------------------------------ | ------ | ---- |
+| Every check in `TEMPLATE.md`, in each state above                                                      |        |      |
+| Each factor is read with its kind and its name                                                         |        |      |
+| Removing a factor asks first, and focus is not lost when its row leaves                                |        |      |
+| Adding an authenticator app puts focus in its name field                                               |        |      |
+| Cancelling it puts focus back on "Add an authenticator app"                                            |        |      |
+| Adding a passkey puts focus in its name field, and cancelling puts it back on "Add a passkey"          |        |      |
+| A factor added is said once, after focus is back on adding another, or on the recovery codes it brings |        |      |
+| A wrong first code is read with its field, which is said to be invalid                                 |        |      |
+| Recovery codes shown once are read one by one, and leaving is said to lose them                        |        |      |
 
 **Notes**

@@ -70,6 +70,7 @@ type Problem = components['schemas']['Problem'];
     @if (refusal(); as refusal) {
       <vb-refusal class="mt-2 block" [problem]="refusal" />
     }
+    <p role="status" class="text-sm">{{ addedSaid() }}</p>
   `,
 })
 export class PasskeyEnrolment {
@@ -83,6 +84,8 @@ export class PasskeyEnrolment {
   protected readonly isNaming = signal(false);
   protected readonly creationSaid = passkeyCreationSaid;
   protected readonly refusal = signal<Problem | undefined>(undefined);
+  /** That a passkey was added, said once the focus has landed; nothing before. */
+  protected readonly addedSaid = signal('');
 
   public readonly passkeyForm = form(
     signal({ name: '' }),
@@ -90,10 +93,12 @@ export class PasskeyEnrolment {
     {
       submission: {
         action: async (field) => {
-          const refusal = await this.own.enrolPasskey(this.offered(), field().value().name);
-          this.refusal.set(refusal);
-          if (refusal === undefined) {
+          const name = field().value().name;
+          const enrolment = await this.own.enrolPasskey(this.offered(), name);
+          this.refusal.set('problem' in enrolment ? enrolment.problem : undefined);
+          if ('isWithRecoveryCodes' in enrolment) {
             this.isNaming.set(false);
+            this.added(name, enrolment.isWithRecoveryCodes);
           }
         },
       },
@@ -101,6 +106,7 @@ export class PasskeyEnrolment {
   );
 
   protected begin() {
+    this.addedSaid.set('');
     this.isNaming.set(true);
     afterNextRender(() => this.passkeyName()?.nativeElement.focus(), { injector: this.injector });
   }
@@ -108,5 +114,18 @@ export class PasskeyEnrolment {
   protected cancel() {
     this.isNaming.set(false);
     afterNextRender(() => this.addPasskey()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /** Puts focus back on adding another, unless recovery codes came with it, then says it. */
+  private added(name: string, isWithRecoveryCodes: boolean) {
+    afterNextRender(
+      () => {
+        if (!isWithRecoveryCodes) {
+          this.addPasskey()?.nativeElement.focus();
+        }
+        this.addedSaid.set($localize`:@@passkey.added:Passkey “${name}:name:” added.`);
+      },
+      { injector: this.injector },
+    );
   }
 }
