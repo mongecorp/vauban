@@ -988,6 +988,25 @@ async fn a_repository_the_token_may_only_read_can_not_be_published_to() {
 }
 
 #[tokio::test]
+async fn a_repository_the_token_may_write_to_but_not_read_can_not_be_published_to() {
+    let install = install_declaring(
+        Some(REGISTRY.parse().expect("a public URL")),
+        vec![declared(
+            "npm-team",
+            ClientEcosystem::Npm,
+            RepositoryShape::Local,
+        )],
+    )
+    .await;
+    let (principal, cookie) = install.signed_in().await;
+    install
+        .grant_on(&principal, "npm-team", &[Action::Write])
+        .await;
+
+    assert_eq!(reached(&install, &cookie).await["canPublish"], json!(false));
+}
+
+#[tokio::test]
 async fn a_virtual_repository_can_not_be_published_to() {
     let member = declared("npm-team", ClientEcosystem::Npm, RepositoryShape::Local);
     let (install, cookie) = writing(virtual_over("npm", &[&member])).await;
