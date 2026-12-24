@@ -271,7 +271,8 @@ reads the lines alone: roll back by putting them back on the lines first, or rol
 
 `registry.access.install` names who administers the install, under `administer`, and who sets its
 policy, under `set-policy`: people, or `@<name>` for a group of them. A service account named there,
-directly or in a group, refuses the whole declaration, applying nothing. A name no person with an
+directly or in a group, kept or listed in `service-accounts`, refuses the whole declaration, applying
+nothing. A name no person with an
 active account holds is skipped and said in the Job's log, and holds nothing once its account is
 active: apply again then. A right the file no longer gives, or gave to an account since ended, is
 taken back, and each right given or taken back is audited. A list naming no repository applies

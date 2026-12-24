@@ -70,7 +70,7 @@ pub async fn apply_repository_declaration(
         .await?;
     refuse_names_people_hold(&accounts, access.service_accounts().unwrap_or_default()).await?;
     let install_holders = install_holders(access);
-    refuse_service_accounts(pool, &install_holders).await?;
+    refuse_service_accounts(pool, access, &install_holders).await?;
     let below = reached_below_a_remote(&repositories, declared).await?;
     take_over_trusts(pool, audit, &below).await?;
     declare_repositories(&repositories, &trail, declared).await?;
@@ -218,14 +218,23 @@ fn install_holders(access: &AccessDeclaration) -> Vec<(Action, String)> {
         .collect()
 }
 
-/// Refuses the declaration when it gives a right on the install to a service account, the
-/// install's rights being for people only.
+/// Refuses the declaration when it gives a right on the install to a service account, kept or
+/// declared beside it, the install's rights being for people only.
 async fn refuse_service_accounts(
     pool: &PgPool,
+    access: &AccessDeclaration,
     holders: &[(Action, String)],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let names: Vec<String> = holders.iter().map(|(_, name)| name.clone()).collect();
-    let services = service_accounts_among(&PostgresPrincipals::new(pool.clone()), &names).await?;
+    let mut services =
+        service_accounts_among(&PostgresPrincipals::new(pool.clone()), &names).await?;
+    let declared = access.service_accounts().unwrap_or_default();
+    for name in names {
+        let is_declared = declared.iter().any(|account| account.to_string() == name);
+        if is_declared && !services.contains(&name) {
+            services.push(name);
+        }
+    }
     if services.is_empty() {
         return Ok(());
     }

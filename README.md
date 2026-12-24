@@ -1389,8 +1389,8 @@ them, in `install`:
  "install": {"administer": ["ana"], "set-policy": ["@security"]}}
 ```
 
-Only a person whose account is active holds them: a service account named there refuses the whole
-declaration, and any other name is skipped and said, and is not given the right once its account is
+Only a person whose account is active holds them: a service account named there, kept or listed in
+`service-accounts`, refuses the whole declaration, and any other name is skipped and said, and is not given the right once its account is
 active; apply again then. A right the file no longer gives, or gave to an account since ended, is
 taken back, unless its holder held it otherwise: the operator keeps both rights `serve` appoints
 them to. Each right given or taken back on the install is audited. A declaration that names no

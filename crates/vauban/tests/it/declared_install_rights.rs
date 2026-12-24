@@ -348,3 +348,25 @@ async fn an_ended_account_loses_the_install_right_the_file_gave_it() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(holders(&pool, "administer").await, ["ana"]);
 }
+
+#[tokio::test]
+async fn a_service_account_the_same_file_declares_refuses_it_by_name_and_nothing_is_applied() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let access =
+        access_file(r#"{"service-accounts": {"ci": {}}, "install": {"administer": ["ci"]}}"#);
+
+    let output = applied(&database, &access);
+
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        (
+            output.status.success(),
+            said.contains("`ci`"),
+            repositories_kept(&pool).await,
+            holders(&pool, "administer").await
+        ),
+        (false, true, 0, Vec::<String>::new()),
+        "{said}"
+    );
+}
