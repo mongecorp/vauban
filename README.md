@@ -755,10 +755,11 @@ printf 'Code: '; read -r CODE
 curl --fail-with-body --cookie session --cookie-jar session -H "Origin: $VAUBAN" \
   --json "{\"code\": \"$CODE\"}" "$VAUBAN/api/session/totp"
 
-curl --fail-with-body --cookie session -D headers "$VAUBAN/api/policy" | jq -r .text > policy.toml
+curl --fail-with-body --cookie session -o policy.json -w '%header{etag}' "$VAUBAN/api/policy" > etag
+jq -r .text policy.json > policy.toml
 # Edit policy.toml, then:
 curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" -H 'Content-Type: text/plain' \
-  -H "If-Match: $(sed -n 's/^etag: *//ip' headers | tr -d '\r')" \
+  -H "If-Match: $(cat etag)" \
   --data-binary @policy.toml "$VAUBAN/api/policy"
 ```
 
@@ -806,11 +807,12 @@ all it holds. No screen declares it: whoever may set the repository's policy doe
 Saved as `trust.json`, it is declared over the version read, here for `released`:
 
 ```sh
-curl --fail-with-body --cookie session -D headers "$VAUBAN/api/repository-trust/released"
+curl --fail-with-body --cookie session -o trusted.json -w '%header{etag}' \
+  "$VAUBAN/api/repository-trust/released" > etag
 curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" \
-  -H "If-Match: $(sed -n 's/^etag: *//ip' headers | tr -d '\r')" \
+  -H "If-Match: $(cat etag)" \
   --json @trust.json "$VAUBAN/api/repository-trust/released"
-rm session headers
+rm session etag trusted.json
 ```
 
 Beside `signers` and `keys`, `algorithms` names the only signature algorithms the repository accepts:
