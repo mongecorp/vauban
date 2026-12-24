@@ -178,6 +178,19 @@ describe('Waivers', () => {
     expect(section('expiring')).not.toContain('Also covers any advisory');
   });
 
+  it.each(['expired', 'revoked', 'lapsed'])(
+    'says no more of what comes from its advisory once a waiver has %s',
+    async (standing) => {
+      await opened({
+        ...register(),
+        waivers: [{ ...REVOKED, coversUpstream: true, standing }],
+      });
+
+      expect(section('ended')).toContain('CVE-2025-0001');
+      expect(section('ended')).not.toContain('Also covers any advisory');
+    },
+  );
+
   it('names what each waiver covers, in the words of its scope', async () => {
     await opened();
 

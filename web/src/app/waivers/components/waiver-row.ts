@@ -19,7 +19,7 @@ type WaiverView = components['schemas']['WaiverView'];
         <div class="flex min-w-0 flex-col gap-1">
           <span class="font-medium">{{ waiver().advisory }}</span>
           <span class="text-sm break-all">{{ covers(waiver().scope) }}</span>
-          @if (waiver().coversUpstream) {
+          @if (waiver().coversUpstream && isInForce()) {
             <span
               class="text-muted-foreground text-sm break-words"
               i18n="@@waiver.rowCoversUpstream"
@@ -78,9 +78,13 @@ export class WaiverRow {
     }
   }
 
+  protected isInForce(): boolean {
+    return ['in-force', 'expiring'].includes(this.waiver().standing);
+  }
+
   protected standing(): string {
     const { standing, expiresAt, endedAt } = this.waiver();
-    if (standing === 'in-force' || standing === 'expiring') {
+    if (this.isInForce()) {
       return $localize`expires ${day(expiresAt)}:day:`;
     }
     if (standing === 'expired') {
