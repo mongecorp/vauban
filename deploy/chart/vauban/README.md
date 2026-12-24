@@ -241,12 +241,13 @@ that nothing the install runs on is refused on the way.
      -H 'Content-Type: text/plain' --data-binary @rules.toml "$VAUBAN/api/policy-previews" \
      | jq -r .links.self.href)
    until curl --fail-with-body --cookie session "$VAUBAN$PREVIEW" > preview.json \
-     && jq -e .isComplete preview.json; do sleep 2; done
-   jq .refusedByRepository preview.json
+     && jq -e '.isComplete or .isStalled or .isSuperseded' preview.json; do sleep 2; done
+   jq '{isComplete, refusedByRepository}' preview.json
    ```
 
-   If it names another repository than `vauban-images`, add that one to both `disabled_for` in
-   `rules.toml` and ask again. Then put them in force beside the rules there are:
+   A preview left incomplete counted only a part: see that `work` is running, and ask again. If it
+   names another repository than `vauban-images`, add that one to both `disabled_for` in `rules.toml`
+   and ask again. Then put them in force beside the rules there are:
 
    ```sh
    curl --fail-with-body --cookie session -o policy.json -w '%header{etag}' "$VAUBAN/api/policy" > etag
@@ -261,7 +262,9 @@ that nothing the install runs on is refused on the way.
 
 6. Open the **vauban-images** page: it says how many of the images held there enforcement would
    refuse, and by which rule. The artefacts list, narrowed to that repository and to non-compliant,
-   names them. Once none the install runs is among them, turn enforcement on.
+   names them. An image of a multi-arch index counts once it was pulled for its own platform, and each
+   image is counted under the first rule that refuses it. Once none the install runs is among them,
+   turn enforcement on.
 
 ## Configuring
 
