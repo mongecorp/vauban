@@ -326,6 +326,12 @@ if example_rendered=$(helm template vauban "$chart/vauban" --values "$example" 2
       echo "FAIL the guide never creates ${secret}, which the example names"; failures=$((failures + 1))
     fi
   done
+  unsettable=$(yq -r '.registry.repositories[] | select(test("set-policy=operator") | not)' "$example")
+  if [[ -z $unsettable ]]; then
+    echo "ok   the example lets the operator enforce policy on every repository it declares"
+  else
+    echo "FAIL the example lets nobody enforce policy on: $unsettable"; failures=$((failures + 1))
+  fi
 else
   echo "FAIL the first-install example did not render: $example_rendered"; failures=$((failures + 1))
 fi

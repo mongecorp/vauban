@@ -5,6 +5,7 @@ mod artefacts_unjudged;
 mod enforced_repository_judging;
 mod enforcement;
 mod impact;
+mod judged_on_claims;
 mod policy_preview_page;
 mod released_judging;
 mod verdict_inputs;
@@ -21,6 +22,7 @@ pub use enforcement::{
     PromotionPreview, PullDecision, PulledArtefact, Refusal, RefusalKind, Undecided, Unevaluable,
 };
 pub use impact::{Impact, ImpactPreview, PreviewUnavailable, RuleCount};
+pub use judged_on_claims::{ArtefactsJudgedOnClaims, JudgedOnClaims, JudgedOnClaimsUnavailable};
 pub use policy_preview_page::{POLICY_PREVIEW_PAGE, PolicyPreviewPage};
 pub use released_judging::{RELEASED_JUDGING, ReleasedJudging};
 pub use verdict_inputs::{

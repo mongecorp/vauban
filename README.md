@@ -35,6 +35,11 @@ in one, it is judged like an image. So is an SBOM cosign 2 stores under the imag
 What is served so is shown as attached to its image, never as compliant, and what enforcing a policy
 would refuse leaves it out.
 
+Once it has read an image's composition, Vauban attaches it to the image as a CycloneDX SBOM, a
+referrer whose layer is named `sbom.cdx.json`, the file `oras pull` writes. An SBOM attached before
+Vauban named it has no file name, so `oras pull` skips it and `oras blob fetch` of its layer gets
+it; attaching the same SBOM again leaves it as it is rather than adding a named copy.
+
 A signature made with a key is verified against the public keys a repository's trust declares, at
 most 16 of them, each an ECDSA P-256, P-384 or P-521, Ed25519 or RSA key in PEM: the kinds sigstore
 0.15 verifies. No log entry is read for it, and a key does not expire: removing it from the trust
@@ -169,8 +174,9 @@ To start from a published image rather than build one, name it with `VAUBAN_IMAG
 `VAUBAN_WEB_IMAGE`, after a `docker login ghcr.io` if the pull is refused; `VAUBAN_PORT` moves it
 off port 8080.
 
-Then open `http://localhost:8080`, by that name: a change sent from another address, `127.0.0.1`
-included, is refused. Sign in, and follow Get started: its `docker login` works as
+Then open `http://localhost:8080`; another address that reaches it, such as `127.0.0.1`, works too,
+but passkeys, the links Vauban writes and the address it gives docker for tokens name `localhost`.
+Sign in, and follow Get started: its `docker login` works as
 shown, with a token from Get set up as the password. Push an old Alpine image, 3 MB:
 
 ```bash
@@ -344,6 +350,63 @@ If a rebuild fills the disk all the same, the findings in use are kept, the unfi
 and the next `maintain` run starts the rebuild again. PostgreSQL itself stops if its write-ahead log is on
 that volume: grow the volume, and once it is back that next run completes the rebuild.
 
+### Backing up and restoring
+
+A backup is the database, the bucket, the Secrets and the chart's values. **Keep `vauban-totp-keys`
+with every backup, as it was that day: it cannot be replaced.** Under the chart guide's names, a
+restore without one of these Secrets means:
+
+| Secret lost | What it costs |
+| --- | --- |
+| `vauban-totp-keys` | every one-time code is refused, until its owner enrols a new one |
+| `vauban-token-signing` | nothing: create new keys, and clients fetch a new token by themselves |
+| `vauban-bootstrap` | nothing: the operator's password is in the database, so create it again with any |
+| the database's, the store's, an upstream's or the identity provider's | set the credential again where it is issued, then create the Secret |
+
+Vauban keeps serving while the backup is taken, pushes included: a file is in the bucket before the
+database names it, so a bucket copied after the dump holds everything the dump names. Only `maintain`
+must not run in between, since it deletes files. If a tool such as Argo CD keeps the cluster to what Git
+says, pause its sync first, for a backup and for a restore alike: it would undo the `suspend`, or start
+Vauban on a half-restored database.
+
+```sh
+kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":true}}'
+kubectl -n vauban get jobs   # wait for a maintain Job still running to end
+
+# As vauban_migration, which owns the schema, with a pg_dump no older than the server.
+pg_dump --schema=vauban --format=custom --file=vauban.dump "$VAUBAN_MIGRATION_DATABASE_URL"
+# Once the dump has ended. `store` is the S3 store and `vauban` its bucket, as the values name them.
+rclone sync store:vauban backup/bucket
+
+kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":false}}'
+```
+
+Keep each dump with the copy of the bucket taken after it: a later copy may lack files that dump names.
+What is pushed once the dump has started is not in the backup. Rehearse a restore now and then: until it
+has been restored once, a backup is only a hope.
+
+To restore, start from an empty database, an empty bucket and no Vauban running. Create the roles and the
+schema as [above](#installing), and then:
+
+```sh
+pg_restore --schema=vauban --exit-on-error --dbname="$VAUBAN_MIGRATION_DATABASE_URL" vauban.dump
+psql "$VAUBAN_MIGRATION_DATABASE_URL" -c ANALYZE   # its warnings on system tables are expected
+rclone sync backup/bucket store:vauban
+```
+
+Create the Secrets again and install the same chart version with the same values; upgrade only after
+that. Sign-ins, tokens, policy, waivers, verdicts and the audit record are as they were. Passkeys are
+bound to the host name, so they need Vauban to answer at the same one.
+
+**A database run by an operator,** such as CloudNativePG, is backed up and recovered its own way, in place
+of the dump, the roles and `pg_restore`. Suspend `maintain` before the moment you would recover to, and
+copy the bucket after it, before `maintain` runs again. CloudNativePG recovers into a new cluster: point
+the database Secrets at it, and check that the three roles' passwords there are the ones the Secrets hold.
+
+If a file is missing from the bucket all the same, pulling an image that needs it answers 404,
+`BLOB_UNKNOWN`. Push that image again under another tag: some clients send nothing for a tag already
+there.
+
 ### Signals and alerts
 
 `serve` (with the registry on) and `work` export Prometheus metrics at `/metrics`. Their only
@@ -435,6 +498,10 @@ Envoy Gateway keeps an idle connection to a backend for an hour by default, long
 does: give the route to `serve` a `BackendTrafficPolicy` whose `timeout.http.connectionIdleTimeout`
 is below the stalled-connection limit, such as `60s`.
 
+An access proxy that asks for its own sign-in must let `/v2`, `/npm` and `/maven` through: Docker, npm,
+Maven and the like sign in to Vauban itself, and cannot answer another sign-in page. The same goes for
+`/api/verdict` and `/api/promotions` where a pipeline calls them with a token.
+
 HAProxy built on OpenSSL 3.5 takes the same group list in `curves`; Envoy, Traefik and the
 others offer the hybrid exchange from their own versions.
 
@@ -518,6 +585,9 @@ location / {
     proxy_pass http://vauban-web:8080;
 }
 ```
+
+nginx looks these names up once, when it starts: reload it (`nginx -s reload`) after an upgrade,
+which starts the containers again at addresses that may change.
 
 ### Outbound connections
 
@@ -757,13 +827,15 @@ rule = { kind = "advisory_data_staleness", maximum_age_hours = 48 }
 
 With `accepts_signed_supply = true` beside `refuses_partial`, `composition_quality` lets an SBOM
 stand in for a composition Vauban could not read: one its publisher pushed as a referrer of the
-artefact and signed, by a signer or a key the artefact's repository trusts. The artefact is judged
-on what the first such SBOM claims, and the verdict, like any refusal, names that SBOM and its
-signer. A component it claims that Vauban compares with no advisory counts as read only in part,
-which `refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
+artefact and signed, by a signer or a key the artefact's repository trusts. Where it has several,
+the artefact is judged on what the first such SBOM to be recorded claims. Its page says the
+composition was supplied, names that SBOM's signer or key, and leads to the SBOM; beside each
+repository's verdict it says whether that repository judged on it, and a denial names it too. A
+component it claims that Vauban compares with no advisory counts as read only in part, which
+`refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
 For a Debian, Ubuntu or Alpine package, the purl's `upstream=` names the source package its
-advisories are filed under; one that leaves it out is not compared, so an SBOM of such packages that
-all leave it out counts for nothing. A
+advisories are filed under; one that leaves it out is compared under its own name and counts as not
+compared, so an SBOM of such packages that all leave it out counts for nothing. A
 repository where a licence rule is in force judges no artefact on an SBOM, which names no licence.
 Turn it on once every `serve` runs this release, which
 `kubectl -n vauban rollout status deployment/vauban-serve` reports as rolled out; until then, an
@@ -1114,10 +1186,13 @@ tells whether it has become non-compliant. A recorded refusal is never removed.
 neither, any provenance that counts will do. What the rule rests on is the signer: a provenance counts
 only when its Sigstore bundle verifies against the trusted root, offline, and its signer is one the
 trust policy of the repository holding the image names. The signer states the builder and the source,
-so that trust policy decides whose word counts. A refusal names the attestation that came closest and
-why it did not count: none attached, its signature not holding, its signer not trusted, or another
-builder or source than required. Vauban reads provenance for images only, so the rule refuses every
-npm and Maven package, saying so: a policy an npm or Maven repository inherits should not carry it.
+so that trust policy decides whose word counts. A provenance signed with a key never counts, whatever
+keys the trust policy declares: they vouch for an image's signature, not its provenance. One with no
+transparency log entry is refused as not proved to be in the transparency log. A refusal names the
+attestation that came closest and why it did not count: none attached, its signature not holding,
+its signer not trusted, or another builder or source than required. Vauban reads provenance for
+images only, so the rule refuses every npm and Maven package, saying so: a policy an npm or Maven
+repository inherits should not carry it.
 
 In a repository holding an index, a provenance attached to the index that names the required builder
 and source counts for every image the index lists, whoever built that image. It counts where none of
@@ -1271,6 +1346,31 @@ curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
 curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
   --json "{\"source\": \"staging\", \"target\": \"released\", \"digest\": \"$DIGEST\", \"tag\": \"1.4\"}" \
   "$VAUBAN/api/promotions"
+```
+
+### What a pull would meet
+
+`GET /api/verdict?repository=<repository>&reference=<tag or digest>`, with the bearer token
+`/v2/token` gives for a token's secret as `Authorization: Bearer`, as above, answers the verdict a
+pull of that reference would meet: `compliant`, `non-compliant` with its refusal, `pending` while
+it is still being judged, or another state the API names. An index is judged image by image. `images` lists each image it lists, its attestations left
+out, with its platform, its verdict and, in `affordances.read`, where to read that image's verdict
+whole. Where the index has no verdict of its own, `verdict` reads `judged-by-image`.
+
+A pipeline shipping a multi-platform image asks again while an image is pending, and fails when one is
+refused:
+
+```sh
+while :; do
+  TOKEN=$(curl -sS --fail-with-body -u "ci-releases:$VAUBAN_TOKEN" "$VAUBAN/v2/token" | jq -r .token)
+  state=$(curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
+      "$VAUBAN/api/verdict?repository=released&reference=1.4.2" \
+    | jq -r '[.verdict, (.images[]?.verdict)] | if index("non-compliant") then "refused"
+             elif index("pending") then "pending" else "judged" end')
+  [ "$state" = pending ] || break
+  sleep 10
+done
+[ "$state" = judged ]
 ```
 
 ### When someone leaves

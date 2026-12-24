@@ -7883,7 +7883,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RepositoryVerdictView"
+                  "$ref": "#/components/schemas/ReferenceVerdictView"
                 }
               }
             }
@@ -8476,6 +8476,12 @@
           },
           "affected": {
             "$ref": "#/components/schemas/AffectedGroupView"
+          },
+          "judgedOnSupplied": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of the undetermined were judged on the SBOM their publisher signed, which is not\nsearched here; absent when none was.",
+            "minimum": 0
           },
           "moreAdvisories": {
             "type": "integer",
@@ -10823,6 +10829,51 @@
           }
         }
       },
+      "ImageVerdictAffordances": {
+        "type": "object",
+        "required": [
+          "read"
+        ],
+        "properties": {
+          "read": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The image's whole verdict, as a pull of it from the repository asked would meet it."
+          }
+        }
+      },
+      "ImageVerdictView": {
+        "type": "object",
+        "required": [
+          "digest",
+          "verdict",
+          "affordances"
+        ],
+        "properties": {
+          "affordances": {
+            "$ref": "#/components/schemas/ImageVerdictAffordances"
+          },
+          "digest": {
+            "type": "string",
+            "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
+          },
+          "platform": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlatformView",
+                "description": "Absent where the index names no platform for it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verdict": {
+            "type": "string",
+            "description": "`compliant`, `non-compliant`, `unevaluable` or `pending`, as its kept verdict stands.",
+            "example": "non-compliant"
+          }
+        }
+      },
       "IndexedImageLinks": {
         "type": "object",
         "properties": {
@@ -11791,6 +11842,30 @@
           }
         }
       },
+      "PlatformView": {
+        "type": "object",
+        "required": [
+          "os",
+          "architecture"
+        ],
+        "properties": {
+          "architecture": {
+            "type": "string",
+            "example": "arm64"
+          },
+          "os": {
+            "type": "string",
+            "example": "linux"
+          },
+          "variant": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "v8"
+          }
+        }
+      },
       "PolicyAffordances": {
         "type": "object",
         "description": "What the caller may do with the policy; empty for who may not set it.",
@@ -12733,6 +12808,29 @@
           }
         }
       },
+      "ReferenceVerdictView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RepositoryVerdictView"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "images": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/ImageVerdictView"
+                },
+                "description": "Present for an index: each image it lists, in the order it lists them, with its platform and\nits own verdict."
+              }
+            }
+          }
+        ],
+        "description": "The verdict a pull of a reference would meet; for an index, with the verdict of each image it\nlists."
+      },
       "RegisteredAdvisoryLinks": {
         "type": "object",
         "required": [
@@ -13220,7 +13318,7 @@
           },
           "verdict": {
             "type": "string",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not\nrecorded or not matched, `given-up` once either failed for good, or `attached`: signatures\nor attestations, served beside the image they are about and not judged.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not\nrecorded or not matched, `given-up` once either failed for good, `attached`: signatures\nor attestations, served beside the image they are about and not judged, or\n`judged-by-image`: an index read by reference has no verdict of its own; each image it lists\nis judged on its own, in `images`.",
             "example": "non-compliant"
           }
         }

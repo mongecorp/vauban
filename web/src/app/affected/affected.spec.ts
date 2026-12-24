@@ -180,6 +180,22 @@ describe('Affected', () => {
     ]);
   });
 
+  it('says under the affected count that several artefacts judged on a supplied SBOM are not searched', async () => {
+    const fixture = await opened(answer({ judgedOnSupplied: 3 }));
+
+    expect(figures(fixture)[0]).toBe(
+      '✕ Affected 2 3 artefacts judged on a supplied SBOM are not searched here; each one’s page shows its findings from that SBOM.',
+    );
+  });
+
+  it('says under the affected count that one artefact judged on a supplied SBOM is not searched', async () => {
+    const fixture = await opened(answer({ judgedOnSupplied: 1 }));
+
+    expect(figures(fixture)[0]).toBe(
+      '✕ Affected 2 1 artefact judged on a supplied SBOM is not searched here; its page shows its findings from that SBOM.',
+    );
+  });
+
   it('names each record the id resolves to on one line, and says which its feed withdrew', async () => {
     const fixture = await opened();
 
