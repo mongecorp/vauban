@@ -690,6 +690,7 @@ pub(super) fn judged_finding(published: PublishedFinding) -> Finding {
         path: published.path,
         severity: Severity::as_stated(published.severity.as_deref()),
         is_severity_stated: published.severity.is_some(),
+        is_version_compared: published.is_version_compared,
         scoring: published.scoring,
         fixed_version: published.fixed_version,
     }

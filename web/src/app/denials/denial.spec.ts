@@ -35,6 +35,7 @@ function denial(overrides: object = {}) {
     advisory: 'CVE-2026-1234',
     severity: 'critical',
     isSeverityStated: true,
+    isVersionCompared: true,
     component: OPENSSL,
     path: '/var/lib/dpkg/status',
     fixedVersion: '3.0.13-1',
@@ -160,6 +161,31 @@ describe('Denial', () => {
     const fixture = await opened(denial({ isSeverityStated: undefined }));
 
     expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (Critical)');
+  });
+
+  it('says the version could not be compared, and promises no upgrade clears the refusal', async () => {
+    const fixture = await opened(denial({ isVersionCompared: false }));
+
+    expect(region(fixture, 'Why')).toContain(
+      'Its version could not be compared with the advisory, so it may be affected.',
+    );
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('That version fixes CVE-2026-1234.');
+    expect(remedy).not.toContain('upgrading clears this refusal');
+  });
+
+  it('says nothing of comparing where the version was compared', async () => {
+    const fixture = await opened(denial());
+
+    expect(region(fixture, 'Why')).not.toContain('could not be compared');
+    expect(region(fixture, 'What you can do')).toContain('upgrading clears this refusal');
+  });
+
+  it('claims neither for a denial kept before it said whether the version was compared', async () => {
+    const fixture = await opened(denial({ isVersionCompared: undefined }));
+
+    expect(region(fixture, 'Why')).not.toContain('could not be compared');
+    expect(region(fixture, 'What you can do')).toContain('upgrading clears this refusal');
   });
 
   it('says the CVSS base score of the advisory beside its severity', async () => {

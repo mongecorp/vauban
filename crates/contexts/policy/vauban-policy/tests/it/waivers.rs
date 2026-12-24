@@ -33,6 +33,7 @@ fn finding(advisory: &str, component: &str) -> Finding {
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Severity::High,
         is_severity_stated: true,
+        is_version_compared: true,
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }

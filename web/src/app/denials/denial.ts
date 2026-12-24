@@ -336,9 +336,13 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                         Upgrade {{ denial.component }} to {{ denial.fixedVersion }}</ng-container
                       >
                     </p>
-                    <p i18n>
-                      That version fixes {{ denial.advisory }}, and upgrading clears this refusal.
-                    </p>
+                    @if (denial.isVersionCompared === false) {
+                      <p i18n>That version fixes {{ denial.advisory }}.</p>
+                    } @else {
+                      <p i18n>
+                        That version fixes {{ denial.advisory }}, and upgrading clears this refusal.
+                      </p>
+                    }
                   } @else {
                     <p class="font-semibold" i18n>
                       No fixed version of {{ denial.component }} is known yet.
@@ -406,6 +410,11 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
               <dt class="text-muted-foreground" i18n>Finding</dt>
               <dd>
                 {{ findingSaid(denial) }}
+                @if (denial.isVersionCompared === false) {
+                  <p i18n>
+                    Its version could not be compared with the advisory, so it may be affected.
+                  </p>
+                }
               </dd>
             }
             @if (denial.component) {
