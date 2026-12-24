@@ -551,6 +551,41 @@ describe('Policies', () => {
       await reread(fixture, impact());
     });
 
+    it('says in one change to its region that the counts have stalled, so it is announced once', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+      const region = document.querySelector('[role="dialog"] [role="status"]')!;
+      const changes: MutationRecord[] = [];
+      const observer = new MutationObserver((records) => changes.push(...records));
+      observer.observe(region, { childList: true, subtree: true, characterData: true });
+
+      await reread(fixture, impact({ judged: 10, refused: 2, isComplete: false, isStalled: true }));
+      changes.push(...observer.takeRecords());
+      observer.disconnect();
+
+      expect(changes).toHaveLength(1);
+      server.expectNone({ method: 'GET', url: PREVIEWED.href });
+      await vi.advanceTimersByTimeAsync(15_000);
+      server.expectOne({ method: 'GET', url: PREVIEWED.href }).flush(impact(), OK);
+      await settled(fixture);
+    });
+
+    it('leaves its region unchanged while the counts refine and judging goes on', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+      const region = document.querySelector('[role="dialog"] [role="status"]')!;
+      const changes: MutationRecord[] = [];
+      const observer = new MutationObserver((records) => changes.push(...records));
+      observer.observe(region, { childList: true, subtree: true, characterData: true });
+
+      await reread(fixture, impact({ judged: 10, refused: 2, isComplete: false }));
+      changes.push(...observer.takeRecords());
+      observer.disconnect();
+
+      expect(changes).toHaveLength(0);
+      await reread(fixture, impact());
+    });
+
     it('keeps the draft open to adjusting while the counts refine', async () => {
       const fixture = await opened();
       await drafted(fixture, JUDGING);
