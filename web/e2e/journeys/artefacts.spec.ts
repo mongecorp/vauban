@@ -25,7 +25,7 @@ test('a person narrows the list to the artefacts not yet judged, and the list sa
   page,
 }) => {
   await page.goto('/supply/artefacts');
-  await page.getByLabel('Verdict').selectOption('pending');
+  await page.getByLabel('Verdict', { exact: true }).selectOption('pending');
   const narrowed = page.waitForResponse(
     (response) => new URL(response.url()).searchParams.get('verdict') === 'pending',
   );
@@ -43,7 +43,7 @@ test('a person whose filters match nothing clears one of them on its own', async
   await page.getByRole('button', { name: 'Clear “nothing-is-named-like-this”' }).click();
 
   await expect(page.getByText('Showing artefacts pending, newest push first.')).toBeVisible();
-  await expect(page.getByLabel('Search')).toHaveValue('');
+  await expect(page.getByLabel('Search', { exact: true })).toHaveValue('');
 });
 
 test('pressing / puts the cursor in the search', async ({ page }) => {
@@ -52,5 +52,5 @@ test('pressing / puts the cursor in the search', async ({ page }) => {
 
   await page.keyboard.press('/');
 
-  await expect(page.getByLabel('Search')).toBeFocused();
+  await expect(page.getByLabel('Search', { exact: true })).toBeFocused();
 });
