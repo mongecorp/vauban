@@ -61,7 +61,7 @@ impl Install {
     /// A token minted for the service account.
     async fn token_of(&self, account: &str) -> TokenSecret {
         let owner = PostgresPrincipals::new(self.pool.clone())
-            .service_named(&account.parse().expect("a name"))
+            .service_in_use(&account.parse().expect("a name"))
             .await
             .expect("the principals are readable")
             .expect("the account is in use");
