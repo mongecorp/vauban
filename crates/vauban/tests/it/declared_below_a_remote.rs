@@ -173,13 +173,12 @@ async fn is_retired_once_its_own_line_is_taken_away() {
 /// Keeps the image's verdict as one of an image whose composition is known, compliant, below a
 /// remote that names nobody it trusts.
 async fn kept_as_compliant(held: &Held) {
-    let database = &held.mirroring.registry.database;
-    database
-        .as_superuser("DELETE FROM vauban.trust_policy")
-        .await;
-    database
+    held.mirroring
+        .registry
+        .database
         .as_superuser(
-            "UPDATE vauban.verdict
+            "DELETE FROM vauban.trust_policy;
+             UPDATE vauban.verdict
              SET state = 'compliant', reason = NULL, provenance_revision = 0",
         )
         .await;
