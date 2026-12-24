@@ -1942,6 +1942,36 @@ fn a_refusal_by_another_rule_is_not_explained_as_a_signed_sbom_stating_no_licenc
 }
 
 #[test]
+fn a_refusal_of_a_claimed_component_names_no_path_within_the_artefact() {
+    let facts = ArtefactFacts {
+        findings: vec![Finding {
+            path: String::new(),
+            ..finding("pkg:deb/debian/zlib1g@1.2.13", Severity::Critical)
+        }],
+        ..supplied(3, 0)
+    };
+    let policy = policy_of(vec![
+        authored(
+            "known-composition",
+            Rule::CompositionQuality {
+                refuses_partial: false,
+                accepts_signed_supply: true,
+            },
+        ),
+        authored(
+            "no-critical",
+            Rule::SeverityThreshold {
+                minimum: Severity::Critical,
+            },
+        ),
+    ]);
+    let Verdict::NonCompliant { denial, .. } = policy.judge(key(), &facts, NOW) else {
+        panic!("refused");
+    };
+    assert_eq!(denial.path, None);
+}
+
+#[test]
 fn a_policy_accepts_a_signed_sbom_where_its_composition_rule_does() {
     assert!(composition_rule(false, true).accepts_signed_supply());
 }
