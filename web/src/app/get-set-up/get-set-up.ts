@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  LOCALE_ID,
+  OnInit,
+} from '@angular/core';
 import { components } from '@contract';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
@@ -115,20 +122,22 @@ type TokenView = components['schemas']['TokenView'];
           <h2 id="reach" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             3 · What this token will reach
           </h2>
-          <div aria-live="polite">
-            <ul class="divide-y rounded-md border">
-              @for (reachable of reached(); track reachable.repository) {
-                <li class="flex justify-between gap-3 p-3 text-sm">
-                  <span class="min-w-0 wrap-anywhere">{{ reachable.repository }}</span>
-                  <span class="text-muted-foreground shrink-0">{{
-                    reachable.actions.join(' ')
-                  }}</span>
-                </li>
-              } @empty {
-                <li class="text-muted-foreground p-3 text-sm" i18n>No repository yet.</li>
-              }
-            </ul>
-          </div>
+          <ul class="divide-y rounded-md border">
+            @for (reachable of reached(); track reachable.repository) {
+              <li class="flex justify-between gap-3 p-3 text-sm">
+                <span class="min-w-0 wrap-anywhere">{{ reachable.repository }}</span><span
+                  class="sr-only"
+                  >:&ngsp;</span
+                >
+                <span class="text-muted-foreground shrink-0">{{
+                  reachable.actions.join(' ')
+                }}</span>
+              </li>
+            } @empty {
+              <li class="text-muted-foreground p-3 text-sm" i18n>No repository yet.</li>
+            }
+          </ul>
+          <p role="status" class="sr-only">{{ reachSaid() }}</p>
         </section>
         <section aria-labelledby="your-tokens" class="flex flex-col gap-3">
           <h2 id="your-tokens" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
@@ -163,6 +172,7 @@ type TokenView = components['schemas']['TokenView'];
 })
 export class GetSetUp implements OnInit, ShowsASecret {
   protected readonly own = inject(OwnTokens);
+  private readonly locale = inject(LOCALE_ID);
 
   /** The token whose secret is on screen, as its copy button names it. */
   protected readonly shownSecret = computed(() => {
@@ -184,6 +194,21 @@ export class GetSetUp implements OnInit, ShowsASecret {
   protected readonly reached = computed(
     () => this.own.reach() ?? this.own.tokens()?.reachable ?? [],
   );
+  /** What a narrowed token will reach, in one sentence, once the server has answered for its scope. */
+  protected readonly reachSaid = computed(() => {
+    const narrowed = this.own.reach();
+    if (!narrowed) {
+      return '';
+    }
+    if (narrowed.length === 0) {
+      return $localize`:@@reach.none:This token will reach no repository.`;
+    }
+    const each = narrowed.map(
+      ({ repository, actions }) =>
+        $localize`:@@reach.one:${repository}:repository: (${this.listed(actions)}:actions:)`,
+    );
+    return $localize`:@@reach.said:This token will reach ${this.listed(each)}:repositories:.`;
+  });
   /** The account reaches no repository yet, as on a fresh install: the token can be used once one exists. */
   protected readonly reachesNothingYet = computed(
     () => (this.own.tokens()?.reachable.length ?? 0) === 0,
@@ -200,6 +225,10 @@ export class GetSetUp implements OnInit, ShowsASecret {
   );
 
   protected readonly revoke = (token: TokenView) => this.own.revoke(token);
+
+  private listed(items: string[]): string {
+    return new Intl.ListFormat(this.locale, { type: 'conjunction' }).format(items);
+  }
 
   ngOnInit(): Promise<void> {
     return this.own.load();

@@ -65,7 +65,11 @@ async function withADecliningAuthenticator(page: Page): Promise<void> {
 }
 
 test.use({
-  refusals: ['502 GET /api/second-factors', '403 POST /api/second-factors/recovery-codes'],
+  refusals: [
+    '502 GET /api/second-factors',
+    '403 POST /api/second-factors/recovery-codes',
+    '422 POST /api/second-factors/totp/*/confirmation',
+  ],
 });
 
 test('second factors that cannot be read are said to be unavailable for now', async ({
@@ -100,6 +104,24 @@ test('issuing new recovery codes more than five minutes after signing in asks to
 
   await expect(page.getByRole('dialog', { name: 'Prove it is you' })).toBeVisible();
   await expectAccessible(page, 'Your second factors, proof asked');
+});
+
+test('a wrong first code is refused beside its field, without an error code', async ({
+  page,
+  browser,
+}) => {
+  await joined(browser, page);
+  await page.goto('/supply/settings/second-factors');
+  await page.getByRole('button', { name: 'Add an authenticator app' }).click();
+  await page.getByLabel('Name of the authenticator app (required)').fill('Phone');
+  const code = page.getByLabel('Code from your authenticator app (required)');
+  await code.fill('000000');
+  await code.press('Enter');
+
+  await expect(code).toHaveAccessibleDescription(/not right/);
+  await expect(code).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('button', { name: 'Copy error code' })).toHaveCount(0);
+  await expectAccessible(page, 'Your second factors, a first code refused');
 });
 
 test('a passkey the person declines to create is refused, and says to try again', async ({

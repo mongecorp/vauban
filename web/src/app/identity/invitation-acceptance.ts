@@ -13,11 +13,14 @@ type WeakPasswordProblem = components['schemas']['WeakPasswordProblem'];
 export interface JoinRefusal {
   readonly detail: string;
   readonly suggestions: readonly string[];
+  /** The link no longer opens: it was used, withdrawn or it expired. */
+  readonly isSpent: boolean;
 }
 
 const UNAVAILABLE: JoinRefusal = {
   detail: $localize`Joining is unavailable for now. Try again in a moment.`,
   suggestions: [],
+  isSpent: false,
 };
 
 const OVERVIEW = '/supply';
@@ -59,5 +62,9 @@ function refusalOf(refusal: unknown): JoinRefusal {
   if (!problem?.detail) {
     return UNAVAILABLE;
   }
-  return { detail: problem.detail, suggestions: problem.suggestions ?? [] };
+  return {
+    detail: problem.detail,
+    suggestions: problem.suggestions ?? [],
+    isSpent: problem.status === 404,
+  };
 }

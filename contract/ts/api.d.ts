@@ -2907,6 +2907,11 @@ export interface components {
              * @description Served without a verdict, as a pull fails open.
              */
             servedUnevaluated: number;
+            /**
+             * @description The names the draft's rules are disabled for that match no declared repository, so change
+             *     nothing yet.
+             */
+            undeclaredRepositories: string[];
         };
         /** @description One rule: what it asks of an artefact, and who last changed it. */
         PolicyRuleView: {
@@ -2932,6 +2937,11 @@ export interface components {
             rules: components["schemas"]["PolicyRuleView"][];
             /** @description The policy as text, as an export gives it and a save takes it. */
             text: string;
+            /**
+             * @description The names rules are disabled for that match no declared repository, so change nothing yet; left
+             *     out for a caller who may not change the policy.
+             */
+            undeclaredRepositories?: string[] | null;
             /** Format: int64 */
             version: number;
         };

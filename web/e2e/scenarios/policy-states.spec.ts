@@ -115,7 +115,7 @@ test('a person who may not set policy reads it, and is told why it is read-only'
   await page.goto('/supply/policies');
 
   await expect(
-    page.getByText('Read-only: changing the policy needs the set-policy permission.'),
+    page.getByText('Read-only: only the install’s administrator can change the policy.'),
   ).toBeVisible();
   await expectAccessible(page, 'Policies, read-only');
 });
@@ -191,6 +191,58 @@ test('a draft whose preview can no longer be read keeps its counts and says they
       await expectAccessible(page, 'Policies, a preview stopped');
     });
   });
+});
+
+test('a draft disabling a rule for a repository nobody declared names it and may still be saved', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const misspelt = `scenarios/draftd-${Date.now()}`;
+
+  const preview = await drafted(
+    page,
+    HIGH(`undeclared-${Date.now()}`).replace(
+      '\n[rules.rule]',
+      `disabled_for = ["${misspelt}"]\n\n[rules.rule]`,
+    ),
+  );
+
+  await expect(preview).toContainText(
+    `No repository is declared as ${misspelt}, so disabling rules for it changes nothing yet.`,
+  );
+  await expect(preview.getByRole('button', { name: 'Save policy' })).toBeEnabled();
+  await expectAccessible(page, 'the preview of a draft naming a repository nobody declared');
+});
+
+test('a preview taller than the window scrolls, its buttons always in reach', async ({ page }) => {
+  await signedIn(page);
+  await holdingOne(page);
+  await page.setViewportSize({ width: 1280, height: 320 });
+
+  const preview = await drafted(page, HIGH(`tall-${Date.now()}`));
+
+  await expect(preview.getByRole('heading', { name: 'Save this policy?' })).toBeInViewport();
+  await expect(preview.getByRole('button', { name: 'Save policy' })).toBeInViewport({ ratio: 1 });
+  await expectAccessible(page, 'a preview taller than the window');
+  await preview.getByRole('button', { name: 'Cancel' }).click();
+  await expect(preview).toBeHidden();
+});
+
+test('a repository name longer than the preview is wide wraps inside it', async ({ page }) => {
+  await signedIn(page);
+  const long = `scenarios/${'nowheretobreak'.repeat(8)}`;
+
+  const preview = await drafted(
+    page,
+    HIGH(`long-${Date.now()}`).replace(
+      '\n[rules.rule]',
+      `disabled_for = ["${long}"]\n\n[rules.rule]`,
+    ),
+  );
+
+  const name = await preview.getByText(long, { exact: true }).boundingBox();
+  const dialog = await preview.boundingBox();
+  expect(name!.width).toBeLessThan(dialog!.width);
 });
 
 test('saving a draft after someone else changed the policy is refused in the dialog', async ({
