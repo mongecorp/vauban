@@ -57,6 +57,17 @@ only_pulled_images_are_run() {
   ! git grep -nE '\$\(just image |\}\} image ' -- justfile tests .github ':!tests/images' ':!tests/pulled' |
     grep -vE 'image postgres-floor \| sed|image "\{\{ name \}\}"'
 }
+no_failed_pull_goes_unseen() { ! git grep -nE 'echo .*\$\((just|\{\{ just_executable\(\) \}\}) pulled ' -- justfile tests .github ':!tests/pulled'; }
+# The services a file starts by compose, less those it pulls first.
+services_started_unpulled() {
+  local file service
+  git grep -lE ' up -d' -- justfile tests .github ':!tests/pulled' | while read -r file; do
+    for service in $(sed -nE 's/.* up -d --wait ([a-z ]+)$/\1/p' "${file}"); do
+      grep -qE "pulled ${service}( |$)|^for service in .*\b${service}\b.* pulled " "${file}" || echo "${file}: ${service}"
+    done
+  done
+}
+no_service_is_started_unpulled() { ! services_started_unpulled | grep .; }
 
 expect "an image is named once it is pulled" named_once_pulled
 expect "a pull the registry cuts short is tried again" pulled_again
@@ -65,5 +76,7 @@ expect "an image held already is not pulled" left_alone_when_held
 expect "the images of the local services are pulled the same way" of_the_local_services
 expect "an image nobody lists is refused" unknown_is_refused
 expect "no recipe, suite or workflow runs an image it did not make sure of" only_pulled_images_are_run
+expect "a pull given up on fails the step that asked for it" no_failed_pull_goes_unseen
+expect "no recipe, suite or workflow starts a local service it did not pull" no_service_is_started_unpulled
 
 (( failures == 0 ))
