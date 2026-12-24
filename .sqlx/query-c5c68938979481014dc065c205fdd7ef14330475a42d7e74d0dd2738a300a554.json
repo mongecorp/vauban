@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT is_composable FROM artefact_composability\n              WHERE artefact_digest = $1 AND media_type = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_composable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "artefact_composability",
+            "name": "is_composable"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c5c68938979481014dc065c205fdd7ef14330475a42d7e74d0dd2738a300a554"
+}

@@ -5,6 +5,8 @@ use std::process::{Command, Stdio};
 
 use sqlx::PgPool;
 use uuid::Uuid;
+use vauban_identity::application::Principals;
+use vauban_identity::infrastructure::postgres::PostgresPrincipals;
 
 use crate::own_database::OwnDatabase;
 
@@ -316,4 +318,44 @@ async fn maintain_names_a_repository_it_retired_when_a_grant_then_fails() {
         (false, true),
         "{output:?}"
     );
+}
+
+/// Who joins `database` as the service account `name`, and what they may then read, by name.
+async fn reads_on_arrival(database: &OwnDatabase, name: &str) -> Vec<String> {
+    let pool = database.pool().await;
+    let arrival = PostgresPrincipals::new(pool.clone())
+        .create_service(&name.parse().expect("a principal name"))
+        .await
+        .expect("the service account is kept")
+        .expect("the name is free");
+    sqlx::query_scalar(
+        "SELECT repository.name FROM permission_grant
+         JOIN repository ON repository.id = permission_grant.repository
+         WHERE principal_id = $1 AND action = 'read' ORDER BY 1",
+    )
+    .bind(arrival.principal.as_uuid())
+    .fetch_all(&pool)
+    .await
+    .expect("the grants are readable")
+}
+
+#[tokio::test]
+async fn whoever_joins_after_the_declaration_was_applied_holds_what_it_grants_them() {
+    let database = OwnDatabase::migrated().await;
+    said_applying(&database, "released;read=ci+lead,packages;read=lead");
+
+    assert_eq!(reads_on_arrival(&database, "ci").await, ["released"]);
+    assert_eq!(
+        reads_on_arrival(&database, "lead").await,
+        ["packages", "released"]
+    );
+}
+
+#[tokio::test]
+async fn whoever_joins_holds_nothing_on_a_repository_the_declaration_no_longer_names() {
+    let database = OwnDatabase::migrated().await;
+    said_applying(&database, "released;read=ci,packages;read=ci");
+    said_applying(&database, "packages;read=ci");
+
+    assert_eq!(reads_on_arrival(&database, "ci").await, ["packages"]);
 }

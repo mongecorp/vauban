@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT subject_digest FROM supplied_sbom_recognition WHERE artefact_digest = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subject_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "supplied_sbom_recognition",
+            "name": "subject_digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "2fd863e1bf48d7693bc103295e14e340c9cf0d03cb47608597e268073f960a4e"
+}

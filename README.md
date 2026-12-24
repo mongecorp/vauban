@@ -31,9 +31,18 @@ In a repository that enforces policy, a manifest holding only signatures or atte
 image that repository holds is served beside it, recognised by what it holds: each layer one whole
 cosign payload, Sigstore bundle or in-toto envelope, all about that image. Past 64 layers, or 4 MiB
 in one, it is judged like an image. So is an SBOM cosign 2 stores under the image's tag,
-`sha256-<digest>.sbom`: attach it as a referrer, which is served as it is, or as an attestation.
-What is served so is shown as attached to its image, never as compliant, and what enforcing a policy
-would refuse leaves it out.
+`sha256-<digest>.sbom`: attach it as a referrer of an image that repository holds, which is served
+beside it, recognised by what it holds too: no image's config and at most 64 layers, each one whole
+CycloneDX or SPDX JSON document of that media type, 64 MiB at most in all, as
+`oras attach --artifact-type application/vnd.cyclonedx+json <image> sbom.json:application/vnd.cyclonedx+json`
+pushes it; or attach it as an attestation. What is served so is shown as attached to its image, never as
+compliant, and what enforcing a policy would refuse leaves it out.
+
+The signature, provenance and age rules judge every type of artefact: a Helm chart, or any other
+OCI artefact, as an image. An image index is judged image by image. What Vauban reads no
+composition of is never compliant: one these rules do not refuse is served as unevaluable, as an image
+whose composition is unknown is, and the composition, severity and licence rules judge nothing of
+it.
 
 Once it has read an image's composition, Vauban attaches it to the image as a CycloneDX SBOM, a
 referrer whose layer is named `sbom.cdx.json`, the file `oras pull` writes. An SBOM attached before
@@ -802,7 +811,8 @@ rule = { kind = "licence_deny", licences = ["AGPL-3.0-only", "AGPL-3.0-or-later"
 id = "known-licences"
 rule = { kind = "undetermined_licence" }
 
-# An artefact whose composition is unknown, and, with refuses_partial, one read only in part.
+# An image, a package or a jar whose composition is unknown, and, with refuses_partial, one read
+# only in part.
 [[rules]]
 id = "complete-composition"
 rule = { kind = "composition_quality", refuses_partial = true }
@@ -1107,15 +1117,18 @@ refused, and what is held is still served. An image `maintain` deletes from a re
 when it is next asked for, as long as its upstream still has it.
 
 A path below such a remote may have a line of its own, as
-`dockerhub/library/alpine=registry-1.docker.io/library/alpine;keep-last=5`. That line decides
-everything about it, whether or not an image was held there first: who may do what in it, there or in
-the access declared apart, whether policy is enforced, its retention and its quota. What the line leaves out isn't taken from the
-remote, with two exceptions, for a path an image was held in before: a line silent on `enforce`
-leaves enforcement as it was when the line was added, and the path goes on trusting
-[whom the remote trusted](#naming-whom-a-repository-trusts) then, which the list can't say. Both are
-the path's own from then on: the remote's may change later without it. The path counts in no quota
-but its own, and is covered by the waivers granted under it, not by the remote's. Retiring the remote
-leaves it in service, and taking its own line away retires it, as any other repository.
+`dockerhub/library/alpine=registry-1.docker.io/library/alpine;keep-last=5`. Everything about it is
+then its own, whether or not an image was held there first: who may do what in it is what its line, or
+its entry in the access declared apart, says, and whether policy is enforced, its retention and its
+quota are what its line says. What they leave out isn't taken from the remote, with two exceptions,
+for a path an image was held in before: a line silent on `enforce` leaves enforcement as it was, and
+the path goes on trusting [whom the remote trusted](#naming-whom-a-repository-trusts), which the list
+can't say. Both are taken when the line is added, or at the upgrade for a line already there, and are
+the path's own from then on: the remote's may change later without it.
+
+The path counts in no quota but its own, and is covered by the waivers granted under it, not by the
+remote's. Retiring the remote leaves it in service. Taking its own line away retires it, as any other
+repository, and doesn't put it back below the remote: add the line again to return it to service.
 
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository
@@ -1308,10 +1321,16 @@ rest, each kind by digest. `serve` logs how many it left behind.
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in
 `releases;read=jordan+ci;write=ci;promote=lead`. These are a repository's grants, made exactly
-what is declared each time the list is applied: a grant no longer declared is taken back, and a name no principal
-holds is skipped and logged. A grant on a remote or virtual repository covers everything reached
-below it, but a path with a line of its own. Reading through a virtual repository takes the right to
-read both the virtual repository and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
+what is declared each time the list is applied: a grant no longer declared is taken back. A name
+nobody holds yet is logged, and whoever comes to hold it receives what the list last applied grants
+it, without applying it again: once their invitation is accepted, their request approved, at their
+first sign-in through the identity provider, or once the service account is created. The name must
+be the same, letter for letter. Through the identity provider it comes from the claim
+`VAUBAN_OIDC_NAME_CLAIM` names, so that claim must be one the provider assigns and people can't
+change themselves. A grant on a remote or virtual repository covers everything reached
+below it, except a path with a line of its own. Reading through a virtual repository takes the right to
+read both the virtual repository and the member that answers: a grant on the virtual repository alone
+reads nothing its members hold.
 `set-policy=` on a repository turns its enforcement on and off and declares which signers it
 trusts; the policy itself is one text for the whole install, and only the install's administrator
 changes it. `administer=` is kept, and named when a person's access is ended, but opens nothing in
@@ -1325,9 +1344,23 @@ repository's name:
 ```
 
 It takes `read`, `write`, `promote`, `waive` and `set-policy`, and is applied with the list, as
-the list's own grants are. Both are read whole before anything is written, and nothing is applied
-when either is wrong: a key the file does not know, rights on a repository the list does not
-declare, or a repository given rights both on its line and in the file, each refused by name.
+the list's own grants are. A group of people is declared once there, and named with `@` wherever a
+principal can be, in the file or on a repository's line:
+
+```json
+{"groups": {"backend": ["ana", "ben"]},
+ "repositories": {"web": {"read": ["@backend", "ci"]}, "api": {"write": ["@backend"]}}}
+```
+
+Applying gives each member what its groups are granted, and takes back from whoever left a group
+what only the group gave them. A group holds names, not groups. A member nobody holds the name of
+yet receives what the group is granted once somebody does, as any name the list grants does, and a
+member named as no principal could be, or a group named but not declared, refuses the whole
+declaration.
+
+The list and the file are read whole before anything is written, and nothing is applied when
+either is wrong: a key the file does not know or names twice, rights on a repository the list does
+not declare, or a repository given rights both on its line and in the file, each refused by name.
 `anonymous-read` stays with the repository's rules. Wherever the list is applied, the file goes
 with it: a list applied without the file takes back every right the file gave.
 
@@ -1373,8 +1406,8 @@ rm session
 The install's administrator is a person: a service account never administers the install nor sets
 its policy, whatever it is granted. The account may do nothing until a repository's declaration
 grants it something, such as `released;read=ci-releases;write=ci-releases`. Apply that declaration
-between the last two steps: a grant to a name nobody holds yet is skipped, and a token's scope names
-declared repositories only.
+before the last step, since a token's scope names declared repositories only; whether the account
+exists yet doesn't matter.
 The last answer holds the token in `secret`, shown this once, and what is known of it in `token`.
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.
@@ -1619,6 +1652,7 @@ deploy/
 └─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
 deny.toml                the licence boundary, as cargo-deny reads it
+osv-scanner.toml         the advisories deny.toml accepts, as OSV scanners read them; web/ has its own
 .sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
 rust-toolchain.toml      the pinned toolchain — one version, local and CI
 .claude/cloud-setup.sh   the tools a Claude Code cloud session needs, as its environment's setup script

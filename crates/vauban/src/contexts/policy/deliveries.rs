@@ -181,7 +181,7 @@ fn judging_whole_repositories(
                 judging: artefact_judging(pool.clone(), manifests.clone()),
                 policies: PostgresPolicies::new(pool.clone()),
                 previews: PostgresPolicyPreviews::new(pool.clone()),
-                attachments: read_attachments(pool),
+                attachments: read_attachments(pool, manifests.clone()),
             }),
         )
         .subscribe(

@@ -53,7 +53,7 @@ impl Install {
     }
 
     async fn declare(&self, repository: Resource, declared: &[(Action, Holder)]) -> Vec<String> {
-        declare_repository_grants(&self.principals, &self.grants, repository, declared)
+        declare_repository_grants(&self.grants, repository, declared)
             .await
             .unwrap()
     }

@@ -187,12 +187,12 @@ is deleted is a copy, fetched again when it is next asked for as long as its ups
 Promote an image you can't fetch again first: what another repository holds of it is kept.
 
 A path below such a remote that has a line of its own in the list, as `dockerhub/library/alpine=…`
-below `dockerhub=…`, is a repository of its own from this release on: its line decides everything about
-it, whether or not an image was held there first. Before upgrading, look for such lines, and check that
-each says all you mean for its path:
+below `dockerhub=…`, is a repository of its own from this release on, whether or not an image was held
+there first: its line decides everything about it, with its entry in `registry.access` if it has one.
+Before upgrading, look for such lines, and check that the two say all you mean for the path:
 
-- who may do what in it: `anonymous-read`, `read`, `waive`, `set-policy`, there or in
-  `registry.access`, as the remote's don't count for it;
+- `anonymous-read` on its line, and every right on it, on its line or in `registry.access` but not in
+  both, as those on the remote don't count for it;
 - `enforce` or `enforce=off`: a line that says neither leaves enforcement as it was, and later changes
   to the remote's don't reach the path;
 - its `keep-days`, `keep-last` and `quota`: a line without one sets no such limit, and what the path
@@ -205,12 +205,17 @@ The path goes on trusting whom the remote trusts to sign at the time of the upgr
 or a key withdrawn from the remote is withdrawn from the path apart. After upgrading, grant again under
 the path the waivers it needs, and name the path beside the remote in a rule's `disabled_for` where
 that rule is to be left out for both. If you want none of this for a path, take its line out before
-upgrading; taken out later, the path is retired.
+upgrading: a path the remote held an image under before the line was added stays below it. Taken out
+later, the line retires the path, and nothing in this release puts it back below the remote: add the
+line again to return it to service.
 
 Who may do what on those repositories can be given in `registry.access` instead of on each line:
 `registry.access.repositories.<name>` lists the principals for each of `read`, `write`, `promote`,
-`waive` and `set-policy`. A repository given rights on its line is given none there. The Job reads it
-as a file, from the ConfigMap `vauban-access`, and refuses the whole declaration, applying nothing,
+`waive` and `set-policy`, and `registry.access.groups.<name>` declares a group of people once, named
+`@<name>` there or on a line. A repository given rights on its line is given none there. An image
+that predates groups refuses an access file declaring one, and applies nothing; one applying a line
+that names `@<name>` takes it for a name nobody holds, and takes back what the group gave on that
+repository. The Job reads it as a file, from the ConfigMap `vauban-access`, and refuses the whole declaration, applying nothing,
 when the two do not match. Rights moved from the lines into `registry.access` are taken back by an
 older chart's Job or an older image applying the list, which reads the lines alone: roll back by
 putting them back on the lines first, or roll forward.
@@ -320,8 +325,8 @@ imagePullSecrets:
 ```
 
 The kubelet signs in as a service account granted `read` there, `cluster` here. Create the account
-before the upgrade that declares the repository, since a grant to a name nobody holds yet is skipped;
-then an install administrator mints its token at `/api/service-accounts/cluster/tokens`:
+before or after the upgrade that declares the repository; then an install administrator mints its
+token at `/api/service-accounts/cluster/tokens`:
 
 ```sh
 kubectl -n vauban create secret docker-registry vauban-pull \
