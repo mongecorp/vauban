@@ -5,18 +5,24 @@ import { applyDeclaration, expect, syncAdvisory, test } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const LONG = 'scenarios/averyveryverylongrepositorysegmentwithnowheretobreak';
+/** A tag as a signature carries one: the signed digest, with no place to break. */
+const LONG_TAG = `sha256-${'5e'.repeat(32)}.sig`;
+const TAGGED = 'scenarios/narrow-tags';
 
 /** What a browser sends with a request from the SPA's own origin, which the API asks of a write. */
 const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
 
 /** Pushes an image under the long name, and records turning its enforcement on and off. */
 test.beforeAll(async ({ browser }) => {
-  applyDeclaration(`${LONG};read=${OPERATOR};write=${OPERATOR};set-policy=${OPERATOR}`);
+  applyDeclaration(
+    `${LONG};read=${OPERATOR};write=${OPERATOR};set-policy=${OPERATOR},${TAGGED};read=${OPERATOR};write=${OPERATOR}`,
+  );
   const page = await browser.newPage();
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
   await pushedImage(page.request, OPERATOR, LONG, 'latest', []);
+  await pushedImage(page.request, OPERATOR, TAGGED, LONG_TAG, []);
   const switched = `/api/repository-enforcement/${LONG}`;
   expect((await page.request.put(switched, { headers: SAME_ORIGIN })).status()).toBeLessThan(300);
   expect((await page.request.delete(switched, { headers: SAME_ORIGIN })).status()).toBeLessThan(
@@ -54,6 +60,13 @@ function spilled(page: Page): Promise<string[]> {
   });
 }
 
+/** Whether the page is wider than the window, so it pans sideways. */
+function scrollsSideways(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+}
+
 async function opened(page: Page, path: string, width: number, colorScheme: 'light' | 'dark') {
   await page.setViewportSize({ width, height: 800 });
   await page.emulateMedia({ colorScheme });
@@ -81,6 +94,16 @@ for (const width of [320, 420]) {
       const last = lines.at(-1)!;
       await page.mouse.click(last.right - 2, last.top + last.height / 2);
       await expect(page).toHaveURL(/\/supply\/artefacts\/sha256:/);
+    });
+
+    test(`the artefacts list wraps a long tag in its cell, and does not scroll sideways, ${at}`, async ({
+      page,
+    }) => {
+      await opened(page, `/supply/artefacts?q=${encodeURIComponent(TAGGED)}`, width, colorScheme);
+
+      await expect(page.getByText(LONG_TAG).first()).toBeVisible();
+      expect(await spilled(page)).toEqual([]);
+      expect(await scrollsSideways(page)).toBe(false);
     });
 
     for (const [list, path] of [
@@ -130,3 +153,81 @@ test('an advisory opened in the findings register shows what it affects without 
   const [shown, within] = await Promise.all([detail.boundingBox(), region.boundingBox()]);
   expect(shown!.x + shown!.width).toBeLessThanOrEqual(within!.x + within!.width + 1);
 });
+
+test('every tab of an artefact page is in view when it has focus, 320 px wide', async ({
+  page,
+}) => {
+  await opened(page, `/supply/artefacts?q=${encodeURIComponent(LONG)}`, 320, 'light');
+  await page.getByRole('link', { name: LONG }).first().click();
+  const tabs = page.getByRole('tablist', { name: 'Facets of this artefact' }).getByRole('tab');
+  await tabs.first().focus();
+
+  for (const tab of await tabs.all()) {
+    await expect(tab).toBeFocused();
+    const shown = (await tab.boundingBox())!;
+    expect([shown.x >= 0, shown.x + shown.width <= 320]).toEqual([true, true]);
+    await page.keyboard.press('ArrowRight');
+  }
+});
+
+test('Get set up offers a long repository to narrow a token to, and says it is reached, without scrolling sideways, 320 px wide', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+  await page.goto('/supply/settings/tokens');
+
+  const choice = page.getByText(`read on ${LONG}`, { exact: true });
+  await expect(choice).toBeVisible();
+  const reached = page.getByRole('listitem').filter({ hasText: LONG }).last();
+  for (const piece of [choice, reached.getByText(LONG), reached.getByText('read write')]) {
+    const shown = (await piece.boundingBox())!;
+    expect(shown.x + shown.width).toBeLessThanOrEqual(320);
+  }
+  expect(await scrollsSideways(page)).toBe(false);
+});
+
+for (const width of [420, 390, 320]) {
+  test(`What is affected keeps each word of its counts in its own column, ${width} px wide`, async ({
+    page,
+  }) => {
+    const advisory = `SCENARIOS-NARROW-COUNTS-${width}-${Date.now()}`;
+    syncAdvisory({
+      id: advisory,
+      modified: new Date().toISOString(),
+      summary: 'A flaw in nothing held.',
+      affected: [
+        {
+          package: { ecosystem: 'Debian:12', name: 'scenarios-nothing-held' },
+          ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }] }],
+        },
+      ],
+    });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/login');
+    await signInAsOperator(page);
+    await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+    await page.goto(`/supply/affected/${advisory}`);
+
+    const counts = page.getByRole('region', { name: 'What it affects' });
+    await expect(counts).toBeVisible();
+    const overrun = await counts.evaluate((region) =>
+      Array.from(region.children).flatMap((column) => {
+        const bounds = column.getBoundingClientRect();
+        return Array.from(column.querySelectorAll('p, span, li'))
+          .filter((piece) => {
+            const range = document.createRange();
+            range.selectNodeContents(piece);
+            const shown = range.getBoundingClientRect();
+            return (
+              shown.width > 0 && (shown.left < bounds.left - 1 || shown.right > bounds.right + 1)
+            );
+          })
+          .map((piece) => piece.textContent?.trim());
+      }),
+    );
+    expect(overrun).toEqual([]);
+  });
+}

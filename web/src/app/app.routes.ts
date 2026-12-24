@@ -1,4 +1,4 @@
-import { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
+import { ResolveFn, Routes, UrlMatchResult, UrlSegment } from '@angular/router';
 import { asksBeforeLosingASecret } from '@shared/leave-guard';
 import { landsOnGetStartedWhileIncomplete } from './shell/lands-on-get-started.guard';
 import {
@@ -7,13 +7,16 @@ import {
 } from '@core/session/authenticated.guard';
 
 /** A repository's name, path-like, as the rest of the path: `released/team-a`. */
-function repositoryName(segments: UrlSegment[]): UrlMatchResult | null {
+export function repositoryName(segments: UrlSegment[]): UrlMatchResult | null {
   if (segments.length === 0) {
     return null;
   }
   const name = segments.map((segment) => segment.path).join('/');
   return { consumed: segments, posParams: { name: new UrlSegment(name, {}) } };
 }
+
+/** A repository's page is titled with the repository's name. */
+export const repositoryTitle: ResolveFn<string> = (route) => route.paramMap.get('name') ?? '';
 
 const noSuchPage = () => import('./no-such-page/no-such-page').then((m) => m.NoSuchPage);
 
@@ -110,7 +113,7 @@ export const routes: Routes = [
           },
           {
             matcher: repositoryName,
-            title: $localize`Repository`,
+            title: repositoryTitle,
             loadComponent: () => import('./repositories/repository').then((m) => m.Repository),
             data: { trail: $localize`Repository` },
           },

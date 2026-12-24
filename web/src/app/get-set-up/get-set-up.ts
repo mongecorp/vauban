@@ -4,6 +4,7 @@ import { FreshProof } from '@core/fresh-proof/fresh-proof';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
+import { MavenPublishing } from './components/maven-publishing';
 import { MintForm } from './components/mint-form';
 import { PackageClients } from './components/package-clients';
 import { PackagePublishing } from './components/package-publishing';
@@ -22,6 +23,7 @@ type TokenView = components['schemas']['TokenView'];
   imports: [
     FreshProofDialog,
     KeepsSecret,
+    MavenPublishing,
     MintForm,
     PackageClients,
     PackagePublishing,
@@ -96,6 +98,12 @@ type TokenView = components['schemas']['TokenView'];
               [principal]="own.principal()"
             />
           }
+          @if (mavenPublishable().length > 0) {
+            <vb-maven-publishing
+              [repositories]="mavenPublishable()"
+              [principal]="own.principal()"
+            />
+          }
           @if (givesPackageClients()) {
             <p class="text-sm" i18n>
               These read the token from <code class="font-mono">VAUBAN_TOKEN</code>, so it never
@@ -111,8 +119,10 @@ type TokenView = components['schemas']['TokenView'];
             <ul class="divide-y rounded-md border">
               @for (reachable of reached(); track reachable.repository) {
                 <li class="flex justify-between gap-3 p-3 text-sm">
-                  <span>{{ reachable.repository }}</span>
-                  <span class="text-muted-foreground">{{ reachable.actions.join(' ') }}</span>
+                  <span class="min-w-0 wrap-anywhere">{{ reachable.repository }}</span>
+                  <span class="text-muted-foreground shrink-0">{{
+                    reachable.actions.join(' ')
+                  }}</span>
                 </li>
               } @empty {
                 <li class="text-muted-foreground p-3 text-sm" i18n>No repository yet.</li>
@@ -184,6 +194,7 @@ export class GetSetUp implements OnInit, ShowsASecret {
   protected readonly npmRepositories = computed(() => this.readableFrom('npm'));
   protected readonly mavenRepositories = computed(() => this.readableFrom('maven'));
   protected readonly npmPublishable = computed(() => this.publishableTo('npm'));
+  protected readonly mavenPublishable = computed(() => this.publishableTo('maven'));
   protected readonly givesPackageClients = computed(
     () => this.npmRepositories().length + this.mavenRepositories().length > 0,
   );
