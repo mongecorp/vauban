@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { Page } from '@playwright/test';
 import { signInAsOperator } from '../principal';
 import {
@@ -8,6 +7,7 @@ import {
   test,
   unlistAdvisory,
   whileServeIsStopped,
+  whileTheFeedsAreADayOld,
 } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
@@ -18,11 +18,6 @@ async function signedIn(page: Page): Promise<void> {
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-}
-
-/** Runs `statement` as the migration role, as only seeding a state needs. */
-function seeded(statement: string): void {
-  execFileSync('psql', [process.env['VAUBAN_MIGRATION_DATABASE_URL'] ?? '', '-qc', statement]);
 }
 
 /** Asks Find affected about `id`, as a person types it. */
@@ -92,14 +87,11 @@ test('a record its feed no longer lists is said to be no longer listed, in words
 
 test('with the feeds a day old, the answer says advisory feeds are degraded', async ({ page }) => {
   await signedIn(page);
-  seeded("UPDATE feed SET last_refreshed_at = now() - interval '25 hours'");
-  try {
+  await whileTheFeedsAreADayOld(async () => {
     await asked(page, SEEDED);
     await expect(page.getByRole('main').getByRole('status')).toContainText(
       'Degraded: advisory feeds',
     );
     await expectAccessible(page, 'Find affected, advisory feeds degraded');
-  } finally {
-    seeded('UPDATE feed SET last_refreshed_at = now()');
-  }
+  });
 });

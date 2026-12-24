@@ -11,6 +11,7 @@ import {
   whileADeliveryIsGivenUpOn,
   whileAWaiverIsInForce,
   whileServeIsStopped,
+  whileTheFeedsAreADayOld,
   whileWorkIsStopped,
 } from './scenario';
 
@@ -43,16 +44,6 @@ async function openOverview(page: Page): Promise<void> {
 /** Runs `statement` as the migration role, as only seeding a state needs. */
 function seeded(statement: string): void {
   execFileSync('psql', [process.env['VAUBAN_MIGRATION_DATABASE_URL'] ?? '', '-qc', statement]);
-}
-
-/** Runs `act` with every feed last refreshed more than a day ago, then refreshes them again. */
-async function whileTheFeedsAreADayOld(act: () => Promise<void>): Promise<void> {
-  seeded("UPDATE feed SET last_refreshed_at = now() - interval '25 hours'");
-  try {
-    await act();
-  } finally {
-    seeded('UPDATE feed SET last_refreshed_at = now()');
-  }
 }
 
 test('an overview that cannot be read says so', async ({ page }) => {

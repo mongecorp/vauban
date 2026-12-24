@@ -5,6 +5,7 @@ import {
   applyDeclaration,
   expect,
   expectAccessible,
+  joined,
   syncAdvisory,
   test,
   whileAWaiverIsInForce,
@@ -22,20 +23,6 @@ async function signedIn(page: Page): Promise<void> {
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-}
-
-/** A person the operator invited, who joined by the link and is signed in on `page`. */
-async function joined(administrator: Page, page: Page): Promise<string> {
-  const name = `noor-${Date.now()}`;
-  await administrator.goto('/supply/settings/principals');
-  await administrator.getByLabel('Name of the person to invite').fill(name);
-  await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
-  const link = await administrator.getByText(/\/join#/).textContent();
-  await page.goto(link!.trim());
-  await page.getByLabel('Choose a password (required)').fill('violet tractor mumbles quietly');
-  await page.getByRole('button', { name: 'Join' }).click();
-  await expect(page.getByRole('button', { name: `Signed in as ${name}` })).toBeVisible();
-  return name;
 }
 
 /** Declares the three repositories, the readers of the one that releases nothing being `readers`. */
@@ -114,7 +101,8 @@ test('a reader of one repository is counted only what that repository holds', as
 }) => {
   test.setTimeout(180_000);
   const administrator = await signedInElsewhere(browser);
-  const reader = await joined(administrator, page);
+  const reader = `noor-${Date.now()}`;
+  await joined(administrator, page, reader);
   declared(`${OPERATOR}+${reader}`);
   const advisory = await pushedToEach(administrator);
   await whileAWaiverIsInForce(
