@@ -226,9 +226,19 @@ async fn indexed(origin: &Registry) -> Indexed {
     }
 }
 
-/// An upstream tagging an index `v1`, and a remote of it holding that index and its amd64 image
-/// when `holds_a_platform`; the remote, and what the upstream tags `v1` now.
-async fn mirrored_index(holds_a_platform: bool) -> (Served, Registry, Indexed) {
+impl Indexed {
+    fn image_for(&self, architecture: &str) -> &str {
+        if architecture == "amd64" {
+            &self.amd64
+        } else {
+            &self.arm64
+        }
+    }
+}
+
+/// An upstream tagging an index `v1`, and a remote of it holding that index and its images for
+/// `platforms_held`; the remote, and what the upstream tags `v1` now.
+async fn mirrored_index(platforms_held: &[&str]) -> (Served, Registry, Indexed) {
     let upstream = Registry::start().await;
     let before = indexed(&upstream).await;
     let served = upstream.serve().await;
@@ -236,8 +246,8 @@ async fn mirrored_index(holds_a_platform: bool) -> (Served, Registry, Indexed) {
         .await
         .refreshing_tags_after(Some(INTERVAL));
     mirror.manifest("v1").await;
-    if holds_a_platform {
-        mirror.manifest(&before.amd64).await;
+    for architecture in platforms_held {
+        mirror.manifest(before.image_for(architecture)).await;
     }
     let now = indexed(&upstream).await;
     aged(&mirror).await;
@@ -760,7 +770,7 @@ async fn moves_a_tag_onto_a_new_image_judged_unevaluable() {
 
 #[tokio::test]
 async fn moves_a_tag_on_an_index_once_the_image_it_lists_for_a_platform_held_is_judged() {
-    let (_served, mirror, now) = mirrored_index(true).await;
+    let (_served, mirror, now) = mirrored_index(&["amd64"]).await;
 
     delivered_judging_each(&mirror, vec![(now.amd64.clone(), VerdictState::Compliant)]).await;
 
@@ -773,7 +783,7 @@ async fn moves_a_tag_on_an_index_once_the_image_it_lists_for_a_platform_held_is_
 
 #[tokio::test]
 async fn keeps_a_tag_on_an_index_while_the_image_for_a_platform_held_is_pending() {
-    let (_served, mirror, now) = mirrored_index(true).await;
+    let (_served, mirror, now) = mirrored_index(&["amd64"]).await;
 
     delivered_judging_each(
         &mirror,
@@ -790,7 +800,7 @@ async fn keeps_a_tag_on_an_index_while_the_image_for_a_platform_held_is_pending(
 
 #[tokio::test]
 async fn moves_a_tag_on_an_index_at_once_where_no_platform_was_held() {
-    let (_served, mirror, now) = mirrored_index(false).await;
+    let (_served, mirror, now) = mirrored_index(&[]).await;
 
     delivered_judging_each(&mirror, Vec::new()).await;
 
@@ -803,7 +813,7 @@ async fn moves_a_tag_on_an_index_at_once_where_no_platform_was_held() {
 
 #[tokio::test]
 async fn fetches_for_an_index_only_the_images_of_the_platforms_held() {
-    let (_served, mirror, now) = mirrored_index(true).await;
+    let (_served, mirror, now) = mirrored_index(&["amd64"]).await;
 
     delivered_judging_each(&mirror, vec![(now.amd64.clone(), VerdictState::Compliant)]).await;
 
@@ -813,6 +823,21 @@ async fn fetches_for_an_index_only_the_images_of_the_platforms_held() {
             holds(&mirror, &now.arm64).await
         ],
         [true, false]
+    );
+}
+
+#[tokio::test]
+async fn fetches_for_an_index_the_images_of_every_platform_held_in_one_refresh() {
+    let (_served, mirror, now) = mirrored_index(&["amd64", "arm64"]).await;
+
+    delivered_judging_each(&mirror, Vec::new()).await;
+
+    assert_eq!(
+        [
+            holds(&mirror, &now.amd64).await,
+            holds(&mirror, &now.arm64).await
+        ],
+        [true, true]
     );
 }
 

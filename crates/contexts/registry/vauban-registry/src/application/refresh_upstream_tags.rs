@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use futures_util::future::join_all;
 use time::OffsetDateTime;
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates};
 use vauban_storage::contract::Digest;
@@ -139,16 +140,24 @@ where
         (held, points): (&Digest, &Digest),
     ) -> Result<(), ManifestsError> {
         let name = repository.name();
-        if !self.is_fetched(name, tag, points).await {
+        if !self
+            .are_fetched(name, tag, std::slice::from_ref(points))
+            .await
+        {
             return Ok(());
         }
         let Some(awaited) = self.awaited(manifests, name, held, points).await? else {
             return Ok(());
         };
+        let listed: Vec<Digest> = awaited
+            .iter()
+            .filter(|image| *image != points)
+            .cloned()
+            .collect();
+        if !self.are_fetched(name, tag, &listed).await {
+            return Ok(());
+        }
         for image in &awaited {
-            if image != points && !self.is_fetched(name, tag, image).await {
-                return Ok(());
-            }
             if !self.is_judged(repository, image).await {
                 tracing::info!(repository = %name, %tag, image = %image, "an image an upstream tag names is not judged yet; the tag stays");
                 return Ok(());
@@ -160,21 +169,22 @@ where
         Ok(())
     }
 
-    /// Whether `digest` is held in `name`, fetched within [`LONGEST_FETCH`]; one still coming is
-    /// looked at again the next interval.
-    async fn is_fetched(&self, name: &RepositoryName, tag: &TagName, digest: &Digest) -> bool {
-        let fetched = tokio::time::timeout(LONGEST_FETCH, self.fetches.fetch(name, digest)).await;
-        match fetched {
-            Ok(Ok(())) => true,
-            Ok(Err(error)) => {
-                tracing::warn!(%error, repository = %name, %tag, image = %digest, "an image an upstream tag names could not be fetched; the tag stays");
-                false
-            }
-            Err(_) => {
-                tracing::info!(repository = %name, %tag, image = %digest, "an image an upstream tag names is still being fetched; the tag stays");
-                false
+    /// Whether `images` are all held in `name`, fetched together within [`LONGEST_FETCH`]; those
+    /// still coming are looked at again the next interval.
+    async fn are_fetched(&self, name: &RepositoryName, tag: &TagName, images: &[Digest]) -> bool {
+        let fetches = join_all(images.iter().map(|image| self.fetches.fetch(name, image)));
+        let Ok(fetched) = tokio::time::timeout(LONGEST_FETCH, fetches).await else {
+            tracing::info!(repository = %name, %tag, "images an upstream tag names are still being fetched; the tag stays");
+            return false;
+        };
+        let mut are_fetched = true;
+        for (image, fetched) in images.iter().zip(fetched) {
+            if let Err(error) = fetched {
+                tracing::warn!(%error, repository = %name, %tag, image = %image, "an image an upstream tag names could not be fetched; the tag stays");
+                are_fetched = false;
             }
         }
+        are_fetched
     }
 
     /// What must be judged before the tag moves from `held` onto `points`: `points` itself, or for
