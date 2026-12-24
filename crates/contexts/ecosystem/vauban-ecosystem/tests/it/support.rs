@@ -145,6 +145,8 @@ pub enum Answering {
     MatchingGivenUp,
     /// Kept, and policy unable to be asked about any tarball, to be asked again in 31 seconds.
     PolicyUnavailable,
+    /// The upstream limits requests, asking for a wait of so many seconds where it gave one.
+    UpstreamLimiting(Option<u64>),
 }
 
 /// The publications kept, by repository, and the dist-tags set by hand.
@@ -219,7 +221,8 @@ impl NpmPackages for Packages {
             | Answering::BeingEvaluated
             | Answering::CompositionGivenUp
             | Answering::MatchingGivenUp
-            | Answering::PolicyUnavailable => PublishRefused::NotPermitted,
+            | Answering::PolicyUnavailable
+            | Answering::UpstreamLimiting(_) => PublishRefused::NotPermitted,
         };
         Err(refusal)
     }
@@ -259,6 +262,11 @@ impl NpmPackages for Packages {
             return Err(NpmPackagesUnavailable::Unavailable(
                 "the database is down".into(),
             ));
+        }
+        if let Answering::UpstreamLimiting(seconds) = self.answering {
+            return Err(NpmPackagesUnavailable::UpstreamLimited {
+                retry_after: seconds.map(Duration::from_secs),
+            });
         }
         Ok(self
             .kept()
@@ -344,6 +352,11 @@ impl NpmPackages for Packages {
             return Err(NpmPackagesUnavailable::Unavailable(
                 "the database is down".into(),
             ));
+        }
+        if let Answering::UpstreamLimiting(seconds) = self.answering {
+            return Err(NpmPackagesUnavailable::UpstreamLimited {
+                retry_after: seconds.map(Duration::from_secs),
+            });
         }
         Ok(self.tags.lock().expect("the tags").clone())
     }
@@ -530,6 +543,8 @@ pub enum Holding {
     PolicyUnavailable,
     Unavailable,
     UpstreamFailing,
+    /// The upstream limits requests, asking for a wait of so many seconds where it gave one.
+    UpstreamLimiting(Option<u64>),
 }
 
 /// Maven downloads holding one file, [`FILE_BYTES`], decided as `holding` says.
@@ -551,6 +566,9 @@ impl Downloads {
             Holding::UpstreamFailing => Err(MavenDownloadsUnavailable::UpstreamFailed(
                 "the upstream is unreachable".into(),
             )),
+            Holding::UpstreamLimiting(seconds) => Err(MavenDownloadsUnavailable::UpstreamLimited {
+                retry_after: seconds.map(Duration::from_secs),
+            }),
             Holding::Nothing => Ok(false),
             _ => Ok(true),
         }
@@ -589,9 +607,10 @@ impl MavenDownloads for Downloads {
             Holding::PolicyUnavailable => MavenFileDownload::PolicyUnavailable {
                 retry_after: Some(Duration::from_secs(30)),
             },
-            Holding::Nothing | Holding::Unavailable | Holding::UpstreamFailing => {
-                MavenFileDownload::NotKept
-            }
+            Holding::Nothing
+            | Holding::Unavailable
+            | Holding::UpstreamFailing
+            | Holding::UpstreamLimiting(_) => MavenFileDownload::NotKept,
         })
     }
 

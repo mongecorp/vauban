@@ -316,6 +316,27 @@ async fn is_unavailable_while_the_packages_are() {
 }
 
 #[tokio::test]
+async fn is_unavailable_with_the_upstream_s_wait_while_it_limits_requests() {
+    let download = download(
+        npm(Packages::answering(Answering::UpstreamLimiting(Some(42)))),
+        TARBALL,
+        Some(TOKEN),
+    )
+    .await;
+
+    assert_eq!(
+        (
+            download.status,
+            download
+                .headers
+                .get("retry-after")
+                .and_then(|value| value.to_str().ok())
+        ),
+        (StatusCode::SERVICE_UNAVAILABLE, Some("42"))
+    );
+}
+
+#[tokio::test]
 async fn serves_a_scoped_tarball_named_without_its_scope() {
     let packages = holding_left_pad(Answering::Kept);
     packages
