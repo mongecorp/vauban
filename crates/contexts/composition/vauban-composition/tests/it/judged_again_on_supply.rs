@@ -12,6 +12,7 @@ use support::{
     DPKG_STATUS, Entry, Held, IMAGE_MANIFEST, MemoryStore, NO_ROOT_FILESYSTEM, image_manifest,
     layer, manifest_with_config, referrer_manifest,
 };
+use vauban_composition::application::port::LearntComposability;
 use vauban_composition::contract::{ArtefactCompositions, COMPOSITION_UNDETERMINED, SuppliedSboms};
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{
@@ -742,6 +743,24 @@ async fn an_sbom_supplied_and_signed_before_its_chart_announces_the_chart_once_i
     let pushed = chart();
     delivered(&pushed, &pool, &pushed.sbom).await;
     provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.image).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 1);
+}
+
+/// Nothing is announced of a chart whose facts moved already: whatever moved them had it judged.
+#[tokio::test]
+async fn a_chart_looked_at_as_it_arrives_is_announced_once_for_the_sbom_supplied_before_it() {
+    let pool = pool().await;
+    let pushed = chart();
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+    PostgresCompositionRecords::new(pool.clone())
+        .learn(&pushed.image, IMAGE_MANIFEST, false)
+        .await
+        .expect("a page learns that nothing composes the chart");
 
     delivered(&pushed, &pool, &pushed.image).await;
     delivered(&pushed, &pool, &pushed.image).await;

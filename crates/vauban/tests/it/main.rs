@@ -19,6 +19,7 @@ mod declaration;
 mod declared_access;
 mod declared_below_a_remote;
 mod declared_groups;
+mod declared_install_rights;
 mod declared_service_accounts;
 mod denial_access;
 mod denial_after_a_waiver;

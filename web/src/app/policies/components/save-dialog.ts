@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
@@ -36,26 +36,7 @@ type Problem = components['schemas']['Problem'];
                 }
               </p>
             </hlm-dialog-header>
-            <p role="status" class="text-muted-foreground text-sm">
-              @if (impact.isSuperseded) {
-                <ng-container i18n
-                  >These counts stopped where they are: another preview started.</ng-container
-                >
-              } @else if (stoppedBy(); as stopped) {
-                <ng-container i18n
-                  >These counts stopped where they are: {{ stopped.detail }}</ng-container
-                >
-              } @else if (impact.isStalled) {
-                <ng-container i18n
-                  >These counts have not moved for a minute. They refine again if counting
-                  resumes.</ng-container
-                >
-              } @else if (!impact.isComplete) {
-                <ng-container i18n>
-                  Still judging what the repositories hold; the counts refine as it goes.
-                </ng-container>
-              }
-            </p>
+            <p role="status" class="text-muted-foreground text-sm">{{ progressSaid() }}</p>
             <ul class="flex flex-col gap-1 text-sm">
               @if (impact.pulledRecently != null) {
                 <li i18n>{{ impact.pulledRecently }} pulled in the last 7 days</li>
@@ -131,6 +112,28 @@ export class SaveDialog {
   readonly impact = input<PolicyPreviewView | undefined>();
   readonly refusal = input<Problem | undefined>();
   readonly stoppedBy = input<Problem | undefined>();
+
+  /** How far the counts have come, as one sentence, so that a change to it is announced once. */
+  protected readonly progressSaid = computed(() => {
+    const impact = this.impact();
+    const stopped = this.stoppedBy();
+    if (!impact) {
+      return '';
+    }
+    if (impact.isSuperseded) {
+      return $localize`:@@policy-preview.superseded:These counts stopped where they are: another preview started.`;
+    }
+    if (stopped) {
+      return $localize`:@@policy-preview.stopped:These counts stopped where they are: ${stopped.detail}:reason:`;
+    }
+    if (impact.isStalled) {
+      return $localize`:@@policy-preview.stalled:These counts have not moved for a minute. They refine again if counting resumes.`;
+    }
+    if (!impact.isComplete) {
+      return $localize`:@@policy-preview.judging:Still judging what the repositories hold; the counts refine as it goes.`;
+    }
+    return '';
+  });
 
   readonly confirmed = output();
   readonly cancelled = output();

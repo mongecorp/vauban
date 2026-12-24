@@ -3108,6 +3108,11 @@ export interface components {
             advisory?: string | null;
             component?: string | null;
             detail: string;
+            /**
+             * @description What a pull of it from the target is told beyond its rule, and what clears it.
+             * @example It is unsigned.
+             */
+            explanation?: string | null;
             image?: components["schemas"]["ListedImageView"] | null;
             links: components["schemas"]["PromotionRefusalLinks"];
             path?: string | null;
