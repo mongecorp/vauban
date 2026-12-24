@@ -80,7 +80,9 @@ pub use released_reevaluation::{ReleasedReevaluation, reevaluate_released};
 pub use standing_verdicts::KeptOrForeseen;
 pub use superseded_verdicts::remove_superseded_verdicts;
 pub use unavailable_pulls::UnavailablePulls;
-pub use verdict_by_reference::verdict_by_reference;
+pub use verdict_by_reference::{
+    ImageVerdict, ListedReading, ReferenceVerdict, verdict_by_reference,
+};
 pub use verdict_keys::CurrentVerdictKeys;
 pub use verdicts_wanted::judge_what_is_wanted;
 pub use waiver_register::{

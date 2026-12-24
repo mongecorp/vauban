@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use vauban_intel::contract::Scoring;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -20,10 +20,14 @@ use vauban_policy::application::JudgingError;
 use vauban_policy::application::port::{
     ForeseeJudgement, Judgement, WaiverAccess, WaiverAccessError,
 };
-use vauban_policy::domain::{Denial, Finding, JudgedFinding, Severity, Verdict, VerdictKey};
+use vauban_policy::domain::{
+    Denial, Finding, JudgedFinding, Severity, UnevaluableReason, Verdict, VerdictKey,
+};
 use vauban_policy::infrastructure::http::{VerdictByReferenceApi, verdict_by_reference_router};
+use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
 use vauban_registry::contract::{
-    Placement, PlacementsError, PromotionTargets, PromotionTargetsError, Pulled, PulledPlacements,
+    ImagesOfIndexes, ListedImage, ListedPlatform, Placement, PlacementsError, PromotionTargets,
+    PromotionTargetsError, Pulled, PulledPlacements,
 };
 use vauban_storage::contract::Digest;
 
@@ -43,6 +47,13 @@ fn placement(repository: &str) -> Placement {
         pushed_at: datetime!(2026-12-01 09:00 UTC),
         aged_from: datetime!(2026-12-01 09:00 UTC),
         package: None,
+    }
+}
+
+fn index(repository: &str) -> Placement {
+    Placement {
+        media_type: "application/vnd.oci.image.index.v1+json".to_owned(),
+        ..placement(repository)
     }
 }
 
@@ -107,6 +118,14 @@ impl PulledPlacements for Held {
 const STRICT: &str = "strict/app";
 const STRICT_ALL: &str = "strict/all";
 
+/// A repository where nothing composes what is judged, as nothing composes an index, and a
+/// virtual repository over it.
+const MULTI: &str = "multi/app";
+const MULTI_ALL: &str = "multi/all";
+
+const AMD64: &str = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+const ARM64: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
+
 /// Every repository's verdict is compliant, judged on one medium finding, but in [`STRICT`] and
 /// [`STRICT_ALL`]. Its composition is recorded while it is judged.
 #[derive(Clone, Default)]
@@ -124,6 +143,9 @@ impl ForeseeJudgement for Foresee {
         _: OffsetDateTime,
     ) -> Result<Judgement, JudgingError> {
         self.is_composed.store(true, Ordering::Relaxed);
+        if [MULTI, MULTI_ALL].contains(&repository) {
+            return Ok(uncomposed(repository));
+        }
         let verdict = if [STRICT, STRICT_ALL].contains(&repository) {
             Verdict::NonCompliant {
                 key: key(repository),
@@ -156,6 +178,70 @@ impl ForeseeJudgement for Foresee {
             signed_index: None,
             provenance_index: None,
         })
+    }
+}
+
+fn uncomposed(repository: &str) -> Judgement {
+    Judgement {
+        verdict: Verdict::Unevaluable {
+            key: key(repository),
+            reason: UnevaluableReason::CompositionUnknown,
+        },
+        findings: Vec::new(),
+        is_kept: true,
+        signature: None,
+        signed_index: None,
+        provenance_index: None,
+    }
+}
+
+/// Every index lists an image for linux/amd64 and one for linux/arm64/v8.
+struct Listed;
+
+impl ImagesOfIndexes for Listed {
+    async fn images_of(
+        &self,
+        _: &Caller,
+        _: &Digest,
+    ) -> Result<Option<Vec<ListedImage>>, PlacementsError> {
+        let listed = |digest: &str, architecture: &str, variant: Option<&str>| ListedImage {
+            digest: digest.parse().expect("a digest"),
+            platform: Some(ListedPlatform {
+                os: "linux".to_owned(),
+                architecture: architecture.to_owned(),
+                variant: variant.map(str::to_owned),
+            }),
+        };
+        Ok(Some(vec![
+            listed(AMD64, "amd64", None),
+            listed(ARM64, "arm64", Some("v8")),
+        ]))
+    }
+}
+
+/// The verdicts kept: the arm64 image refused but in [`MULTI_ALL`], every other artefact
+/// compliant; and how many times they are read.
+#[derive(Clone, Default)]
+struct Kept {
+    reads: Arc<AtomicUsize>,
+}
+
+impl VerdictStates for Kept {
+    async fn of(
+        &self,
+        held: &[HeldArtefact],
+    ) -> Result<Vec<VerdictState>, VerdictStatesUnavailable> {
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        Ok(held
+            .iter()
+            .map(|held| {
+                if held.repository != MULTI_ALL && held.digest == ARM64 {
+                    VerdictState::NonCompliant
+                } else {
+                    VerdictState::Compliant
+                }
+            })
+            .collect())
     }
 }
 
@@ -283,6 +369,16 @@ async fn asked(
     reference: &str,
     credential: (header::HeaderName, &str),
 ) -> (StatusCode, Value) {
+    asked_of(held, Kept::default(), repository, reference, credential).await
+}
+
+async fn asked_of(
+    held: Held,
+    kept: Kept,
+    repository: &str,
+    reference: &str,
+    credential: (header::HeaderName, &str),
+) -> (StatusCode, Value) {
     let judging = Foresee::default();
     let router = verdict_by_reference_router(VerdictByReferenceApi::new(
         held,
@@ -291,6 +387,8 @@ async fn asked(
         NoWaiving,
         NoTarget,
         AllUncompared(judging),
+        Listed,
+        kept,
         Session,
         Bearers,
     ));
@@ -467,4 +565,104 @@ async fn answers_the_repository_s_own_verdict_where_no_policy_is_enforced() {
         (&verdict["repository"], &verdict["verdict"]),
         (&json!(STRICT), &json!("non-compliant"))
     );
+}
+
+#[tokio::test]
+async fn says_an_index_is_judged_image_by_image() {
+    let (status, verdict) = get(vec![index(MULTI)], MULTI, TAG).await;
+
+    assert_eq!(
+        (status, &verdict["verdict"], &verdict["unevaluable"]),
+        (StatusCode::OK, &json!("judged-by-image"), &Value::Null)
+    );
+}
+
+#[tokio::test]
+async fn answers_each_image_an_index_lists_with_its_platform_its_verdict_and_where_to_read_it() {
+    let (_, verdict) = get(vec![index(MULTI)], MULTI, TAG).await;
+
+    assert_eq!(
+        verdict["images"],
+        json!([
+            {
+                "digest": AMD64,
+                "platform": { "os": "linux", "architecture": "amd64" },
+                "verdict": "compliant",
+                "affordances": {
+                    "read": { "method": "GET", "href": format!("/api/verdict?repository={MULTI}&reference={AMD64}") },
+                },
+            },
+            {
+                "digest": ARM64,
+                "platform": { "os": "linux", "architecture": "arm64", "variant": "v8" },
+                "verdict": "non-compliant",
+                "affordances": {
+                    "read": { "method": "GET", "href": format!("/api/verdict?repository={MULTI}&reference={ARM64}") },
+                },
+            },
+        ])
+    );
+}
+
+#[tokio::test]
+async fn reads_the_verdicts_of_the_images_an_index_lists_at_once() {
+    let kept = Kept::default();
+    let held = Held {
+        placements: vec![index(MULTI_ALL), index(MULTI)],
+        unenforced: Vec::new(),
+    };
+
+    asked_of(
+        held,
+        kept.clone(),
+        MULTI_ALL,
+        TAG,
+        (header::COOKIE, SESSION),
+    )
+    .await;
+
+    assert_eq!(kept.reads.load(Ordering::Relaxed), 1);
+}
+
+#[tokio::test]
+async fn answers_each_image_the_refusal_of_the_member_a_pull_through_a_virtual_repository_is_also_judged_in()
+ {
+    let held = vec![index(MULTI_ALL), index(MULTI)];
+
+    let (_, verdict) = get(held, MULTI_ALL, TAG).await;
+
+    assert_eq!(
+        (
+            &verdict["images"][0]["verdict"],
+            &verdict["images"][1]["verdict"]
+        ),
+        (&json!("compliant"), &json!("non-compliant"))
+    );
+}
+
+#[tokio::test]
+async fn answers_an_index_judged_of_its_own_its_own_verdict() {
+    let (_, verdict) = get(vec![index(REPOSITORY)], REPOSITORY, TAG).await;
+
+    assert_eq!(verdict["verdict"], json!("compliant"));
+}
+
+#[tokio::test]
+async fn answers_beside_an_index_s_own_verdict_the_refusal_of_an_image_it_lists() {
+    let (_, verdict) = get(vec![index(REPOSITORY)], REPOSITORY, TAG).await;
+
+    assert_eq!(
+        (
+            &verdict["images"][1]["digest"],
+            &verdict["images"][1]["verdict"]
+        ),
+        (&json!(ARM64), &json!("non-compliant"))
+    );
+}
+
+#[tokio::test]
+async fn answers_no_image_for_what_is_no_index() {
+    let (_, verdict) = get(vec![placement(REPOSITORY)], REPOSITORY, TAG).await;
+
+    assert_eq!(verdict["images"], Value::Null);
 }
