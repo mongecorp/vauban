@@ -496,7 +496,8 @@ apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: ClientTrafficPolicy
 metadata: { name: vauban, namespace: vauban }
 spec:
-  # The Gateway: the release's name for the chart's own, else gateway.parentRef.name.
+  # The Gateway: the release's name for the chart's own, else gateway.parentRef.name, with this policy
+  # in that Gateway's namespace.
   targetRefs: [{ group: gateway.networking.k8s.io, kind: Gateway, name: vauban }]
   tls: { minVersion: "1.3" }
   headers:
@@ -511,6 +512,9 @@ spec:
   timeout: { http: { connectionIdleTimeout: 60s } }
 ```
 
+Where a CDN or a proxy ends TLS in front of the Gateway, the first two are that one's to provide: check
+them there too.
+
 Another Gateway has settings of its own for these. One that refuses the route's timeout needs
 `gateway.requestTimeout` empty, and its limit set in its own way.
 
@@ -519,7 +523,8 @@ Another Gateway has settings of its own for these. One that refuses the route's 
 then "no updates to resolve any security vulnerabilities that may be discovered". An install still behind it needs OpenSSL 3.5 or later and
 `ssl-ecdh-curve: X25519MLKEM768:X25519` in the controller's ConfigMap for the hybrid exchange, and
 `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on the Ingress for large layers; its other defaults
-meet the table.
+meet the table. It sends `Strict-Transport-Security` with `includeSubDomains`: add it to the policy above
+when you move, to keep the header as it was.
 
 An access proxy that asks for its own sign-in must let `/v2`, `/npm` and `/maven` through: Docker, npm,
 Maven and the like sign in to Vauban itself, and cannot answer another sign-in page. The same goes for

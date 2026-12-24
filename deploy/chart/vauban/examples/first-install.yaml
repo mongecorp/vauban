@@ -31,6 +31,6 @@ migrate:
 
 gateway:
   enabled: true
-  className: envoy
+  className: eg
   host: vauban.example.com
   tlsSecret: vauban-tls

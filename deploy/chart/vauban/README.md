@@ -180,23 +180,84 @@ correct the list, or sync again once the cause is gone.
 
 ## Moving from an Ingress to a Gateway
 
-The chart routes through one of the two at a time, so keep the second beside it while you switch:
+The chart routes through one of the two at a time, so a Gateway and a route of your own answer beside the
+Ingress while you switch. For a release named `vauban`, on Envoy Gateway and with cert-manager:
 
-1. Create a Gateway of your own in Vauban's namespace, with an HTTPS listener for the host and the
-   certificate's Secret, and an HTTPRoute to it: `serve.pathPrefixes` to `<release>-serve`, with
-   `timeouts.request: 0s`, and `/` to `<release>-web`, both on port 80. Give the Gateway what
-   [the edge](https://github.com/mongecorp/vauban#the-edge-in-front-of-vauban) must provide, and check
-   the host through its address while everyone still goes through the Ingress.
-2. Send the traffic to the Gateway's address.
-3. Upgrade with `ingress.enabled: false`, `gateway.enabled: true`, the same `gateway.host`, and your
-   Gateway in `gateway.parentRef.name`. Then delete the HTTPRoute of step 1.
+```yaml
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: vauban-gateway, namespace: vauban }
+spec:
+  # Not the Ingress's Secret: a second Certificate written there is never ready.
+  secretName: vauban-gateway-tls
+  dnsNames: [vauban.example.com]
+  issuerRef: { kind: ClusterIssuer, name: letsencrypt }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: { name: edge, namespace: vauban }
+spec:
+  gatewayClassName: eg
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: vauban.example.com
+      tls: { certificateRefs: [{ name: vauban-gateway-tls }] }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: vauban-switch, namespace: vauban }
+spec:
+  parentRefs: [{ name: edge }]
+  hostnames: [vauban.example.com]
+  rules:
+    # serve.pathPrefixes
+    - matches:
+        - path: { type: PathPrefix, value: /api }
+        - path: { type: PathPrefix, value: /v2 }
+        - path: { type: PathPrefix, value: /npm }
+        - path: { type: PathPrefix, value: /maven }
+      timeouts: { request: 0s }
+      backendRefs: [{ name: vauban-serve, port: 80 }]
+    - backendRefs: [{ name: vauban-web, port: 80 }]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata: { name: edge, namespace: vauban }
+spec:
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: Gateway, name: edge }]
+  tls: { minVersion: "1.3" }
+  headers:
+    lateResponseHeaders:
+      set: [{ name: Strict-Transport-Security, value: max-age=31536000 }]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata: { name: vauban, namespace: vauban }
+spec:
+  # This route, and the chart's own from step 3.
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: vauban-switch }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: vauban }
+  timeout: { http: { connectionIdleTimeout: 60s } }
+```
 
-Until step 3, sending the traffic back is enough to return. If an annotation on the Ingress asked
-cert-manager for the certificate, nothing renews it once the Ingress is gone: in step 1, give the Gateway a
-Certificate of its own, written to another Secret. One written to the Ingress's Secret is never ready.
+1. Apply it with your own host, issuer and GatewayClass. Once the Certificate and the Gateway are ready,
+   check the host through the Gateway's address while everyone still goes through the Ingress. An issuer
+   that answers HTTP-01 through the Ingress controller needs port 80 of the host to keep reaching that
+   controller, at every renewal too: else give it a Gateway API solver, or DNS-01.
+2. Send the host's traffic to the Gateway: change its DNS record, the load balancer's backend or the
+   CDN's origin. Both ways in answer meanwhile, so a slow DNS change breaks nothing. While the Ingress
+   controller holds the nodes' ports 80 and 443, the Gateway needs an address or a port of its own.
+3. Upgrade with `ingress.enabled: false`, `gateway.enabled: true`, the same `gateway.host`, and
+   `gateway.parentRef.name: edge`. Delete the `vauban-switch` route once you are sure to stay.
 
-If the proxies in `serve.trustedProxies` change with the edge, name both the old and the new while you
-switch.
+To return before step 3, send the traffic back. After it, while `vauban-switch` is there, upgrade with
+the Ingress's values, then send the traffic back.
+
+Where Git declares the install, declare these objects there too: nothing else would put them back. If the
+proxies in `serve.trustedProxies` change with the edge, name both the old and the new while you switch.
 
 ## Pulling Vauban through Vauban
 
