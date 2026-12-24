@@ -8271,6 +8271,7 @@
           "advisorySet",
           "previous",
           "changedAdvisories",
+          "changedAdvisoryCount",
           "becameNonCompliant"
         ],
         "properties": {
@@ -8289,7 +8290,15 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AdvisorySetChangedAdvisoryView"
-            }
+            },
+            "description": "The first 100 it changed, by feed and id."
+          },
+          "changedAdvisoryCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many advisories it changed in all.",
+            "example": 41350,
+            "minimum": 0
           },
           "previous": {
             "type": "integer",

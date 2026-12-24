@@ -17,6 +17,7 @@ function changes(overrides: object = {}) {
     advisorySet: 42,
     previous: 41,
     changedAdvisories: [{ feed: 'npm', id: 'GHSA-0000-0000-0001' }],
+    changedAdvisoryCount: 1,
     becameNonCompliant: [
       {
         repository: 'releases/app',
@@ -103,6 +104,36 @@ describe('AdvisorySet', () => {
     const fixture = await opened();
 
     expect(section(fixture, 'changed')).toMatch(/GHSA-0000-0000-0001.*npm/);
+  });
+
+  const FIRST_HUNDRED = Array.from({ length: 100 }, (_, n) => ({
+    feed: 'npm',
+    id: `GHSA-0000-0000-${String(n).padStart(4, '0')}`,
+  }));
+
+  it.each([
+    [101, 'and 1 more advisory, not listed here'],
+    [41_350, 'and 41,250 more advisories, not listed here'],
+  ])('counts the advisories a large set changed beyond those it lists: %i', async (count, said) => {
+    const fixture = await opened(
+      changes({ changedAdvisories: FIRST_HUNDRED, changedAdvisoryCount: count }),
+    );
+
+    const items = (fixture.nativeElement as HTMLElement).querySelectorAll(
+      '[aria-labelledby="changed"] li',
+    );
+    expect([items.length, items[100]?.textContent?.replace(/\s+/g, ' ').trim()]).toEqual([
+      101,
+      said,
+    ]);
+  });
+
+  it('says nothing more of a set that changed no more than it lists', async () => {
+    const fixture = await opened(
+      changes({ changedAdvisories: FIRST_HUNDRED, changedAdvisoryCount: 100 }),
+    );
+
+    expect(section(fixture, 'changed')).not.toContain('not listed here');
   });
 
   it('lists each released artefact that became non-compliant, and leads to its refusal', async () => {

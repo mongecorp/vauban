@@ -11,8 +11,8 @@ use crate::application::port::{
     FeedListings, FeedRefresh, FiledRange, MatchingError,
 };
 use crate::contract::{
-    AdvisorySetChanges, AdvisorySetUnavailable, BaseScore, ChangedAdvisory, CurrentAdvisorySet,
-    SetChanges,
+    AdvisorySetChanges, AdvisorySetUnavailable, BaseScore, CHANGED_ADVISORIES_LISTED,
+    ChangedAdvisory, CurrentAdvisorySet, SetChanges,
 };
 use crate::domain::{Advisory, AdvisoryRange, Listing, UpperBound};
 
@@ -319,13 +319,25 @@ impl AdvisorySetChanges for PostgresAdvisorySets {
         };
         let changed = sqlx::query_as!(
             ChangedAdvisory,
-            "SELECT feed, id FROM advisory WHERE changed_in_set = $1 ORDER BY feed, id",
+            "SELECT feed, id FROM advisory WHERE changed_in_set = $1 ORDER BY feed, id LIMIT $2",
             version,
+            CHANGED_ADVISORIES_LISTED as i64,
         )
         .fetch_all(&self.pool)
         .await
         .map_err(unreadable)?;
-        Ok(Some(SetChanges { previous, changed }))
+        let changed_count = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "count!" FROM advisory WHERE changed_in_set = $1"#,
+            version
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(Some(SetChanges {
+            previous,
+            changed,
+            changed_count: u64::try_from(changed_count).unwrap_or_default(),
+        }))
     }
 }
 

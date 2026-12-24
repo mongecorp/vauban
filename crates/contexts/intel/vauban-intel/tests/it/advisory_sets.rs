@@ -5,7 +5,9 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
 use vauban_intel::application::port::{AdvisorySets, FeedRefresh};
-use vauban_intel::contract::{AdvisorySetChanges, ChangedAdvisory, CurrentAdvisorySet, SetChanges};
+use vauban_intel::contract::{
+    AdvisorySetChanges, CHANGED_ADVISORIES_LISTED, ChangedAdvisory, CurrentAdvisorySet, SetChanges,
+};
 use vauban_intel::domain::Advisory;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
 
@@ -233,7 +235,39 @@ async fn a_committed_set_s_changes_name_its_predecessor_and_the_advisories_it_ch
                 feed,
                 id: "GHSA-0000-0000-0004".to_owned(),
             }],
+            changed_count: 1,
         })
+    );
+}
+
+#[tokio::test]
+async fn a_large_set_lists_its_first_advisories_by_feed_and_id_and_counts_them_all() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let sets = PostgresAdvisorySets::new(pool().await);
+    let feed = new_feed();
+    let advisories: Vec<Advisory> = (0..150)
+        .map(|n| osv(&format!("OSV-{n:03}"), "2026-11-30T10:00:00Z", "1.0.1"))
+        .collect();
+    let set = sets.open().await.unwrap();
+    sets.record(set, &feed, &advisories).await.unwrap();
+    let committed = sets.commit(set).await.unwrap();
+
+    let changes = AdvisorySetChanges::of(&sets, committed)
+        .await
+        .unwrap()
+        .expect("the set was committed");
+
+    let listed: Vec<&str> = changes
+        .changed
+        .iter()
+        .map(|changed| changed.id.as_str())
+        .collect();
+    let first_hundred: Vec<String> = (0..CHANGED_ADVISORIES_LISTED)
+        .map(|n| format!("OSV-{n:03}"))
+        .collect();
+    assert_eq!(
+        (listed, changes.changed_count),
+        (first_hundred.iter().map(String::as_str).collect(), 150)
     );
 }
 

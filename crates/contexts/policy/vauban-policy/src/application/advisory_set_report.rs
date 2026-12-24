@@ -13,6 +13,7 @@ pub struct AdvisorySetReport {
     pub advisory_set: i64,
     pub previous: i64,
     pub changed: Vec<ChangedAdvisory>,
+    pub changed_count: u64,
     pub became_non_compliant: Vec<BecameNonCompliantArtefact>,
 }
 
@@ -69,6 +70,7 @@ pub async fn report_advisory_set(
         advisory_set: version,
         previous: set.previous,
         changed: set.changed,
+        changed_count: set.changed_count,
         became_non_compliant,
     }))
 }

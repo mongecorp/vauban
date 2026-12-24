@@ -19,6 +19,7 @@ does yet.
 | Unavailable                                          | "The advisory set cannot be read for now. Try again in a moment."                 | `scenarios/advisory-set-states.spec.ts` › "an advisory set that cannot be read…"                                                 |
 | The first set                                        | "The first advisory set this install committed."                                  | `a11y/routes.spec.ts` › /supply/advisories/1 (opened, state not asserted)                                                        |
 | Nothing became non-compliant, or no advisory changed | "No released artefact became non-compliant under it." / "It changed no advisory." | `scenarios/advisory-set-states.spec.ts` › "the first set says no released artefact…"; "a set whose only advisory changed again…" |
+| A large set                                          | its first 100 advisories, then "and {n} more advisories, not listed here"         | `advisory-set.spec.ts`; by hand, the first set after a distribution's feed is added                                              |
 
 ## Checks
 

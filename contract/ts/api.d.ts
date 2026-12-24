@@ -1563,7 +1563,14 @@ export interface components {
             advisorySet: number;
             /** @description Released artefacts only: every other verdict is judged when it is asked for. */
             becameNonCompliant: components["schemas"]["BecameNonCompliantView"][];
+            /** @description The first 100 it changed, by feed and id. */
             changedAdvisories: components["schemas"]["AdvisorySetChangedAdvisoryView"][];
+            /**
+             * Format: int64
+             * @description How many advisories it changed in all.
+             * @example 41350
+             */
+            changedAdvisoryCount: number;
             /**
              * Format: int64
              * @description The set committed before it: 0 before the first.

@@ -12,7 +12,8 @@ mod findings_rebuilt;
 pub use addresses::findings_of;
 pub use advisory_records::{AdvisoryRecords, NamedRecord};
 pub use advisory_set::{
-    AdvisorySetChanges, AdvisorySetUnavailable, ChangedAdvisory, CurrentAdvisorySet, SetChanges,
+    AdvisorySetChanges, AdvisorySetUnavailable, CHANGED_ADVISORIES_LISTED, ChangedAdvisory,
+    CurrentAdvisorySet, SetChanges,
 };
 pub use claimed_findings::{ClaimedFindings, FindingsOfClaims};
 pub use compared_components::{ComparedComponents, Comparison};
