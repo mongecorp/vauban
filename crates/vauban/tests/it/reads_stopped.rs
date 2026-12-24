@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use tokio::task::JoinHandle;
 use vauban_identity_contract::Action;
 
+use crate::affected_without_attachments::{CVE, the_advisory};
 use crate::served_registry::{Answer, ServedRegistry};
 use crate::signed_on_its_index::{APP, IMAGE, image};
 
@@ -92,11 +93,12 @@ async fn an_artefact_s_screens_are_stopped_reading_where_it_is_held() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_lists_over_what_is_held_are_stopped_and_the_next_one_served() {
     let registry = ServedRegistry::holding(&[APP]).await;
+    the_advisory(&registry).await;
     let image = image(&registry, APP);
     let lists = [
         "/api/artefacts".to_owned(),
         format!("/api/artefacts/{image}"),
-        "/api/advisories/CVE-2099-0001/affected".to_owned(),
+        format!("/api/advisories/{CVE}/affected"),
     ];
 
     each_is_stopped(
