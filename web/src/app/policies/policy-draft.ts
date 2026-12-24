@@ -40,6 +40,10 @@ export class PolicyDraft implements OnDestroy {
 
   /** The draft's rules once the server has read them, else the rules in force. */
   readonly rules = computed(() => this.impact()?.rules ?? this.inForce()?.rules ?? []);
+  /** The names the rules shown are disabled for that match no declared repository, where told. */
+  readonly undeclaredRepositories = computed(
+    () => (this.impact() ?? this.inForce())?.undeclaredRepositories ?? [],
+  );
   readonly canSave = computed(() => !!this.inForce()?.affordances.save);
 
   async load(): Promise<void> {

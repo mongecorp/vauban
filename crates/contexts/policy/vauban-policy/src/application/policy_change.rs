@@ -8,7 +8,10 @@ use vauban_identity_contract::{
 };
 
 use super::author_names::{AuthorNames, author_names, authors_of};
-use super::port::{InheritedPolicies, Policies, PoliciesError, ReachedRepositories};
+use super::port::{
+    InheritedPolicies, Policies, PoliciesError, ReachedRepositories, RepositoryNamesError,
+};
+use super::undeclared_repositories::undeclared_among;
 use crate::domain::{AuthoredRule, InvalidPolicy, Policy};
 
 #[derive(Debug, thiserror::Error)]
@@ -21,6 +24,8 @@ pub enum PolicyChangeError {
     Invalid(#[from] InvalidPolicy),
     #[error(transparent)]
     Policies(PoliciesError),
+    #[error(transparent)]
+    Repositories(#[from] RepositoryNamesError),
     #[error(transparent)]
     Authorisation(#[from] AuthorisationError),
     #[error(transparent)]
@@ -46,6 +51,9 @@ pub struct PolicyInForce {
     pub policy: Policy,
     pub author_names: AuthorNames,
     pub can_change: bool,
+    /// The names rules are disabled for that match no declared repository; none told to a caller who
+    /// may not replace the policy.
+    pub undeclared: Option<Vec<String>>,
 }
 
 /// The policy in force, and what each rule's author is called now.
@@ -53,16 +61,22 @@ pub async fn policy_in_force(
     policies: &impl Policies,
     authorisation: &impl Authorisation,
     names: &impl PrincipalNames,
+    repositories: &impl ReachedRepositories,
     caller: &Caller,
 ) -> Result<PolicyInForce, PolicyChangeError> {
     let (version, policy) = policies.current().await?;
     let author_names = author_names(names, authors_of(policy.rules())).await?;
     let can_change = permitted(authorisation, caller).await?.is_some();
+    let undeclared = match can_change {
+        true => Some(undeclared_among(repositories, policy.rules()).await?),
+        false => None,
+    };
     Ok(PolicyInForce {
         version,
         policy,
         author_names,
         can_change,
+        undeclared,
     })
 }
 
@@ -73,8 +87,7 @@ pub async fn rules_inherited_by(
     repositories: &impl ReachedRepositories,
     repository: &str,
 ) -> Result<Vec<AuthoredRule>, PolicyChangeError> {
-    let authority = repositories.authority_of(repository).await;
-    let authority = authority.map_err(|error| PoliciesError::Unavailable(Box::new(error)))?;
+    let authority = repositories.authority_of(repository).await?;
     let (_, policy) = policies.current().await?;
     let inherited = match authority {
         Some(authority) => policy.by_reached(repository, authority),

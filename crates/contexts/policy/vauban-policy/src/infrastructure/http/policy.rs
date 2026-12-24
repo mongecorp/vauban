@@ -29,12 +29,13 @@ pub use vauban_policy_contract::POLICY;
 const INHERITED_BY: &str = "/api/policy/repositories/{*name}";
 
 /// What the policy route answers from.
-pub struct PolicyApi<P, Z, A, S, N> {
+pub struct PolicyApi<P, Z, A, S, N, R> {
     policies: P,
     authorisation: Z,
     audit: A,
     sessions: S,
     names: N,
+    repositories: R,
 }
 
 /// What the route on the rules a repository inherits answers from.
@@ -45,19 +46,27 @@ pub struct InheritedRulesApi<P, R, S, N> {
     pub names: N,
 }
 
-impl<P, Z, A, S, N> PolicyApi<P, Z, A, S, N> {
-    pub fn new(policies: P, authorisation: Z, audit: A, sessions: S, names: N) -> Self {
+impl<P, Z, A, S, N, R> PolicyApi<P, Z, A, S, N, R> {
+    pub fn new(
+        policies: P,
+        authorisation: Z,
+        audit: A,
+        sessions: S,
+        names: N,
+        repositories: R,
+    ) -> Self {
         Self {
             policies,
             authorisation,
             audit,
             sessions,
             names,
+            repositories,
         }
     }
 }
 
-type Shared<P, Z, A, S, N> = State<Arc<PolicyApi<P, Z, A, S, N>>>;
+type Shared<P, Z, A, S, N, R> = State<Arc<PolicyApi<P, Z, A, S, N, R>>>;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RuleParameterView {
@@ -153,11 +162,16 @@ pub struct PolicyAffordances {
 
 /// The policy in force. Its version is also the answer's `ETag`, which a save names in `If-Match`.
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct PolicyView {
     version: i64,
     rules: Vec<PolicyRuleView>,
     /// The policy as text, as an export gives it and a save takes it.
     text: String,
+    /// The names rules are disabled for that match no declared repository, so change nothing yet; left
+    /// out for a caller who may not change the policy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    undeclared_repositories: Option<Vec<String>>,
     affordances: PolicyAffordances,
 }
 
@@ -181,6 +195,7 @@ impl From<PolicyInForce> for PolicyView {
             version: in_force.version,
             rules: rules_of(in_force.policy.rules(), &in_force.author_names),
             text: in_force.author_names.text_of(&in_force.policy),
+            undeclared_repositories: in_force.undeclared,
             affordances,
         }
     }
@@ -279,19 +294,31 @@ fn refusal(error: PolicyChangeError) -> Response {
         (status = 503, description = "The policy cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, Z, A, S, N>(State(api): Shared<P, Z, A, S, N>, headers: HeaderMap) -> Response
+pub async fn read<P, Z, A, S, N, R>(
+    State(api): Shared<P, Z, A, S, N, R>,
+    headers: HeaderMap,
+) -> Response
 where
     P: Policies,
     Z: Authorisation,
     A: Audit,
     S: Sessions,
     N: PrincipalNames,
+    R: ReachedRepositories,
 {
     let caller = match signed_in(&api.sessions, &headers).await {
         Ok(caller) => caller,
         Err(refused) => return refused.into_response(),
     };
-    match policy_in_force(&api.policies, &api.authorisation, &api.names, &caller).await {
+    match policy_in_force(
+        &api.policies,
+        &api.authorisation,
+        &api.names,
+        &api.repositories,
+        &caller,
+    )
+    .await
+    {
         Ok(in_force) => {
             let etag = tagged(in_force.version);
             ([(header::ETAG, etag)], Json(PolicyView::from(in_force))).into_response()
@@ -318,8 +345,8 @@ where
         (status = 503, description = "The policy cannot be changed for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn change<P, Z, A, S, N>(
-    State(api): Shared<P, Z, A, S, N>,
+pub async fn change<P, Z, A, S, N, R>(
+    State(api): Shared<P, Z, A, S, N, R>,
     headers: HeaderMap,
     draft: String,
 ) -> Response
@@ -416,18 +443,19 @@ where
         .with_state(Arc::new(api))
 }
 
-pub fn policy_router<P, Z, A, S, N>(api: PolicyApi<P, Z, A, S, N>) -> Router
+pub fn policy_router<P, Z, A, S, N, R>(api: PolicyApi<P, Z, A, S, N, R>) -> Router
 where
     P: Policies + 'static,
     Z: Authorisation + 'static,
     A: Audit + 'static,
     S: Sessions + 'static,
     N: PrincipalNames + 'static,
+    R: ReachedRepositories + 'static,
 {
     Router::new()
         .route(
             POLICY,
-            get(read::<P, Z, A, S, N>).put(change::<P, Z, A, S, N>),
+            get(read::<P, Z, A, S, N, R>).put(change::<P, Z, A, S, N, R>),
         )
         .layer(DefaultBodyLimit::max(DRAFT_LIMIT))
         .with_state(Arc::new(api))

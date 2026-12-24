@@ -16,8 +16,10 @@ use vauban_identity_contract::{PrincipalNames, Sessions};
 
 use super::denials::{Affordance, Problem, caller, problem};
 use super::policy::{PolicyRuleView, rules_of, unreadable};
-use crate::application::port::PreviewDraft;
-use crate::application::{AuthorNames, DraftImpact, DraftPreviewError, author_names, authors_of};
+use crate::application::port::{PreviewDraft, ReachedRepositories};
+use crate::application::{
+    AuthorNames, DraftImpact, DraftPreviewError, author_names, authors_of, undeclared_among,
+};
 
 pub const POLICY_PREVIEWS: &str = "/api/policy-previews";
 pub const POLICY_PREVIEW: &str = "/api/policy-previews/{preview}";
@@ -26,23 +28,25 @@ pub const POLICY_PREVIEW: &str = "/api/policy-previews/{preview}";
 pub(super) const DRAFT_LIMIT: usize = 64 * 1024;
 
 /// What the policy-preview routes answer from.
-pub struct PolicyPreviewsApi<P, S, N> {
+pub struct PolicyPreviewsApi<P, S, N, R> {
     preview: P,
     sessions: S,
     names: N,
+    repositories: R,
 }
 
-impl<P, S, N> PolicyPreviewsApi<P, S, N> {
-    pub fn new(preview: P, sessions: S, names: N) -> Self {
+impl<P, S, N, R> PolicyPreviewsApi<P, S, N, R> {
+    pub fn new(preview: P, sessions: S, names: N, repositories: R) -> Self {
         Self {
             preview,
             sessions,
             names,
+            repositories,
         }
     }
 }
 
-type Shared<P, S, N> = State<Arc<PolicyPreviewsApi<P, S, N>>>;
+type Shared<P, S, N, R> = State<Arc<PolicyPreviewsApi<P, S, N, R>>>;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RuleRefusalsView {
@@ -77,6 +81,9 @@ pub struct PolicyPreviewView {
     refused_by_repository: Vec<RepositoryRefusalsView>,
     /// The draft's rules, as they would be put in force.
     rules: Vec<PolicyRuleView>,
+    /// The names the draft's rules are disabled for that match no declared repository, so change
+    /// nothing yet.
+    undeclared_repositories: Vec<String>,
     /// Every holding is judged: the counts are final.
     is_complete: bool,
     /// A newer draft is previewed instead: the counts stay as they are.
@@ -95,7 +102,12 @@ pub struct PolicyPreviewLinks {
 
 impl PolicyPreviewView {
     /// `draft` as it stands `now`.
-    fn at(draft: DraftImpact, now: OffsetDateTime, names: &AuthorNames) -> Self {
+    fn at(
+        draft: DraftImpact,
+        now: OffsetDateTime,
+        names: &AuthorNames,
+        undeclared_repositories: Vec<String>,
+    ) -> Self {
         let preview = draft.preview;
         let is_stalled = preview.is_stalled(now);
         let counted = preview.counted;
@@ -121,6 +133,7 @@ impl PolicyPreviewView {
                 })
                 .collect(),
             rules: rules_of(&draft.rules, names),
+            undeclared_repositories,
             is_complete: preview.is_complete,
             is_superseded: preview.is_superseded,
             is_stalled,
@@ -169,6 +182,22 @@ fn refusal(error: DraftPreviewError) -> Response {
     }
 }
 
+/// The preview as it stands `now`; none while what it names cannot be looked up.
+async fn said_of<P, S, N: PrincipalNames, R: ReachedRepositories>(
+    api: &PolicyPreviewsApi<P, S, N, R>,
+    impact: DraftImpact,
+    now: OffsetDateTime,
+) -> Option<PolicyPreviewView> {
+    let names = author_names(&api.names, authors_of(&impact.rules)).await;
+    let undeclared = undeclared_among(&api.repositories, &impact.rules).await;
+    Some(PolicyPreviewView::at(
+        impact,
+        now,
+        &names.ok()?,
+        undeclared.ok()?,
+    ))
+}
+
 /// Starts previewing a draft policy, sent as the text an export gives; no policy is put in force.
 #[utoipa::path(
     post,
@@ -185,8 +214,8 @@ fn refusal(error: DraftPreviewError) -> Response {
         (status = 503, description = "The preview cannot be started for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn start<P, S, N>(
-    State(api): Shared<P, S, N>,
+pub async fn start<P, S, N, R>(
+    State(api): Shared<P, S, N, R>,
     headers: HeaderMap,
     draft: String,
 ) -> Response
@@ -194,6 +223,7 @@ where
     P: PreviewDraft,
     S: Sessions,
     N: PrincipalNames,
+    R: ReachedRepositories,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
         return unavailable();
@@ -201,10 +231,9 @@ where
     let now = OffsetDateTime::now_utc();
     match api.preview.start(&caller, &draft, now).await {
         Ok(impact) => {
-            let Ok(names) = author_names(&api.names, authors_of(&impact.rules)).await else {
+            let Some(view) = said_of(&api, impact, now).await else {
                 return unavailable();
             };
-            let view = PolicyPreviewView::at(impact, now, &names);
             let location = view.links.own.href.clone();
             (
                 StatusCode::ACCEPTED,
@@ -231,8 +260,8 @@ where
         (status = 503, description = "The preview cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, S, N>(
-    State(api): Shared<P, S, N>,
+pub async fn read<P, S, N, R>(
+    State(api): Shared<P, S, N, R>,
     Path(preview): Path<String>,
     headers: HeaderMap,
 ) -> Response
@@ -240,6 +269,7 @@ where
     P: PreviewDraft,
     S: Sessions,
     N: PrincipalNames,
+    R: ReachedRepositories,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
         return unavailable();
@@ -248,29 +278,25 @@ where
         return unknown();
     };
     match api.preview.read(&caller, preview).await {
-        Ok(Some(impact)) => match author_names(&api.names, authors_of(&impact.rules)).await {
-            Ok(names) => Json(PolicyPreviewView::at(
-                impact,
-                OffsetDateTime::now_utc(),
-                &names,
-            ))
-            .into_response(),
-            Err(_) => unavailable(),
+        Ok(Some(impact)) => match said_of(&api, impact, OffsetDateTime::now_utc()).await {
+            Some(view) => Json(view).into_response(),
+            None => unavailable(),
         },
         Ok(None) => unknown(),
         Err(error) => refusal(error),
     }
 }
 
-pub fn policy_previews_router<P, S, N>(api: PolicyPreviewsApi<P, S, N>) -> Router
+pub fn policy_previews_router<P, S, N, R>(api: PolicyPreviewsApi<P, S, N, R>) -> Router
 where
     P: PreviewDraft + 'static,
     S: Sessions + 'static,
     N: PrincipalNames + 'static,
+    R: ReachedRepositories + 'static,
 {
     Router::new()
-        .route(POLICY_PREVIEWS, post(start::<P, S, N>))
-        .route(POLICY_PREVIEW, get(read::<P, S, N>))
+        .route(POLICY_PREVIEWS, post(start::<P, S, N, R>))
+        .route(POLICY_PREVIEW, get(read::<P, S, N, R>))
         .layer(DefaultBodyLimit::max(DRAFT_LIMIT))
         .with_state(Arc::new(api))
 }

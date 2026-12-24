@@ -12,7 +12,7 @@ use time::{Duration, OffsetDateTime};
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, PrincipalNames, Sessions};
-use vauban_policy::application::port::PreviewDraft;
+use vauban_policy::application::port::{PreviewDraft, ReachedRepositories, RepositoryNamesError};
 use vauban_policy::application::{DraftImpact, DraftPreviewError, PreviewCount, PreviewProgress};
 use vauban_policy::domain::{AuthoredRule, InvalidPolicy, Rule};
 use vauban_policy::infrastructure::http::{
@@ -55,7 +55,7 @@ fn impact() -> DraftImpact {
             id: "worst-findings".to_owned(),
             author: alice().as_uuid().to_string(),
             modified_at: datetime!(2026-12-02 09:00 UTC),
-            disabled_for: vec![],
+            disabled_for: vec!["relased".to_owned(), "released".to_owned()],
             rule: Rule::SignatureRequired,
         }],
     }
@@ -156,8 +156,19 @@ impl PrincipalNames for Directory {
     }
 }
 
+/// The one declared repository, `released`.
+struct Released;
+
+impl ReachedRepositories for Released {
+    async fn authority_of(&self, name: &str) -> Result<Option<Uuid>, RepositoryNamesError> {
+        Ok((name == "released").then_some(Uuid::from_u128(5)))
+    }
+}
+
 fn router(previews: &'static Previews) -> Router {
-    policy_previews_router(PolicyPreviewsApi::new(previews, Session, Directory))
+    policy_previews_router(PolicyPreviewsApi::new(
+        previews, Session, Directory, Released,
+    ))
 }
 
 fn posted(cookie: &str, draft: impl Into<Body>) -> Request<Body> {
@@ -225,8 +236,9 @@ fn representation() -> serde_json::Value {
             "parameters": [],
             "authorName": "alice",
             "modifiedAt": "2026-12-02T09:00:00Z",
-            "disabledFor": [],
+            "disabledFor": ["relased", "released"],
         }],
+        "undeclaredRepositories": ["relased"],
         "isComplete": false,
         "isSuperseded": false,
         "isStalled": false,

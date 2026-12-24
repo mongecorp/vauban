@@ -113,6 +113,7 @@ fn policies(screens: &Screens) -> Router {
         screens.audit.clone(),
         screens.caller(),
         PostgresAuditNames::new(pool.clone()),
+        screens.directory(),
     ))
     .merge(inherited_rules_router(InheritedRulesApi {
         policies: PoliciesUnderNames {
@@ -132,5 +133,6 @@ fn policies(screens: &Screens) -> Router {
         },
         screens.caller(),
         PostgresAuditNames::new(pool.clone()),
+        screens.directory(),
     )))
 }
