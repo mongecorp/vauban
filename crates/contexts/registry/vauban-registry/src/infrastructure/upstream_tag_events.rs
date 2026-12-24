@@ -4,33 +4,46 @@
 use serde::Deserialize;
 use serde_json::Value;
 use vauban_outbox::{Failure, Handler, Handling};
+use vauban_policy_contract::VerdictStates;
 
 use crate::application::UpstreamTagRefresh;
-use crate::application::port::{Manifests, Repositories, TagUpstream};
+use crate::application::port::{
+    AuditTrail, Manifests, MissingManifests, Repositories, TagUpstream,
+};
 use crate::contract::UpstreamTagStale;
 use crate::domain::{RepositoryName, TagName};
 
-pub struct UpstreamTagStaleHandler<R, M, U> {
+pub struct UpstreamTagStaleHandler<R, M, T, U, F, V> {
     repositories: R,
     manifests: M,
-    refresh: UpstreamTagRefresh<U>,
+    trail: T,
+    refresh: UpstreamTagRefresh<U, F, V>,
 }
 
-impl<R, M, U> UpstreamTagStaleHandler<R, M, U> {
-    pub fn new(repositories: R, manifests: M, refresh: UpstreamTagRefresh<U>) -> Self {
+impl<R, M, T, U, F, V> UpstreamTagStaleHandler<R, M, T, U, F, V> {
+    pub fn new(
+        repositories: R,
+        manifests: M,
+        trail: T,
+        refresh: UpstreamTagRefresh<U, F, V>,
+    ) -> Self {
         Self {
             repositories,
             manifests,
+            trail,
             refresh,
         }
     }
 }
 
-impl<R, M, U> Handler for UpstreamTagStaleHandler<R, M, U>
+impl<R, M, T, U, F, V> Handler for UpstreamTagStaleHandler<R, M, T, U, F, V>
 where
     R: Repositories,
     M: Manifests,
+    T: AuditTrail,
     U: TagUpstream,
+    F: MissingManifests,
+    V: VerdictStates,
 {
     fn handle<'a>(&'a self, payload: &'a Value) -> Handling<'a> {
         Box::pin(async move {
@@ -54,7 +67,13 @@ where
                 return Ok(());
             };
             self.refresh
-                .refresh(&self.repositories, &self.manifests, &repository, &tag)
+                .refresh(
+                    &self.repositories,
+                    &self.manifests,
+                    &self.trail,
+                    &repository,
+                    &tag,
+                )
                 .await
                 .map_err(|failed| Failure::new(failed.to_string()))
         })

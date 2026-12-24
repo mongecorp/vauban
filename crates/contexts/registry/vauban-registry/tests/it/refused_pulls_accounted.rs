@@ -11,7 +11,7 @@ use vauban_policy_contract::DenialReference;
 use vauban_registry::application::OncePerReader;
 use vauban_registry::application::port::AuditTrail;
 use vauban_registry::application::port::RefusalsMet;
-use vauban_registry::domain::{Repository, RepositoryName, Upstream};
+use vauban_registry::domain::{Repository, RepositoryName, TagName, Upstream};
 use vauban_registry::infrastructure::postgres::PostgresRefusalsMet;
 use vauban_storage::contract::Digest;
 
@@ -70,6 +70,7 @@ impl AuditTrail for Recorded {
     async fn package_undeprecated(&self, _: &Caller, _: &Repository, _: &str, _: &str, _: &Digest) {
     }
     async fn manifest_deleted(&self, _: &Caller, _: &Repository, _: &Digest) {}
+    async fn tag_followed_upstream(&self, _: &Repository, _: &TagName, _: &Digest) {}
     async fn manifest_expired(&self, _: &Repository, _: &Digest) {}
     async fn promoted(&self, _: &Caller, _: &Repository, _: &Digest) {}
     async fn promotion_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}

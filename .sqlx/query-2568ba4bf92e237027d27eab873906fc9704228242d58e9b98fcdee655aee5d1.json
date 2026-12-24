@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH moved AS (\n                 UPDATE tag SET artefact_id = onto.id, updated_at = now()\n                   FROM repository, artefact away, artefact onto, manifest\n                  WHERE repository.id = tag.repository_id\n                    AND repository.name = $1 AND tag.name = $2\n                    AND away.digest = $3 AND tag.artefact_id = away.id\n                    AND onto.digest = $4\n                    AND manifest.repository_id = tag.repository_id\n                    AND manifest.artefact_id = onto.id\n                 RETURNING tag.repository_id, onto.id AS artefact_id)\n             INSERT INTO tag_move (id, repository_id, tag, artefact_id, moved_by)\n             SELECT $5, moved.repository_id, $2, moved.artefact_id, $6 FROM moved",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2568ba4bf92e237027d27eab873906fc9704228242d58e9b98fcdee655aee5d1"
+}

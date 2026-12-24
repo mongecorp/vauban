@@ -6,8 +6,12 @@ use std::time::Duration;
 use axum::http::{Method, StatusCode};
 use serde_json::json;
 use vauban_outbox::Handler;
+use vauban_policy_contract::{
+    DenialReference, Enforcement, HeldArtefact, PullDecision, PulledArtefact, Refusal, RefusalKind,
+    VerdictState, VerdictStates, VerdictStatesUnavailable,
+};
 use vauban_registry::application::UpstreamTagRefresh;
-use vauban_registry::application::port::{TagUpstream, TagUpstreamError};
+use vauban_registry::application::port::{Manifests, TagUpstream, TagUpstreamError};
 use vauban_registry::contract::UPSTREAM_TAG_STALE;
 use vauban_registry::domain::{TagName, Upstream};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
@@ -15,7 +19,7 @@ use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_registry::infrastructure::upstream_tag_events::UpstreamTagStaleHandler;
 use vauban_storage::contract::Digest;
 
-use crate::oci::{Registry, Served};
+use crate::oci::{Accounted, Registry, Served};
 
 const INTERVAL: Duration = Duration::from_secs(600);
 
@@ -83,14 +87,80 @@ async fn delivered_every<U: TagUpstream>(
     upstream: U,
     interval: Option<Duration>,
 ) {
+    delivered_judging(mirror, upstream, interval, VerdictState::Pending).await;
+}
+
+/// Has a worker handle the ask about `v1` of `mirror`, asking `upstream` every `interval`, the
+/// image it names judged `judged`.
+async fn delivered_judging<U: TagUpstream>(
+    mirror: &Registry,
+    upstream: U,
+    interval: Option<Duration>,
+    judged: VerdictState,
+) {
     let pool = mirror.pool();
     let handler = UpstreamTagStaleHandler::new(
         PostgresRepositories::new(pool.clone()),
         PostgresManifests::new(pool),
-        UpstreamTagRefresh { upstream, interval },
+        mirror.trail(),
+        UpstreamTagRefresh {
+            upstream,
+            interval,
+            fetches: mirror.remote_fetches(),
+            verdicts: Judged(judged),
+        },
     );
     let stale = json!({ "repository": mirror.name, "tag": "v1" });
     handler.handle(&stale).await.expect("the ask is handled");
+}
+
+/// Has a worker handle the ask about `v1` of `mirror`, the image its upstream names judged
+/// `judged`.
+async fn delivered_judged(mirror: &Registry, judged: VerdictState) {
+    delivered_judging(mirror, HttpUpstream::new(), Some(INTERVAL), judged).await;
+}
+
+/// Refuses the pull of `digest`, as policy would a non-compliant image, and serves every other.
+struct RefusingOnly {
+    digest: String,
+}
+
+impl Enforcement for RefusingOnly {
+    async fn on_pull(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        digest: &Digest,
+        _: &impl PulledArtefact,
+    ) -> PullDecision {
+        if digest.to_string() != self.digest {
+            return PullDecision::Serve;
+        }
+        PullDecision::Refuse(Refusal {
+            kind: RefusalKind::NonCompliant,
+            reference: DenialReference::new("dn_0000".to_owned()),
+            rule: "no-critical".to_owned(),
+            rule_author: "alice".to_owned(),
+            rule_author_name: None,
+            rule_modified_at: time::macros::datetime!(2026-12-01 09:00 UTC),
+            advisory: Some("CVE-2026-1234".to_owned()),
+            component: None,
+            path: None,
+            explanation: None,
+        })
+    }
+}
+
+/// Every image judged as one.
+struct Judged(VerdictState);
+
+impl VerdictStates for Judged {
+    async fn of(
+        &self,
+        held: &[HeldArtefact],
+    ) -> Result<Vec<VerdictState>, VerdictStatesUnavailable> {
+        Ok(held.iter().map(|_| self.0).collect())
+    }
 }
 
 async fn delivered(mirror: &Registry) {
@@ -410,4 +480,148 @@ async fn forgets_what_it_learnt_of_a_tag_once_the_image_under_it_is_deleted() {
 
     assert_eq!(deleted.status, StatusCode::ACCEPTED);
     assert_eq!(learnt(&mirror).await, None);
+}
+
+#[tokio::test]
+async fn moves_a_tag_its_upstream_moved_once_the_new_image_is_judged() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Compliant).await;
+
+    let pulled = mirror.manifest("v1").await;
+    assert_eq!(pulled.header("docker-content-digest"), Some(moved.as_str()));
+}
+
+#[tokio::test]
+async fn keeps_the_image_before_pullable_by_its_digest_once_the_tag_moved() {
+    let (upstream, mirror, _, held) = mirrored().await;
+    upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Compliant).await;
+
+    assert_eq!(mirror.manifest(&held).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn moves_a_tag_onto_a_new_image_policy_refuses() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::NonCompliant).await;
+
+    let pulled = mirror.manifest("v1").await;
+    assert_eq!(pulled.header("docker-content-digest"), Some(moved.as_str()));
+}
+
+#[tokio::test]
+async fn keeps_the_tag_where_it_is_while_the_new_image_is_not_judged() {
+    let (upstream, mirror, _, held) = mirrored().await;
+    upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Pending).await;
+
+    let pulled = mirror.manifest("v1").await;
+    assert_eq!(pulled.header("docker-content-digest"), Some(held.as_str()));
+}
+
+#[tokio::test]
+async fn keeps_the_tag_where_it_is_while_the_new_image_cannot_be_evaluated() {
+    let (upstream, mirror, _, held) = mirrored().await;
+    upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Unevaluable).await;
+
+    let pulled = mirror.manifest("v1").await;
+    assert_eq!(pulled.header("docker-content-digest"), Some(held.as_str()));
+}
+
+#[tokio::test]
+async fn moves_the_tag_after_the_interval_once_the_new_image_is_judged_by_then() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    delivered_judged(&mirror, VerdictState::Pending).await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Compliant).await;
+
+    let pulled = mirror.manifest("v1").await;
+    assert_eq!(pulled.header("docker-content-digest"), Some(moved.as_str()));
+}
+
+#[tokio::test]
+async fn accounts_for_a_tag_that_followed_its_upstream() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Compliant).await;
+
+    let followed = Accounted::TagFollowedUpstream {
+        repository: mirror.name.clone(),
+        tag: "v1".to_owned(),
+        digest: moved,
+    };
+    assert!(mirror.accounted().contains(&followed));
+}
+
+#[tokio::test]
+async fn refuses_a_pull_of_the_tag_once_it_moved_onto_an_image_policy_refuses() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    delivered_judged(&mirror, VerdictState::NonCompliant).await;
+    let refusing = RefusingOnly {
+        digest: moved.clone(),
+    };
+    let mirror = mirror.enforced_by(refusing).await;
+
+    let pulled = mirror.manifest("v1").await;
+
+    assert_eq!(pulled.status, StatusCode::FORBIDDEN);
+    let refused = Accounted::PullRefused {
+        repository: mirror.name.clone(),
+        digest: moved,
+        refusal: "dn_0000".to_owned(),
+    };
+    assert!(mirror.accounted().contains(&refused));
+}
+
+#[tokio::test]
+async fn moves_a_tag_once_however_often_the_ask_is_delivered() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Compliant).await;
+    delivered_judged(&mirror, VerdictState::Compliant).await;
+
+    let followed = mirror
+        .accounted()
+        .into_iter()
+        .filter(|accounted| matches!(accounted, Accounted::TagFollowedUpstream { .. }))
+        .count();
+    let moves = mirror
+        .manifests()
+        .tag_history(&mirror.repository(), &"v1".parse().expect("a tag"))
+        .await
+        .expect("the tag history is readable")
+        .len();
+    assert_eq!([followed, moves], [1, 2]);
 }
