@@ -16,6 +16,7 @@ mod database_over_tls;
 mod decided_once_matched;
 mod declaration;
 mod declared_access;
+mod declared_below_a_remote;
 mod declared_groups;
 mod denial_access;
 mod denial_after_a_waiver;

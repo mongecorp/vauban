@@ -106,7 +106,7 @@ impl Upstream {
     }
 
     /// Signs `image` as cosign 3 does: a Sigstore bundle that refers to it.
-    fn sign_by_a_referrer(&mut self, sigstore: &OwnSigstore, image: &[u8]) {
+    pub fn sign_by_a_referrer(&mut self, sigstore: &OwnSigstore, image: &[u8]) {
         let bundle = sigstore.signed(image, CERTIFIED_FROM + 60);
         self.refer_to(image, &bundle);
     }

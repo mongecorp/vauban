@@ -10,7 +10,7 @@ use vauban_policy_contract::{
 };
 
 use crate::application::expiring_waivers;
-use crate::application::port::{WaiverRegister, Waivers, WaiversError};
+use crate::application::port::{WaiverRegister, WaiverSet, Waivers, WaiversError};
 use crate::contract::{ExpiringWaivers, PolicyStateUnavailable};
 use crate::domain::{RegisteredWaiver, Waiver, WaiverEnd, WaiverScope};
 
@@ -21,6 +21,15 @@ pub struct PostgresWaivers {
 impl PostgresWaivers {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+}
+
+impl WaiverSet for PostgresWaivers {
+    async fn renew(&self) -> Result<i64, WaiversError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let version = next_version(&mut transaction).await?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(version)
     }
 }
 

@@ -218,6 +218,21 @@ async fn an_image_below_a_remote_declared_with_retention_of_its_own_is_kept_by_t
 }
 
 #[tokio::test]
+async fn an_image_below_a_remote_declared_with_no_retention_expires_by_none() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let mirrored = Mirrored::ruled("keep-last=1").await;
+    let [app, _] = &mirrored.images;
+    mirrored.fetched(app, "1").await;
+    mirrored.fetched(app, "2").await;
+    let upstream = mirrored.served.repository_url(app);
+    Registry::declaring_all(&[format!("{}={upstream}", mirrored.below(app))]).await;
+
+    mirrored.mirror.apply_retention().await;
+
+    assert_eq!(mirrored.expired(app), Vec::<String>::new());
+}
+
+#[tokio::test]
 async fn keeps_whole_where_it_was_promoted_an_image_expired_below_a_remote() {
     let _turn = ONE_AT_A_TIME.lock().await;
     let mut mirrored = Mirrored::ruled("keep-last=1").await;

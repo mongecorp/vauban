@@ -332,6 +332,12 @@ pub trait Waivers: Send + Sync {
     ) -> impl Future<Output = Result<Vec<Waiver>, WaiversError>> + Send;
 }
 
+/// What the waivers in force cover, which changes with the repository a finding is judged under.
+pub trait WaiverSet: Send + Sync {
+    /// Takes a new waiver-set version over the same waivers, and answers it.
+    fn renew(&self) -> impl Future<Output = Result<i64, WaiversError>> + Send;
+}
+
 /// The waiver register as an auditor reads it: every waiver ever granted.
 pub trait WaiverRegister: Send + Sync {
     /// The ended ones kept with how they ended, newest first.
