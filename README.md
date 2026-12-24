@@ -1026,6 +1026,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry on — `/v2` for images, `/npm` and `/maven` — off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
+| `VAUBAN_ACCESS_FILE` | `serve` · `maintain --apply-declaration` | A JSON file of who may do what on the repositories declared, applied with them — see below. `registry.access` in the chart |
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` · `work` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, or less than 1 KiB over 30 seconds of waiting for a layer, is given up on; a download that goes on faster has no limit |
 | `VAUBAN_UPSTREAM_DOWNLOADS` | `serve` | How many layers each `serve` downloads at once from one upstream registry, 8 by default, shared by every pull and promotion. Several upstreams share these too, but for one place kept for each, so a slow one never holds up another: each upstream beyond the first can add one, up to four in all. Each download takes about 20 MiB of memory on S3, so raise the memory limit with it. `registry.upstreamDownloads` in the chart |
 | `VAUBAN_TRUSTED_ROOT` | `work` · `maintain` | The Sigstore `trusted_root.json` signatures are checked against, in place of the one built in; neither command starts on one it cannot use. Unset, the one built in. `registry.trustedRootConfigMap` in the chart — see [Renewing the trusted root](#renewing-the-trusted-root) |
@@ -1095,7 +1096,8 @@ nothing tags or lists yet, as a platform pushed before its index, while it is yo
 an image, but an untagged image never takes a tagged one's place: tagged images are counted first,
 and untagged ones, an index `latest` was moved from or a push that never finished, keep the places
 left. An image's age is counted from when it was first pushed, however often it is tagged since. A
-manifest an index pushed while `maintain` runs lists, or a tag moved onto then, is kept.
+manifest an index pushed while `maintain` runs lists, or a tag moved onto then, is kept, with
+what is attached to it.
 
 A remote of a whole registry, or of everything below a path, holds each image in a repository of its
 own below it, and its `keep-days` and `keep-last` apply to each: `dockerhub=registry-1.docker.io;keep-last=20`
@@ -1106,14 +1108,14 @@ when it is next asked for, as long as its upstream still has it.
 
 A path below such a remote may have a line of its own, as
 `dockerhub/library/alpine=registry-1.docker.io/library/alpine;keep-last=5`. That line decides
-everything about it, whether or not an image was held there first: who may do what in it, whether
-policy is enforced, its retention and its quota. What the line leaves out isn't taken from the
+everything about it, whether or not an image was held there first: who may do what in it, there or in
+the access declared apart, whether policy is enforced, its retention and its quota. What the line leaves out isn't taken from the
 remote, with two exceptions, for a path an image was held in before: a line silent on `enforce`
 leaves enforcement as it was when the line was added, and the path goes on trusting
 [whom the remote trusted](#naming-whom-a-repository-trusts) then, which the list can't say. Both are
 the path's own from then on: the remote's may change later without it. The path counts in no quota
-but its own, and is covered by the waivers granted under it, not by the remote's. Retiring the remote leaves it in service, and taking its own line away
-retires it, as any other repository.
+but its own, and is covered by the waivers granted under it, not by the remote's. Retiring the remote
+leaves it in service, and taking its own line away retires it, as any other repository.
 
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository
@@ -1308,12 +1310,26 @@ The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `se
 `releases;read=jordan+ci;write=ci;promote=lead`. These are a repository's grants, made exactly
 what is declared each time the list is applied: a grant no longer declared is taken back, and a name no principal
 holds is skipped and logged. A grant on a remote or virtual repository covers everything reached
-below it, but a path with a line of its own. Reading through a virtual repository takes the right to read both the virtual repository
-and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
+below it, but a path with a line of its own. Reading through a virtual repository takes the right to
+read both the virtual repository and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
 `set-policy=` on a repository turns its enforcement on and off and declares which signers it
 trusts; the policy itself is one text for the whole install, and only the install's administrator
 changes it. `administer=` is kept, and named when a person's access is ended, but opens nothing in
 this release: administering is a right on the install.
+
+Who may do what can be declared apart instead, in the file `VAUBAN_ACCESS_FILE` names, by each
+repository's name:
+
+```json
+{"repositories": {"releases": {"read": ["jordan", "ci"], "write": ["ci"], "promote": ["lead"]}}}
+```
+
+It takes `read`, `write`, `promote`, `waive` and `set-policy`, and is applied with the list, as
+the list's own grants are. Both are read whole before anything is written, and nothing is applied
+when either is wrong: a key the file does not know, rights on a repository the list does not
+declare, or a repository given rights both on its line and in the file, each refused by name.
+`anonymous-read` stays with the repository's rules. Wherever the list is applied, the file goes
+with it: a list applied without the file takes back every right the file gave.
 
 A registry client signs in with a token minted at `/api/tokens` (a person's own) or
 `/api/service-accounts/{name}/tokens` (a service account's, by an install administrator), sent as
@@ -1384,13 +1400,14 @@ curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
 
 `GET /api/verdict?repository=<repository>&reference=<tag or digest>`, with the bearer token
 `/v2/token` gives for a token's secret as `Authorization: Bearer`, as above, answers the verdict a
-pull of that reference would meet: `compliant`, `non-compliant` with its refusal, `pending` while
-it is still being judged, or another state the API names. An index is judged image by image. `images` lists each image it lists, its attestations left
-out, with its platform, its verdict and, in `affordances.read`, where to read that image's verdict
-whole. Where the index has no verdict of its own, `verdict` reads `judged-by-image`.
+pull of that reference would meet: `compliant`, `non-compliant` with its refusal, `pending` while it
+is still being judged, or another state the API names. An index is judged image by image. `images`
+lists each image it lists, its attestations left out, with its platform, its verdict and, in
+`affordances.read`, where to read that image's verdict whole. Where the index has no verdict of its
+own, `verdict` reads `judged-by-image`.
 
-A pipeline shipping a multi-platform image asks again while an image is pending, and fails when one is
-refused:
+A pipeline shipping a multi-platform image asks again while an image is pending, and fails when one
+is refused:
 
 ```sh
 while :; do

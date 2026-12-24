@@ -191,8 +191,8 @@ below `dockerhub=…`, is a repository of its own from this release on: its line
 it, whether or not an image was held there first. Before upgrading, look for such lines, and check that
 each says all you mean for its path:
 
-- who may do what in it: `anonymous-read`, `read`, `waive`, `set-policy`, as the remote's don't count
-  for it;
+- who may do what in it: `anonymous-read`, `read`, `waive`, `set-policy`, there or in
+  `registry.access`, as the remote's don't count for it;
 - `enforce` or `enforce=off`: a line that says neither leaves enforcement as it was, and later changes
   to the remote's don't reach the path;
 - its `keep-days`, `keep-last` and `quota`: a line without one sets no such limit, and what the path
@@ -203,16 +203,25 @@ Retiring the remote no longer retires the path.
 The path goes on trusting whom the remote trusts to sign at the time of the upgrade. From then on
 [its trust](https://github.com/mongecorp/vauban#naming-whom-a-repository-trusts) is its own: a signer
 or a key withdrawn from the remote is withdrawn from the path apart. After upgrading, grant again under
-the path the waivers it needs, and name the path beside the remote in a rule's
-`disabled_for` where that rule is to be left out for both. If you want none of this for a path, take
-its line out before upgrading; taken out later, the path is retired.
+the path the waivers it needs, and name the path beside the remote in a rule's `disabled_for` where
+that rule is to be left out for both. If you want none of this for a path, take its line out before
+upgrading; taken out later, the path is retired.
 
-A change of `registry.repositories` alone restarts no pod. The list is kept in the ConfigMap
-`vauban-repositories`, and the declare hook Job reads it there: `helm upgrade` runs the Job every
-time, and Argo CD sees the ConfigMap change, starts a sync if the application syncs by itself, and
-runs the Job once the new list is in place. Sync the whole application: Argo CD runs no hook when
-only some of its resources are synced. If the Job fails, the ConfigMap already matches Git, so
-correct the list, or sync again once the cause is gone.
+Who may do what on those repositories can be given in `registry.access` instead of on each line:
+`registry.access.repositories.<name>` lists the principals for each of `read`, `write`, `promote`,
+`waive` and `set-policy`. A repository given rights on its line is given none there. The Job reads it
+as a file, from the ConfigMap `vauban-access`, and refuses the whole declaration, applying nothing,
+when the two do not match. Rights moved from the lines into `registry.access` are taken back by an
+older chart's Job or an older image applying the list, which reads the lines alone: roll back by
+putting them back on the lines first, or roll forward.
+
+A change of `registry.repositories` or `registry.access` alone restarts no pod. The list is kept in
+the ConfigMap `vauban-repositories` and the access in `vauban-access`, and the declare hook Job
+reads them there: `helm upgrade` runs the Job every time, and Argo CD sees either ConfigMap change,
+starts a sync if the application syncs by itself, and runs the Job once the new list is in place.
+Sync the whole application: Argo CD runs no hook when only some of its resources are synced. If the
+Job fails, the ConfigMaps already match Git, so correct the list, or sync again once the cause is
+gone.
 
 ## Moving from an Ingress to a Gateway
 
