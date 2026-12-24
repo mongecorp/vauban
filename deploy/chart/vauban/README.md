@@ -256,6 +256,7 @@ spec:
   tls: { minVersion: "1.3" }
   headers:
     lateResponseHeaders:
+      # Add "; includeSubDomains" if your Ingress sent it, as ingress-nginx does by default.
       set: [{ name: Strict-Transport-Security, value: max-age=31536000 }]
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
