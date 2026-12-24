@@ -679,21 +679,21 @@ pub trait Manifests: Send + Sync {
     ) -> impl Future<Output = Result<Option<OffsetDateTime>, ManifestsError>> + Send;
 
     /// Keeps where the upstream says `tag` points, none when it names nothing, if it was last
-    /// asked at `claimed`, and gives the claim up.
+    /// asked at `claimed`, and gives the claim up; whether it was kept.
     fn tag_checked(
         &self,
         repository: &RepositoryName,
         tag: &TagName,
         upstream: Option<&Digest>,
         claimed: OffsetDateTime,
-    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
 
-    /// Gives a claim on `tag` up unanswered, its upstream left alone until `retry_after` if any.
+    /// Gives a claim on `tag` up unanswered, its upstream left alone until `retry_after`.
     fn tag_unanswered(
         &self,
         repository: &RepositoryName,
         tag: &TagName,
-        retry_after: Option<OffsetDateTime>,
+        retry_after: OffsetDateTime,
     ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
 
     /// Asks a worker to ask the upstream of `repository` again what is attached to `digest`, and to

@@ -51,7 +51,7 @@ impl<U: TagUpstream> UpstreamTagRefresh<U> {
     /// Asks the upstream of `repository` where `tag` points now, unless it was asked within the
     /// interval or another worker is asking it, and keeps the answer, recording a move away from
     /// the image held. Nothing moves; an upstream that fails or limits requests is left alone
-    /// until the next interval, or as long as it asks.
+    /// until the next interval, or as long as it asks when that is longer.
     pub async fn refresh(
         &self,
         repositories: &impl Repositories,
@@ -74,18 +74,21 @@ impl<U: TagUpstream> UpstreamTagRefresh<U> {
         record(repositories, repository, answered.is_ok()).await;
         match answered {
             Ok(points) => {
-                manifests
-                    .tag_checked(name, tag, points.as_ref(), claimed)
-                    .await?;
+                let is_kept = manifests.tag_checked(name, tag, points.as_ref(), claimed);
+                if !is_kept.await? {
+                    return Ok(());
+                }
                 diverged(manifests, name, tag, points.as_ref()).await
             }
             Err(TagUpstreamError::Limited { retry_after }) => {
-                let until = retry_after.map(|wait| OffsetDateTime::now_utc() + wait);
+                let wait = retry_after.unwrap_or_default().max(interval);
+                let until = OffsetDateTime::now_utc() + wait;
                 manifests.tag_unanswered(name, tag, until).await
             }
             Err(error) => {
                 tracing::warn!(%error, repository = %name, %tag, "a remote's upstream tag could not be asked");
-                manifests.tag_unanswered(name, tag, None).await
+                let until = OffsetDateTime::now_utc() + interval;
+                manifests.tag_unanswered(name, tag, until).await
             }
         }
     }

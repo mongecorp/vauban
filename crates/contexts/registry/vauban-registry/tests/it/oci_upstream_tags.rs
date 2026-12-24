@@ -37,7 +37,8 @@ async fn aged(mirror: &Registry) {
         "UPDATE tag SET updated_at = updated_at - interval '1 hour'
           WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
         "UPDATE upstream_tag SET checked_at = checked_at - interval '1 hour',
-                refresh_asked_at = refresh_asked_at - interval '1 hour'
+                refresh_asked_at = refresh_asked_at - interval '1 hour',
+                retry_after = retry_after - interval '1 hour'
           WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
     ] {
         sqlx::query(aging)
@@ -110,6 +111,23 @@ impl TagUpstream for Limiting {
         Err(TagUpstreamError::Limited {
             retry_after: Some(self.retry_after),
         })
+    }
+}
+
+/// An upstream that fails every ask, counting them.
+#[derive(Clone, Default)]
+struct Failing {
+    asked: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl TagUpstream for Failing {
+    async fn points_to(
+        &self,
+        _: &Upstream,
+        _: &TagName,
+    ) -> Result<Option<Digest>, TagUpstreamError> {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err(TagUpstreamError::Failed("the upstream is down".into()))
     }
 }
 
@@ -310,4 +328,17 @@ async fn asks_the_upstream_nothing_for_a_remote_retired_after_the_ask() {
     delivered(&mirror).await;
 
     assert_eq!(served.requests(), asked_upstream);
+}
+
+#[tokio::test]
+async fn asks_a_failing_upstream_once_however_often_the_ask_is_delivered() {
+    let (_, mirror, _, _) = mirrored().await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    let failing = Failing::default();
+
+    delivered_to(&mirror, failing.clone()).await;
+    delivered_to(&mirror, failing.clone()).await;
+
+    assert_eq!(failing.asked.load(std::sync::atomic::Ordering::SeqCst), 1);
 }

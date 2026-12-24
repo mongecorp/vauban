@@ -540,15 +540,15 @@ impl Manifests for PostgresManifests {
         tag: &TagName,
         upstream: Option<&Digest>,
         claimed: OffsetDateTime,
-    ) -> Result<(), ManifestsError> {
-        sqlx::query!(
+    ) -> Result<bool, ManifestsError> {
+        let is_kept = sqlx::query!(
             "UPDATE upstream_tag
-                SET upstream_digest = CASE WHEN checked_at = $4 THEN $3 ELSE upstream_digest END,
-                    checked_at = CASE WHEN checked_at = $4 THEN now() ELSE checked_at END,
-                    refreshing_since = NULL, retry_after = NULL
+                SET upstream_digest = $3, checked_at = now(), refreshing_since = NULL,
+                    retry_after = NULL
                FROM repository
               WHERE repository.id = upstream_tag.repository_id
-                AND repository.name = $1 AND upstream_tag.tag = $2",
+                AND repository.name = $1 AND upstream_tag.tag = $2
+                AND upstream_tag.checked_at = $4",
             repository.to_string(),
             tag.to_string(),
             upstream.map(ToString::to_string),
@@ -556,15 +556,30 @@ impl Manifests for PostgresManifests {
         )
         .execute(&self.pool)
         .await
-        .map_err(unavailable)?;
-        Ok(())
+        .map_err(unavailable)?
+        .rows_affected()
+            > 0;
+        if !is_kept {
+            sqlx::query!(
+                "UPDATE upstream_tag SET refreshing_since = NULL
+                   FROM repository
+                  WHERE repository.id = upstream_tag.repository_id
+                    AND repository.name = $1 AND upstream_tag.tag = $2",
+                repository.to_string(),
+                tag.to_string(),
+            )
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        }
+        Ok(is_kept)
     }
 
     async fn tag_unanswered(
         &self,
         repository: &RepositoryName,
         tag: &TagName,
-        retry_after: Option<OffsetDateTime>,
+        retry_after: OffsetDateTime,
     ) -> Result<(), ManifestsError> {
         sqlx::query!(
             "UPDATE upstream_tag SET refreshing_since = NULL, retry_after = $3
