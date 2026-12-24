@@ -131,6 +131,42 @@ impl TagUpstream for Failing {
     }
 }
 
+/// An upstream naming `moved` once another worker has answered first.
+struct AnsweredMeanwhile {
+    pool: sqlx::PgPool,
+    repository: String,
+    moved: Digest,
+}
+
+impl TagUpstream for AnsweredMeanwhile {
+    async fn points_to(
+        &self,
+        _: &Upstream,
+        _: &TagName,
+    ) -> Result<Option<Digest>, TagUpstreamError> {
+        sqlx::query(
+            "UPDATE upstream_tag SET checked_at = now()
+              WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
+        )
+        .bind(&self.repository)
+        .execute(&self.pool)
+        .await
+        .expect("another worker answered");
+        Ok(Some(self.moved.clone()))
+    }
+}
+
+async fn divergences(mirror: &Registry) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM upstream_divergence
+          WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
+    )
+    .bind(&mirror.name)
+    .fetch_one(&mirror.pool())
+    .await
+    .expect("the divergences are readable")
+}
+
 #[tokio::test]
 async fn answers_a_tag_pulled_past_the_interval_from_what_it_holds_and_asks_a_worker_once() {
     let (upstream, mirror, served, held) = mirrored().await;
@@ -341,4 +377,22 @@ async fn asks_a_failing_upstream_once_however_often_the_ask_is_delivered() {
     delivered_to(&mirror, failing.clone()).await;
 
     assert_eq!(failing.asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn records_no_move_from_an_answer_that_came_after_another() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    let late = AnsweredMeanwhile {
+        pool: mirror.pool(),
+        repository: mirror.name.clone(),
+        moved: moved.parse().expect("a digest"),
+    };
+
+    delivered_to(&mirror, late).await;
+
+    assert_eq!(learnt(&mirror).await, None);
+    assert_eq!(divergences(&mirror).await, 0);
 }
