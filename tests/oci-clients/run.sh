@@ -10,9 +10,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-PODMAN_IMAGE="$(just image podman)"
-ORAS_IMAGE="$(just image oras)"
-COSIGN_IMAGE="$(just image cosign-2)"
+PODMAN_IMAGE="$(just pulled podman)"
+ORAS_IMAGE="$(just pulled oras)"
+COSIGN_IMAGE="$(just pulled cosign-2)"
 PORT="${VAUBAN_OCI_CLIENTS_PORT:-18086}"
 STAMP="$(date +%s)"
 PRINCIPAL="oci-clients-${STAMP}"
@@ -100,12 +100,12 @@ podman pull --quiet --tls-verify=false "${image}" >/dev/null
   fail "podman pulled another image than the one it pushed"
 
 echo "→ Helm pushes a chart and pulls it back"
-helm registry login --plain-http --username "${PRINCIPAL}" --password-stdin "${REGISTRY}" <<< "${TOKEN}" 2>/dev/null
+helm registry login --plain-http --username "${PRINCIPAL}" --password-stdin "${REGISTRY}" <<< "${TOKEN}"
 mkdir -p "${WORK}/chart/templates" "${WORK}/pulled"
 printf 'apiVersion: v2\nname: hello\nversion: 1.0.0\n' > "${WORK}/chart/Chart.yaml"
 helm package --destination "${WORK}" "${WORK}/chart" >/dev/null
-helm push --plain-http "${WORK}/hello-1.0.0.tgz" "oci://${REGISTRY}/${CHARTS%/*}" 2>/dev/null
-helm pull --plain-http --version 1.0.0 --destination "${WORK}/pulled" "oci://${REGISTRY}/${CHARTS}" 2>/dev/null
+helm push --plain-http "${WORK}/hello-1.0.0.tgz" "oci://${REGISTRY}/${CHARTS%/*}"
+helm pull --plain-http --version 1.0.0 --destination "${WORK}/pulled" "oci://${REGISTRY}/${CHARTS}"
 cmp "${WORK}/hello-1.0.0.tgz" "${WORK}/pulled/hello-1.0.0.tgz" ||
   fail "Helm pulled another chart than the one it pushed"
 
