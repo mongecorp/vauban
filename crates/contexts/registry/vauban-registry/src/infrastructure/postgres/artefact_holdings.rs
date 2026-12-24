@@ -7,7 +7,8 @@ use vauban_storage::contract::Digest;
 use crate::contract::{
     ArtefactHoldings, EnforcedHoldings, HeldArtefact, HeldArtefactsUnavailable, HeldUnder, Holding,
     HoldingCursor, HoldingsByRepository, HoldingsError, IngestActivity, IngestActivityUnavailable,
-    Progress, ProgressUnavailable, RegistryProgress, ReleasedHoldings, RepositoryHoldings,
+    OCI_INDEX_TYPES, Progress, ProgressUnavailable, RegistryProgress, ReleasedHoldings,
+    RepositoryHoldings,
 };
 
 pub struct PostgresArtefactHoldings {
@@ -437,15 +438,43 @@ impl HeldUnder for PostgresArtefactHoldings {
                    JOIN manifest m ON m.artefact_id = subject.id
                                   AND m.repository_id = t.repository_id
                   WHERE t.name LIKE '%.sig' OR t.name LIKE '%.att'),
+               index AS MATERIALIZED (
+                 SELECT m.repository_id, m.artefact_id
+                   FROM manifest m
+                   JOIN artefact own ON own.id = m.artefact_id
+                  WHERE m.media_type = ANY($2)
+                    AND EXISTS (SELECT 1 FROM listed_manifest listed
+                                 WHERE listed.repository_id = m.repository_id
+                                   AND listed.artefact_id = m.artefact_id)
+                    AND NOT EXISTS (
+                      SELECT 1 FROM manifest_reference held
+                       WHERE held.repository_id = m.repository_id
+                         AND held.artefact_id = m.artefact_id
+                         AND held.blob_digest <> own.digest
+                         AND NOT EXISTS (
+                           SELECT 1 FROM listed_manifest listed
+                             JOIN artefact image ON image.digest = listed.digest
+                            WHERE listed.repository_id = m.repository_id
+                              AND listed.artefact_id = m.artefact_id
+                              AND listed.digest = held.blob_digest
+                              AND NOT EXISTS (
+                                SELECT 1 FROM repository_blob blob
+                                 WHERE blob.repository_id = m.repository_id
+                                   AND blob.blob_digest = listed.digest)))),
                held AS (
-                 SELECT repository_id, artefact_id FROM holding EXCEPT TABLE attached)
-               SELECT a.digest, bool_or(r.is_immutable) AS "is_released!"
-                 FROM held
-                 JOIN repository r ON r.id = held.repository_id
-                 JOIN artefact a ON a.id = held.artefact_id
-                WHERE $1::uuid[] IS NULL OR coalesce(r.declared_by, r.id) = ANY($1)
-                GROUP BY a.id"#,
+                 SELECT repository_id, artefact_id FROM holding
+                 EXCEPT (TABLE attached UNION ALL TABLE index)),
+               counted AS (
+                 SELECT held.artefact_id, bool_or(r.is_immutable) AS is_released
+                   FROM held
+                   JOIN repository r ON r.id = held.repository_id
+                  WHERE $1::uuid[] IS NULL OR coalesce(r.declared_by, r.id) = ANY($1)
+                  GROUP BY held.artefact_id)
+               SELECT a.digest, counted.is_released AS "is_released!"
+                 FROM counted
+                 JOIN artefact a ON a.id = counted.artefact_id"#,
             authorities,
+            &OCI_INDEX_TYPES.map(str::to_owned),
         )
         .fetch_all(&self.pool)
         .await
