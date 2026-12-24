@@ -299,17 +299,47 @@ pub trait RepositoryReading: Send + Sync {
 #[error("whether the caller may read could not be decided: {0}")]
 pub struct ReadingError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
-/// Whether anything composes an artefact, as composing it first learnt; `None` until then.
+/// The image a manifest is an SBOM pushed as a referrer of, recognised by what it holds.
+pub trait SbomReferrers: Send + Sync {
+    fn sbom_subject(
+        &self,
+        manifest: &Digest,
+    ) -> impl Future<Output = Result<Option<Digest>, ManifestError>> + Send;
+}
+
+/// What a manifest was first recognised as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recognised {
+    SbomOf(Digest),
+    NotAnSbom,
+}
+
+/// What each manifest was first recognised as, kept since: its content never changes.
+pub trait RecognisedSboms: Send + Sync {
+    fn recognised(
+        &self,
+        manifest: &Digest,
+    ) -> impl Future<Output = Result<Option<Recognised>, ReadModelError>> + Send;
+
+    fn recognise(
+        &self,
+        manifest: &Digest,
+        recognised: &Recognised,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+}
+
+/// Whether anything composes an artefact held as a media type, as first learnt; `None` until then.
 pub trait LearntComposability: Send + Sync {
     fn is_composable(
         &self,
         digest: &Digest,
+        media_type: &str,
     ) -> impl Future<Output = Result<Option<bool>, ReadModelError>> + Send;
 
-    /// Keeps whether anything composes `digest`: composable once any type it is held as is.
     fn learn(
         &self,
         digest: &Digest,
+        media_type: &str,
         is_composable: bool,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 }

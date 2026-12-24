@@ -1,7 +1,9 @@
 //! Policy: how an artefact is judged, for every entry point that asks.
 
 use sqlx::PgPool;
-use vauban_composition::infrastructure::{PostgresCompositionRecords, StoredAwaitedCompositions};
+use vauban_composition::infrastructure::{
+    PostgresCompositionRecords, RememberedSbomSubjects, StoredAwaitedCompositions,
+};
 use vauban_intel::application::ClaimsMatching;
 use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings,
@@ -129,13 +131,13 @@ pub fn read_attachments(
     PostgresProvenance,
     PostgresArtefactHoldings,
     PostgresPlacements,
-    InstalledManifests,
+    RememberedSbomSubjects<InstalledManifests, PostgresCompositionRecords>,
 > {
     ReadAttachments::new(
         PostgresProvenance::new(pool.clone()),
         PostgresArtefactHoldings::new(pool.clone()),
         PostgresPlacements::new(pool.clone()),
-        manifests,
+        RememberedSbomSubjects::new(manifests, PostgresCompositionRecords::new(pool.clone())),
     )
 }
 

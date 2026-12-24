@@ -57,32 +57,31 @@ impl<H: HeldMediaTypes, M: ImageManifests, G: LearntComposability>
         digest: &Digest,
         held: &[String],
     ) -> Result<bool, ReadModelError> {
-        if held.is_empty() {
-            return Ok(false);
-        }
-        if let Some(is_composable) = self.given_up.is_composable(digest).await? {
-            return Ok(is_composable);
-        }
-        let is_composable = self.is_composable_as_stored(digest, held).await?;
-        self.given_up
-            .learn(digest, is_composable)
-            .await
-            .map_err(unread)?;
-        Ok(is_composable)
-    }
-
-    async fn is_composable_as_stored(
-        &self,
-        digest: &Digest,
-        held: &[String],
-    ) -> Result<bool, ReadModelError> {
         for media_type in held {
-            let is_composed_whole = media_type == NPM_TARBALL || media_type == MAVEN_JAR;
-            if is_composed_whole || self.is_image(digest, media_type).await? {
+            if self.is_composable_as(digest, media_type).await? {
                 return Ok(true);
             }
         }
         Ok(false)
+    }
+
+    /// Whether anything composes `digest` held as `media_type`, as learnt, or else as stored,
+    /// then learnt.
+    async fn is_composable_as(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+    ) -> Result<bool, ReadModelError> {
+        if let Some(is_composable) = self.given_up.is_composable(digest, media_type).await? {
+            return Ok(is_composable);
+        }
+        let is_composed_whole = media_type == NPM_TARBALL || media_type == MAVEN_JAR;
+        let is_composable = is_composed_whole || self.is_image(digest, media_type).await?;
+        self.given_up
+            .learn(digest, media_type, is_composable)
+            .await
+            .map_err(unread)?;
+        Ok(is_composable)
     }
 
     async fn is_image(&self, digest: &Digest, media_type: &str) -> Result<bool, ReadModelError> {

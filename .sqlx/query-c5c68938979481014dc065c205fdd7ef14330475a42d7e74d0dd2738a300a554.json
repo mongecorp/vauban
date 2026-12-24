@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT is_composable FROM artefact_composability WHERE artefact_digest = $1",
+  "query": "SELECT is_composable FROM artefact_composability\n              WHERE artefact_digest = $1 AND media_type = $2",
   "describe": {
     "columns": [
       {
@@ -17,6 +17,7 @@
     ],
     "parameters": {
       "Left": [
+        "Text",
         "Text"
       ]
     },
@@ -24,5 +25,5 @@
       false
     ]
   },
-  "hash": "52f39075c674994c97a7750bda71fd520f8b1ead301d88f7d18789f7fe5483e7"
+  "hash": "c5c68938979481014dc065c205fdd7ef14330475a42d7e74d0dd2738a300a554"
 }

@@ -118,7 +118,10 @@ where
                 .is_supplied_sbom(digest, &ingested.media_type)
                 .await?
             {
-                return Ok(self.records.learn(digest, false).await?);
+                return Ok(self
+                    .records
+                    .learn(digest, &ingested.media_type, false)
+                    .await?);
             }
         }
         if self.records.is_recorded(digest).await? {
@@ -131,21 +134,34 @@ where
         }
         let composition = match ingested.media_type.as_str() {
             MAVEN_JAR => {
-                self.records.learn(digest, true).await?;
+                self.records
+                    .learn(digest, &ingested.media_type, true)
+                    .await?;
                 self.extractor.extract_java_archive(digest).await?
             }
             NPM_TARBALL => {
-                self.records.learn(digest, true).await?;
+                self.records
+                    .learn(digest, &ingested.media_type, true)
+                    .await?;
                 self.extractor.extract_npm_tarball(digest).await?
             }
             media_type => match self.manifests.layers(digest, media_type).await {
                 Ok(Some(layers)) => {
-                    self.records.learn(digest, true).await?;
+                    self.records
+                        .learn(digest, &ingested.media_type, true)
+                        .await?;
                     self.extractor.extract(&layers).await?
                 }
-                Ok(None) => return Ok(self.records.learn(digest, false).await?),
+                Ok(None) => {
+                    return Ok(self
+                        .records
+                        .learn(digest, &ingested.media_type, false)
+                        .await?);
+                }
                 Err(ManifestError::Unreadable { detail, .. }) => {
-                    self.records.learn(digest, true).await?;
+                    self.records
+                        .learn(digest, &ingested.media_type, true)
+                        .await?;
                     Composition::unknown(UnknownReason::UnreadableManifest { detail })
                 }
                 Err(error) => return Err(error.into()),

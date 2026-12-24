@@ -513,7 +513,9 @@ async fn an_artefact_that_is_not_an_image_is_learnt_to_be_composed_by_nothing() 
     let digest = store.hold_manifest(sbom);
     let pushed = ingested(store, digest.to_string(), IMAGE_MANIFEST);
     deliver(&pushed, &pool).await;
-    let learnt = compositions(&pool).is_composable(&digest).await;
+    let learnt = compositions(&pool)
+        .is_composable(&digest, IMAGE_MANIFEST)
+        .await;
     assert_eq!(learnt.expect("readable"), Some(false));
 }
 
@@ -523,7 +525,9 @@ async fn an_ingested_image_is_learnt_to_be_composed() {
     let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
     deliver(&pushed, &pool).await;
     let digest = pushed.digest.parse().expect("a well-formed digest");
-    let learnt = compositions(&pool).is_composable(&digest).await;
+    let learnt = compositions(&pool)
+        .is_composable(&digest, IMAGE_MANIFEST)
+        .await;
     assert_eq!(learnt.expect("readable"), Some(true));
 }
 

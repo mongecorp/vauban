@@ -27,11 +27,11 @@ impl GivenUpCompositions for GivenUp {
 
 /// Nothing learnt yet of whether anything composes an artefact.
 impl LearntComposability for GivenUp {
-    async fn is_composable(&self, _: &Digest) -> Result<Option<bool>, ReadModelError> {
+    async fn is_composable(&self, _: &Digest, _: &str) -> Result<Option<bool>, ReadModelError> {
         Ok(None)
     }
 
-    async fn learn(&self, _: &Digest, _: bool) -> Result<(), RecordsError> {
+    async fn learn(&self, _: &Digest, _: &str, _: bool) -> Result<(), RecordsError> {
         Ok(())
     }
 }
@@ -46,18 +46,18 @@ impl GivenUpCompositions for Learnt {
 }
 
 impl LearntComposability for Learnt {
-    async fn is_composable(&self, _: &Digest) -> Result<Option<bool>, ReadModelError> {
+    async fn is_composable(&self, _: &Digest, _: &str) -> Result<Option<bool>, ReadModelError> {
         Ok(Some(self.0))
     }
 
-    async fn learn(&self, _: &Digest, _: bool) -> Result<(), RecordsError> {
+    async fn learn(&self, _: &Digest, _: &str, _: bool) -> Result<(), RecordsError> {
         Ok(())
     }
 }
 
 /// What was learnt of each artefact, kept as it is told; none given up.
 #[derive(Default)]
-struct Kept(Mutex<HashMap<Digest, bool>>);
+struct Kept(Mutex<HashMap<(Digest, String), bool>>);
 
 impl GivenUpCompositions for Kept {
     async fn is_given_up(&self, _: &Digest) -> Result<bool, ReadModelError> {
@@ -66,17 +66,46 @@ impl GivenUpCompositions for Kept {
 }
 
 impl LearntComposability for Kept {
-    async fn is_composable(&self, digest: &Digest) -> Result<Option<bool>, ReadModelError> {
-        Ok(self.0.lock().expect("unpoisoned").get(digest).copied())
+    async fn is_composable(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+    ) -> Result<Option<bool>, ReadModelError> {
+        let kept = self.0.lock().expect("unpoisoned");
+        Ok(kept.get(&(digest.clone(), media_type.to_owned())).copied())
     }
 
-    async fn learn(&self, digest: &Digest, is_composable: bool) -> Result<(), RecordsError> {
-        self.0
-            .lock()
-            .expect("unpoisoned")
-            .insert(digest.clone(), is_composable);
+    async fn learn(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+        is_composable: bool,
+    ) -> Result<(), RecordsError> {
+        let mut kept = self.0.lock().expect("unpoisoned");
+        kept.insert((digest.clone(), media_type.to_owned()), is_composable);
         Ok(())
     }
+}
+
+#[tokio::test]
+async fn an_image_held_after_its_bytes_were_learnt_composed_by_nothing_as_another_type_is_awaited()
+{
+    let store = MemoryStore::default();
+    let digest = store.hold_manifest(image_manifest(&[]));
+    let kept = Kept::default();
+    kept.learn(
+        &digest,
+        "application/vnd.oci.artifact.manifest.v1+json",
+        false,
+    )
+    .await
+    .expect("kept");
+    let manifests = StoredImageManifests::new(Arc::new(store));
+    let awaited = StoredAwaitedCompositions::new(Held::As(IMAGE_MANIFEST), manifests, kept);
+
+    let image = awaited.why_uncomposed(&digest).await;
+
+    assert_eq!(image.expect("readable"), Uncomposed::Awaited);
 }
 
 #[tokio::test]
