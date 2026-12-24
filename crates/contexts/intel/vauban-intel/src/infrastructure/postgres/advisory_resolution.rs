@@ -1,11 +1,11 @@
 //! The advisories an id names, as PostgreSQL keeps them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use sqlx::PgPool;
 
 use crate::application::port::{
-    AdvisoryReference, AdvisoryResolution, CveOfAdvisories, ResolvedAdvisory,
+    AdvisoryReference, AdvisoryResolution, CveOfAdvisories, FeedsNoLongerSynced, ResolvedAdvisory,
 };
 use crate::contract::{AdvisoryRecords, FindingsUnavailable, NamedRecord};
 use crate::domain::{spelled_as_feeds_do, the_one_cve};
@@ -50,6 +50,16 @@ impl AdvisoryResolution for PostgresAdvisoryResolution {
                 is_no_longer_listed: row.is_no_longer_listed,
             })
             .collect())
+    }
+}
+
+impl FeedsNoLongerSynced for PostgresAdvisoryResolution {
+    async fn no_longer_synced(&self) -> Result<HashSet<String>, FindingsUnavailable> {
+        sqlx::query_scalar!("SELECT name FROM feed WHERE NOT is_synced")
+            .fetch_all(&self.pool)
+            .await
+            .map(HashSet::from_iter)
+            .map_err(|error| FindingsUnavailable(Box::new(error)))
     }
 }
 

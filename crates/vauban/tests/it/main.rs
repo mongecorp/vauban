@@ -29,6 +29,7 @@ mod exempted_repositories;
 mod expired_verdicts;
 mod failed_answers;
 mod failed_claim;
+mod feed_off_the_list;
 mod feeds_access;
 mod findings_rebuild;
 mod garbage_collection_is_safe;
