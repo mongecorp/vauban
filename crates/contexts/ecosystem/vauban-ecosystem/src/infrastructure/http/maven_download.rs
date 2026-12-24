@@ -211,15 +211,17 @@ fn undecided(message: &str, retry_after: Option<Duration>) -> Response {
 }
 
 fn unavailable(failed: &MavenDownloadsUnavailable) -> Response {
-    tracing::error!(%failed, "the Maven files failed a download");
     match failed {
         MavenDownloadsUnavailable::UpstreamFailed(_) => {
+            tracing::error!(%failed, "the Maven files failed a download");
             plain(StatusCode::BAD_GATEWAY, "Bad gateway")
         }
         MavenDownloadsUnavailable::UpstreamLimited { retry_after } => {
+            tracing::warn!(%failed, "the Maven files failed a download");
             undecided("The upstream limits requests; retry later", *retry_after)
         }
         MavenDownloadsUnavailable::Unavailable(_) => {
+            tracing::error!(%failed, "the Maven files failed a download");
             plain(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable")
         }
     }

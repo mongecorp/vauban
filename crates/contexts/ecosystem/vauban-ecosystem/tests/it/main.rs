@@ -1,3 +1,4 @@
+mod logged;
 mod maven;
 mod maven_basic;
 mod maven_deploy;
