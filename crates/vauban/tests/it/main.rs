@@ -18,6 +18,7 @@ mod declaration;
 mod declared_access;
 mod declared_below_a_remote;
 mod declared_groups;
+mod declared_install_rights;
 mod denial_access;
 mod denial_after_a_waiver;
 mod draft_preview;

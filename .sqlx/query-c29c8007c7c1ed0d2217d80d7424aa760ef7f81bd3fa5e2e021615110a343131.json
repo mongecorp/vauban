@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT declared.name AS \"name!\"\n               FROM unnest($1::text[]) AS declared (name)\n               WHERE NOT EXISTS (SELECT 1 FROM principal WHERE principal.name = declared.name)\n               ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c29c8007c7c1ed0d2217d80d7424aa760ef7f81bd3fa5e2e021615110a343131"
+}

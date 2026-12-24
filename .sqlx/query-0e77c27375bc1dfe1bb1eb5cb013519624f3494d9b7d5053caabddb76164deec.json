@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO permission_grant\n                   (principal_id, action, repository, is_taken_back_when_undeclared)\n                 SELECT id, $1, NULL, true FROM principal WHERE name = ANY($2)\n                 ON CONFLICT (principal_id, action, COALESCE(repository, '00000000-0000-0000-0000-000000000000'))\n                 DO NOTHING\n                 RETURNING principal_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "principal_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "permission_grant",
+            "name": "principal_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0e77c27375bc1dfe1bb1eb5cb013519624f3494d9b7d5053caabddb76164deec"
+}

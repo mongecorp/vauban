@@ -576,6 +576,7 @@ pub trait Grants: Send + Sync {
         grants: &[Grant],
     ) -> impl Future<Output = Result<Vec<bool>, IdentityStoreError>> + Send;
 
+    /// Gives `grant` for good: no declaration takes it back, whether it gave it first or not.
     fn give(&self, grant: &Grant) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
 
     fn is_service_account(
@@ -597,6 +598,13 @@ pub trait Grants: Send + Sync {
         declared: &[(Action, Holder)],
     ) -> impl Future<Output = Result<Vec<String>, IdentityStoreError>> + Send;
 
+    /// Makes the install's grants that a declaration gave exactly those `declared`, by principal
+    /// name, in one step; a grant given for good is neither given again nor taken back.
+    fn declare_install(
+        &self,
+        declared: &[(Action, String)],
+    ) -> impl Future<Output = Result<InstallGrantChanges, IdentityStoreError>> + Send;
+
     /// Forgets what awaits a name on any repository but `declared`.
     fn forget_awaited_beyond(
         &self,
@@ -609,6 +617,14 @@ pub trait Grants: Send + Sync {
         holders: &[PrincipalId],
         action: Action,
     ) -> impl Future<Output = Result<Vec<uuid::Uuid>, IdentityStoreError>> + Send;
+}
+
+/// What declaring the install's grants changed, and the names it gives to that nobody holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InstallGrantChanges {
+    pub given: Vec<(Action, PrincipalId)>,
+    pub taken_back: Vec<(Action, PrincipalId)>,
+    pub unheld: Vec<String>,
 }
 
 /// Every password check is in use; the caller may try again shortly.

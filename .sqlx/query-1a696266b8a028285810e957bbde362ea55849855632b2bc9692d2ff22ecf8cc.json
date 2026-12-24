@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM permission_grant\n                 WHERE repository IS NULL AND action = $1 AND is_taken_back_when_undeclared\n                   AND principal_id NOT IN (SELECT id FROM principal WHERE name = ANY($2))\n                 RETURNING principal_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "principal_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "permission_grant",
+            "name": "principal_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1a696266b8a028285810e957bbde362ea55849855632b2bc9692d2ff22ecf8cc"
+}

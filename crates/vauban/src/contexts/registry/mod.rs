@@ -100,9 +100,10 @@ pub struct RegistrySettings {
     /// principals joined by `+`.
     #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
     pub repositories: Vec<String>,
-    /// A JSON file of who may do what on the repositories declared, by repository name:
-    /// `{"repositories": {"name": {"read": [...], "write": [...], "promote": [...], "waive": [...],
-    /// "set-policy": [...]}}}`. A repository whose line grants rights is given none here.
+    /// A JSON file of who may do what on the repositories declared, by repository name, and on the
+    /// install: `{"install": {"administer": [...], "set-policy": [...]}, "repositories": {"name":
+    /// {"read": [...], "write": [...], "promote": [...], "waive": [...], "set-policy": [...]}}}`. A
+    /// repository whose line grants rights is given none here.
     #[arg(long, env = "VAUBAN_ACCESS_FILE")]
     pub access_file: Option<std::path::PathBuf>,
     /// The keys bearer tokens are signed with, as `id=base64`, comma-separated: the first signs,

@@ -230,10 +230,19 @@ Who may do what on those repositories can be given in `registry.access` instead 
 `@<name>` there or on a line. A repository given rights on its line is given none there. An image
 that predates groups refuses an access file declaring one, and applies nothing; one applying a line
 that names `@<name>` takes it for a name nobody holds, and takes back what the group gave on that
-repository. The Job reads it as a file, from the ConfigMap `vauban-access`, and refuses the whole declaration, applying nothing,
-when the two do not match. Rights moved from the lines into `registry.access` are taken back by an
-older chart's Job or an older image applying the list, which reads the lines alone: roll back by
-putting them back on the lines first, or roll forward.
+repository. The Job reads it as a file, from the ConfigMap `vauban-access`, and refuses the whole
+declaration, applying nothing, when the two do not match. Rights moved from the lines into
+`registry.access` are taken back by an older chart's Job or an older image applying the list, which
+reads the lines alone: roll back by putting them back on the lines first, or roll forward.
+
+`registry.access.install` names who administers the install, under `administer`, and who sets its
+policy, under `set-policy`: people, or `@<name>` for a group of them. A service account named there,
+directly or in a group, refuses the whole declaration, applying nothing. A name nobody holds is
+skipped and said in the Job's log, and holds nothing once somebody takes it: apply again then. A
+right the file no longer gives is taken back, and each right given or taken back is audited. The
+operator's two rights are never taken back, nor any held on the install before this release. An
+image that predates `install` refuses an access file naming it, and applies nothing; the rights it
+gave stay held under an older image, so take them out of the file and apply it before rolling back.
 
 A change of `registry.repositories` or `registry.access` alone restarts no pod. The list is kept in
 the ConfigMap `vauban-repositories` and the access in `vauban-access`, and the declare hook Job
