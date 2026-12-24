@@ -276,6 +276,71 @@ async fn the_install_administrator_appointed_at_start_may_set_the_install_s_poli
 }
 
 #[tokio::test]
+async fn a_person_signing_in_through_the_identity_provider_alone_is_appointed_the_install_s_administrator()
+ {
+    use vauban_identity::application::{
+        ProviderCreation, ProviderPrincipals, appoint_install_administrator,
+    };
+    use vauban_identity::domain::ExternalIdentity;
+    use vauban_identity::infrastructure::postgres::{
+        PostgresPrincipals, PostgresProviderPrincipals,
+    };
+    use vauban_identity_contract::{Action, Outcome};
+
+    let pool = pool().await;
+    let grants = PostgresGrants::new(pool.clone());
+    let name = format!("operator-{}", uuid::Uuid::now_v7().simple())
+        .parse()
+        .unwrap();
+    let identity = ExternalIdentity {
+        issuer: "https://idp.example".to_owned(),
+        subject: uuid::Uuid::now_v7().to_string(),
+    };
+    let ProviderCreation::Created(operator) = PostgresProviderPrincipals::new(pool.clone())
+        .create(&identity, &name)
+        .await
+        .unwrap()
+    else {
+        panic!("the name is free");
+    };
+
+    appoint_install_administrator(&PostgresPrincipals::new(pool), &grants, &name)
+        .await
+        .unwrap();
+
+    let decision = LocalAuthorisation::new(grants)
+        .check(operator, Action::Administer, Resource::install())
+        .await
+        .unwrap();
+    assert_eq!(decision.outcome(), Outcome::Permitted);
+}
+
+#[tokio::test]
+async fn appointing_a_name_nobody_holds_the_install_s_administrator_says_nobody_holds_it() {
+    use vauban_identity::application::appoint_install_administrator;
+    use vauban_identity::infrastructure::postgres::PostgresPrincipals;
+
+    let pool = pool().await;
+    let name = format!("nobody-{}", uuid::Uuid::now_v7().simple())
+        .parse()
+        .unwrap();
+
+    let appointed = appoint_install_administrator(
+        &PostgresPrincipals::new(pool.clone()),
+        &PostgresGrants::new(pool),
+        &name,
+    )
+    .await;
+
+    assert_eq!(
+        appointed.map_err(|error| error.to_string()),
+        Err(format!(
+            "the identity store failed: no principal is named `{name}`"
+        ))
+    );
+}
+
+#[tokio::test]
 async fn administering_the_install_does_not_by_itself_allow_setting_its_policy() {
     let grants = PostgresGrants::new(pool().await);
     let administrator = PrincipalId::from_uuid(uuid::Uuid::now_v7());

@@ -49,6 +49,7 @@ mod npm_findings_register;
 mod npm_judged;
 mod npm_protocol;
 mod operator_access_ended;
+mod operator_through_the_identity_provider;
 mod operator_trusted_root;
 mod own_database;
 #[allow(dead_code)]
