@@ -190,7 +190,7 @@ describe('Affected', () => {
   });
 
   it.each([
-    [1, 'and 1 more advisory, none found in an artefact you read'],
+    [1, 'and 1 more advisory, not found in an artefact you read'],
     [3729, 'and 3,729 more advisories, none found in an artefact you read'],
   ])('counts the records it does not list: %i', async (moreAdvisories, said) => {
     const fixture = await opened(answer({ moreAdvisories }));
