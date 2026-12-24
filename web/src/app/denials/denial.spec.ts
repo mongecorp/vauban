@@ -163,6 +163,22 @@ describe('Denial', () => {
     );
   });
 
+  it('names no supplied composition for a refusal its licence rules kept from being judged on one', async () => {
+    const fixture = await opened(
+      denial({
+        supplied: {
+          isJudgedOn: false,
+          sbom: 'sha256:5b0e3c1d',
+          signedBy: { fingerprint: 'sha256:921f1ae0' },
+          components: 214,
+          uncompared: 3,
+        },
+      }),
+    );
+
+    expect(fact(fixture, 'Composition')).toBeUndefined();
+  });
+
   it('names no composition for a refusal judged on what Vauban read itself', async () => {
     const fixture = await opened();
 

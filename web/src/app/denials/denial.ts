@@ -427,7 +427,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
               <dt class="text-muted-foreground" i18n>Repository</dt>
               <dd class="break-all">{{ denial.repository }}</dd>
             }
-            @if (denial.supplied; as supplied) {
+            @if (denial.supplied?.isJudgedOn && denial.supplied; as supplied) {
               <dt class="text-muted-foreground" i18n>Composition</dt>
               <dd class="wrap-anywhere">
                 @if (supplied.signedBy.fingerprint) {
