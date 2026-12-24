@@ -76,3 +76,18 @@ async fn refuses_a_provenance_signed_under_another_root() {
         Err(SignatureRefusal::UnknownLog)
     );
 }
+
+#[tokio::test]
+async fn refuses_a_provenance_signed_with_a_key_and_logged_nowhere_as_not_in_the_log() {
+    let sigstore = OwnSigstore::new();
+    let bundle = sigstore.attested_with_a_key(&slsa_provenance(&image(), BUILDER, SOURCE));
+
+    let check = checks(&sigstore)
+        .checked_attestation(&bundle, &image())
+        .await;
+
+    assert_eq!(
+        check.outcome.map(|verified| verified.signer),
+        Err(SignatureRefusal::NotInTheLog)
+    );
+}
