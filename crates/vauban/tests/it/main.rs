@@ -83,6 +83,7 @@ mod unavailable_pulls;
 mod unevaluated_pulls;
 mod unknown_ecosystem;
 mod unlisted_advisories;
+mod unreadable_keys;
 mod verdict_of_an_index;
 mod verdict_through_a_virtual_repository;
 mod verdicts_after_a_sync;
