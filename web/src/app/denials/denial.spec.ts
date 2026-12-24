@@ -124,6 +124,51 @@ describe('Denial', () => {
     expect(fact(fixture, 'Judged against')).toBe('advisory set 42');
   });
 
+  it('says its composition was supplied as an SBOM, and who signed it', async () => {
+    const fixture = await opened(
+      denial({
+        supplied: {
+          isJudgedOn: true,
+          sbom: 'sha256:5b0e3c1d',
+          signedBy: {
+            identity: 'release@acme.example',
+            issuer: 'https://token.actions.githubusercontent.com',
+          },
+          components: 214,
+          uncompared: 3,
+        },
+      }),
+    );
+
+    expect(fact(fixture, 'Composition')).toBe(
+      'Supplied as an SBOM, signed by release@acme.example, identity issued by https://token.actions.githubusercontent.com',
+    );
+  });
+
+  it('says its composition was supplied as an SBOM signed with a key, naming the key', async () => {
+    const fixture = await opened(
+      denial({
+        supplied: {
+          isJudgedOn: true,
+          sbom: 'sha256:5b0e3c1d',
+          signedBy: { fingerprint: 'sha256:921f1ae0' },
+          components: 214,
+          uncompared: 3,
+        },
+      }),
+    );
+
+    expect(fact(fixture, 'Composition')).toBe(
+      'Supplied as an SBOM, signed with a key, sha256:921f1ae0',
+    );
+  });
+
+  it('names no composition for a refusal judged on what Vauban read itself', async () => {
+    const fixture = await opened();
+
+    expect(fact(fixture, 'Composition')).toBeUndefined();
+  });
+
   it('says a finding whose source states no severity is counted as critical', async () => {
     const fixture = await opened(denial({ isSeverityStated: false }));
 

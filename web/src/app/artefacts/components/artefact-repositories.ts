@@ -149,6 +149,24 @@ export interface Holding {
                       {{ uncomparedBesideVerdict(verdict.comparison) }}
                     </p>
                   }
+                  @if (verdict.supplied; as supplied) {
+                    @if (!supplied.isJudgedOn) {
+                      <p class="text-xs" i18n>
+                        {{ holding.placement.repository }} did not judge it on the supplied SBOM:
+                        its licence rules need a composition Vauban read itself.
+                      </p>
+                    } @else if (supplied.signedBy.fingerprint) {
+                      <p class="text-xs" i18n>
+                        Judged on the supplied SBOM, signed with a key
+                        {{ holding.placement.repository }} trusts.
+                      </p>
+                    } @else {
+                      <p class="text-xs" i18n>
+                        Judged on the supplied SBOM, whose signer
+                        {{ holding.placement.repository }} trusts.
+                      </p>
+                    }
+                  }
                 }
               </div>
             }
