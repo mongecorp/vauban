@@ -59,6 +59,7 @@ mod pushed_again;
 mod read_cache_signals;
 mod reads_stopped;
 mod references_by_blob;
+mod refused_pulls_audited;
 mod registry_references;
 mod repository_reading;
 mod same_origin;
