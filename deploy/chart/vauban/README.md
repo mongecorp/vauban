@@ -104,12 +104,48 @@ The migrate hook runs first; if the preflight finds a gap, the install stops and
 what is missing (`kubectl -n vauban logs job/vauban-migrate`). Once the pods are ready, sign in at
 `https://<ingress.host>` as the operator's principal.
 
+## Advisory feeds
+
+`maintain.advisories.feeds` names the feeds each run brings up to date. With
+`maintain.advisories.source`, a run first downloads all of them, whole, into scratch space of
+`maintain.advisories.downloadSize`. The default, `2Gi`, does not hold every distribution at once: a
+pod that needs more is evicted, and the run fails. Measured on 24 December 2026, on 4 CPUs, into an
+empty database:
+
+| Feed | Download | Records | First import |
+| --- | --- | --- | --- |
+| Chainguard | 1.4 GB | 1,637,000 | 15 min |
+| Ubuntu | 1.0 GB | 82,000 | 14 min |
+| Wolfi | 340 MB | 403,000 | 5 min |
+| npm | 226 MB | | not measured |
+| Debian | 95 MB | 82,000 | 90 s |
+| Red Hat | 32 MB | 27,000 | 90 s |
+| Alpine, AlmaLinux, Rocky Linux | 7 to 10 MB each | 5,000 to 12,000 | under 1 min each |
+| The eight distributions together | 2.8 GB | 2,256,000 | 38 min |
+
+Add up the feeds you name and leave half as much again, since they grow: `5Gi` for the eight. They
+take 7 GB in PostgreSQL. A later run reads every feed again and keeps what changed: 11 min for the
+eight when nothing did.
+
+A run holds within the default `limits.memory`: 158 MiB at most, measured with the eight as OSV
+publishes them. An `all.zip` you repack with a tool that writes each entry's size after it, as Go's
+and Java's do, is read with its whole index in memory: about 350 MiB more for one as large as
+Chainguard's.
+
+While a first import outlasts `maintain.schedule`'s interval, no other run starts beside it, and
+none is counted as failed; the next one starts once it ends. The alert on a `maintain` that has not
+succeeded waits for three intervals. A run stopped before its end loses nothing: the next one reads
+the feeds again and keeps what is missing.
+
 ## Upgrading
 
 `helm upgrade` with the next chart version. The migrate hook runs before any pod is replaced, and
 every migration is forward-only and leaves the schema usable by the release before it, so the
 old pods keep serving until the rollout ends. `serve`'s pods are replaced one at a time, each old
-one stopped only once its replacement is ready, so an upgrade never lowers the number serving.
+one stopped only once its replacement is ready. A pod of `serve` or `web` told to stop goes on
+answering for `stopDelaySeconds` (5 s), so the ingress or gateway stops sending to it first. Where
+yours notices a stopped pod later, raise `stopDelaySeconds`, or a client may see a request fail
+during a rollout.
 
 Upgrade while no database backup is running. A migration that alters a table waits for the
 transactions open on it, 2 s at a time so that pulls go on, and the hook gives up within Helm's

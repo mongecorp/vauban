@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::future::Future;
 
 use time::OffsetDateTime;
@@ -10,27 +11,27 @@ use crate::contract::{
 use vauban_registry::contract::ArtefactHoldings;
 use vauban_storage::contract::Digest;
 
-use crate::domain::{Advisory, AdvisoryRange, Finding};
+use crate::domain::{Advisory, AdvisoryRange, Finding, Listing};
 
 /// What a feed lists, as kept: a complete sync names every advisory the feed still lists.
 pub trait FeedListings: Send + Sync {
     /// How many advisories `feed` listed when last read whole, still matched.
     fn listed(&self, feed: &str) -> impl Future<Output = Result<u64, AdvisorySetsError>> + Send;
 
-    /// How many of those `listing`, every id the feed lists now, no longer names.
+    /// The ids of those `listing`, all the feed lists now, no longer names.
     fn unlisted(
         &self,
         feed: &str,
-        listing: &[String],
-    ) -> impl Future<Output = Result<u64, AdvisorySetsError>> + Send;
+        listing: &Listing,
+    ) -> impl Future<Output = Result<Vec<String>, AdvisorySetsError>> + Send;
 
-    /// Records in `set` the advisories of `feed` that `listing` no longer names: they are matched
-    /// by no range until the feed lists them again.
+    /// Records in `set` that `feed` no longer lists `advisories`: they are matched by no range
+    /// until it lists them again.
     fn no_longer_listed(
         &self,
         set: i64,
         feed: &str,
-        listing: &[String],
+        advisories: &[String],
     ) -> impl Future<Output = Result<(), AdvisorySetsError>> + Send;
 }
 
@@ -195,7 +196,7 @@ pub trait AdvisorySetDeltas: Send + Sync {
 }
 
 /// An advisory by the feed that publishes it and its id there.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AdvisoryReference {
     pub feed: String,
     pub id: String,
@@ -516,12 +517,23 @@ pub trait FindingsAccess: Send + Sync {
     ) -> impl Future<Output = Result<bool, FeedsAccessError>> + Send;
 }
 
-/// The advisories an id names: its own record in each feed, and every record that aliases it.
+/// The advisories an id names: its own record in each feed, and every record that aliases it or
+/// comes from it, as a distribution's does.
 pub trait AdvisoryResolution: Send + Sync {
     fn resolve(
         &self,
         id: &str,
     ) -> impl Future<Output = Result<Vec<ResolvedAdvisory>, FindingsUnavailable>> + Send;
+}
+
+/// The CVE each of some advisories is about.
+pub trait CveOfAdvisories: Send + Sync {
+    /// The one CVE each names, as an alias or as where it comes from; an advisory that names
+    /// several, none, or is that CVE's own record is left out.
+    fn cve_of(
+        &self,
+        advisories: &[AdvisoryReference],
+    ) -> impl Future<Output = Result<HashMap<AdvisoryReference, String>, FindingsUnavailable>> + Send;
 }
 
 /// A record an id names, and whether its feed withdrew it or no longer lists it.

@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT feed, id,\n                      aliases || CASE jsonb_typeof(document->'upstream')\n                                   WHEN 'array' THEN array(\n                                     SELECT jsonb_array_elements_text(document->'upstream'))\n                                   ELSE '{}' END AS \"named!\"\n                 FROM advisory\n                 JOIN unnest($1::text[], $2::text[]) AS asked (feed, id) USING (feed, id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "feed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "feed"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "named!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "3fb7321f72aba04522b0b44b7379dd3cdde17d6b3fd24356f8b508e5995a9017"
+}

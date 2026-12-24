@@ -8452,6 +8452,7 @@
         "description": "The groups are counted by reads moments apart, so they may for a moment not add up to every\nheld artefact.",
         "required": [
           "advisories",
+          "moreAdvisories",
           "affected",
           "undetermined",
           "unaffected"
@@ -8462,10 +8463,17 @@
             "items": {
               "$ref": "#/components/schemas/ResolvedAdvisoryView"
             },
-            "description": "The records the id names, in each feed that keeps one; none for an id no feed knows."
+            "description": "The records the id names, in each feed that keeps one; none for an id no feed knows. Every\none found in what the caller may read, then others up to ten."
           },
           "affected": {
             "$ref": "#/components/schemas/AffectedGroupView"
+          },
+          "moreAdvisories": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many more it names, none found in what the caller may read.",
+            "example": 0,
+            "minimum": 0
           },
           "unaffected": {
             "$ref": "#/components/schemas/UnaffectedView"
@@ -9736,6 +9744,13 @@
             ],
             "description": "Whether the source of the finding states its severity; one it does not is counted as\ncritical. Absent for a refusal naming no finding, or one kept before it was recorded."
           },
+          "isVersionCompared": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the version of the component could be compared with the advisory's range; where it\ncould not, the advisory may affect it. Absent for a refusal naming no finding, or one kept\nbefore it was recorded."
+          },
           "kind": {
             "type": "string",
             "description": "The kind of rule that refused: `finding`, `licence`, `composition`, `age`,\n`advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind\nwas recorded whose kind nothing it holds tells.",
@@ -9853,6 +9868,17 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/DenialStandingView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supplied": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuppliedCompositionView",
+                "description": "The signed SBOM the artefact was judged on, where Vauban could not read it."
               },
               {
                 "type": "null"
@@ -10025,6 +10051,14 @@
           "component": {
             "type": "string",
             "example": "pkg:npm/rxjs@7.8.1"
+          },
+          "cve": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The CVE its advisory is about; absent when it is about several, or its feed names none.",
+            "example": "CVE-2023-42363"
           },
           "feed": {
             "type": "string",
@@ -11782,6 +11816,7 @@
           "neither",
           "refusedByRepository",
           "rules",
+          "undeclaredRepositories",
           "isComplete",
           "isSuperseded",
           "isStalled",
@@ -11861,6 +11896,13 @@
             "format": "int64",
             "description": "Served without a verdict, as a pull fails open.",
             "minimum": 0
+          },
+          "undeclaredRepositories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names the draft's rules are disabled for that match no declared repository, so change\nnothing yet."
           }
         }
       },
@@ -11932,6 +11974,16 @@
           "text": {
             "type": "string",
             "description": "The policy as text, as an export gives it and a save takes it."
+          },
+          "undeclaredRepositories": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The names rules are disabled for that match no declared repository, so change nothing yet; left\nout for a caller who may not change the policy."
           },
           "version": {
             "type": "integer",
@@ -13120,6 +13172,17 @@
               }
             ]
           },
+          "supplied": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuppliedCompositionView",
+                "description": "The signed SBOM it was judged on; absent unless Vauban could not read it and its policy accepts\none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "unevaluable": {
             "type": [
               "string",
@@ -14106,6 +14169,65 @@
           "revoked",
           "lapsed"
         ]
+      },
+      "SuppliedCompositionView": {
+        "type": "object",
+        "description": "The SBOM its publisher supplied and signed, standing in for a composition Vauban could not read:\nwho signed it, how many of the components it claims were compared with no advisory, and whether\nthe artefact was judged on it, which it is not where a licence rule is in force, since an SBOM\nstates no licence Vauban reads.",
+        "required": [
+          "isJudgedOn",
+          "sbom",
+          "signedBy",
+          "components",
+          "uncompared"
+        ],
+        "properties": {
+          "components": {
+            "type": "integer",
+            "format": "int64",
+            "example": 214,
+            "minimum": 0
+          },
+          "isJudgedOn": {
+            "type": "boolean"
+          },
+          "sbom": {
+            "type": "string",
+            "example": "sha256:7d865e959b2466918c9863afca942d0fb89d7c9ac0c99bafc3749504ded97730"
+          },
+          "signedBy": {
+            "$ref": "#/components/schemas/SupplySignerView"
+          },
+          "uncompared": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3,
+            "minimum": 0
+          }
+        }
+      },
+      "SupplySignerView": {
+        "type": "object",
+        "description": "A signer by the identity its issuer vouched for, or a key by its fingerprint.",
+        "properties": {
+          "fingerprint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "identity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "SwitchSignUp": {
         "type": "object",

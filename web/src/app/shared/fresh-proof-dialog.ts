@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, input, output, signal } from '@angu
 import { form, FormField, FormRoot, pattern, required } from '@angular/forms/signals';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
+import { FitsTheWindow, StaysInView } from '@shared/dialog-fit';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
@@ -12,6 +13,8 @@ import { PasswordReveal } from './password-reveal';
 @Component({
   selector: 'vb-fresh-proof-dialog',
   imports: [
+    FitsTheWindow,
+    StaysInView,
     FormRoot,
     FormField,
     HlmButtonImports,
@@ -26,7 +29,7 @@ import { PasswordReveal } from './password-reveal';
     <hlm-dialog [state]="asked() ? 'open' : 'closed'" (closed)="cancelled.emit()">
       <ng-template hlmDialogPortal>
         @if (asked(); as asked) {
-          <hlm-dialog-content [showCloseButton]="false">
+          <hlm-dialog-content [showCloseButton]="false" vbFitsTheWindow>
             <hlm-dialog-header>
               <h2 hlmDialogTitle i18n>Prove it is you</h2>
               <p hlmDialogDescription>{{ asked.change }}</p>
@@ -96,7 +99,7 @@ import { PasswordReveal } from './password-reveal';
             @if (refusal(); as refusal) {
               <p role="alert" class="text-destructive text-sm">{{ refusal }}</p>
             }
-            <hlm-dialog-footer>
+            <hlm-dialog-footer vbStaysInView>
               <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>

@@ -6,6 +6,8 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: vauban
     ports: ["5432:5432"]
+    # Docker's 64 MB default runs out under a large parallel query, as the budget suite's.
+    shm_size: 256m
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./initdb:/docker-entrypoint-initdb.d:ro

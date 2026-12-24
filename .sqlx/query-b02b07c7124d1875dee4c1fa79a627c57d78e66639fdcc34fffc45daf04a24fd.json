@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                  repository, artefact_digest, advisory_set_version, severity, score,\n                  fixed_version, signature, signature_signer, signature_signer_issuer,\n                  signature_trusted_by, signature_algorithm,\n                  provenance AS \"provenance: Json<ProvenanceShortfall>\", age_counted_from,\n                  rule_kind, licence AS \"licence: Json<LicenceShortfall>\", severity_stated,\n                  score_stated\n           FROM denial WHERE ref = $1",
+  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                  repository, artefact_digest, advisory_set_version, severity, score,\n                  fixed_version, signature, signature_signer, signature_signer_issuer,\n                  signature_trusted_by, signature_algorithm,\n                  provenance AS \"provenance: Json<ProvenanceShortfall>\", age_counted_from,\n                  rule_kind, licence AS \"licence: Json<LicenceShortfall>\", severity_stated,\n                  score_stated, supplied AS \"supplied: Json<SupplyStanding>\", version_compared\n           FROM denial WHERE ref = $1",
   "describe": {
     "columns": [
       {
@@ -266,6 +266,28 @@
             "name": "score_stated"
           }
         }
+      },
+      {
+        "ordinal": 24,
+        "name": "supplied: Json<SupplyStanding>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "supplied"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "version_compared",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "version_compared"
+          }
+        }
       }
     ],
     "parameters": {
@@ -297,8 +319,10 @@
       true,
       true,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "413a0a83aec68cb16378869dccf68bbe78088dff1a9a47cb37268c81fe1307e9"
+  "hash": "b02b07c7124d1875dee4c1fa79a627c57d78e66639fdcc34fffc45daf04a24fd"
 }

@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
-import { form, FormField, FormRoot, pattern, required } from '@angular/forms/signals';
+import { form, FormRoot, pattern, required } from '@angular/forms/signals';
 import { components } from '@contract';
+import { FirstCodeField } from '@shared/first-code-field';
 import { RecoveryCodes } from '@shared/recovery-codes';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
-import { HlmInputImports } from '@spartan-ng/helm/input';
 import { Enrolment } from '../enrolment.service';
 import { Step } from '../second-step.service';
 
@@ -14,7 +14,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
 
 @Component({
   selector: 'vb-enrolment-form',
-  imports: [FormRoot, FormField, HlmFieldImports, HlmInputImports, HlmButtonImports, RecoveryCodes],
+  imports: [FirstCodeField, FormRoot, HlmFieldImports, HlmButtonImports, RecoveryCodes],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (enrolled(); as enrolled) {
@@ -50,30 +50,11 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
             </p>
           </div>
           <form [formRoot]="codeForm">
-            <hlm-field>
-              <label hlmFieldLabel for="enrolment-code" i18n>
-                Code from your authenticator app (required)
-              </label>
-              <input
-                hlmInput
-                type="text"
-                id="enrolment-code"
-                inputmode="numeric"
-                autocomplete="one-time-code"
-                [formField]="codeForm.code"
-                [aria-describedby]="codeRefusal() ? 'enrolment-code-refusal' : null"
-              />
-              @if (codeForm.code().touched()) {
-                @for (error of codeForm.code().errors(); track error) {
-                  <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
-                }
-              }
-              @if (codeRefusal(); as refusal) {
-                <p id="enrolment-code-refusal" role="alert" class="text-destructive text-sm">
-                  {{ refusal }}
-                </p>
-              }
-            </hlm-field>
+            <vb-first-code-field
+              [fieldId]="'enrolment-code'"
+              [code]="codeForm.code"
+              [refusal]="codeRefusal()"
+            />
             <hlm-field class="mt-4">
               <button hlmBtn type="submit" [disabled]="codeForm().submitting()">
                 @if (codeForm().submitting()) {

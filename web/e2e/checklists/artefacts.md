@@ -36,12 +36,14 @@ does yet.
 
 ## Checks
 
-| Check                                                                                                      | Result | Note                             |
-| ---------------------------------------------------------------------------------------------------------- | ------ | -------------------------------- |
-| Every check in `TEMPLATE.md`, in each state above                                                          |        |                                  |
-| Each filter is labelled, and what the list now shows is read after a change                                |        |                                  |
-| Each row's verdict is read as words, never by colour alone                                                 |        |                                  |
-| "Show more" is reachable, and the rows it adds are reached next, focus not lost                            |        |                                  |
-| From 320 px wide, a long name wraps in its cell and its link works along it, the date and verdict under it |        | `scenarios/narrow-lists.spec.ts` |
+| Check                                                                                                             | Result | Note                             |
+| ----------------------------------------------------------------------------------------------------------------- | ------ | -------------------------------- |
+| Every check in `TEMPLATE.md`, in each state above                                                                 |        |                                  |
+| Each filter is labelled, and what the list now shows is read after a change                                       |        |                                  |
+| After Narrow to Pending or Clear verdict, the new sentence is read once, focus on it, never at the top            |        |                                  |
+| Opening an address with a filter the list doesn’t have, and clearing it, says only the sentence that ends up true |        |                                  |
+| Each row's verdict is read as words, never by colour alone                                                        |        |                                  |
+| "Show more" is reachable, and the rows it adds are reached next, focus not lost                                   |        |                                  |
+| From 320 px wide, a long name wraps in its cell and its link works along it, the date and verdict under it        |        | `scenarios/narrow-lists.spec.ts` |
 
 **Notes**
