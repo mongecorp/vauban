@@ -22,6 +22,14 @@ feeds() { "${compose[@]}" config --format json | jq -r .services.advisories.envi
   fail "VAUBAN_ADVISORY_FEEDS does not choose the feeds it downloads"
 echo "→ downloads Alpine's advisories, or the feeds VAUBAN_ADVISORY_FEEDS names"
 
+access_of() {
+  "${compose[@]}" config --format json |
+    jq -r --arg service "$1" '.services[$service] | "\(.environment.VAUBAN_ACCESS_FILE // "") \([.configs[]?.target] | join(","))"'
+}
+[[ $(access_of serve) == "/access.json /access.json" && $(access_of declare) == "/access.json /access.json" ]] ||
+  fail "serve and declare do not both read deploy/try/access.json"
+echo "→ serve and declare both read deploy/try/access.json"
+
 "${compose[@]}" up -d --wait --no-build || fail "the file did not start"
 echo "→ started"
 

@@ -201,6 +201,14 @@ Docker may note that not all multi-platform content is present: only your platfo
 pulled, so only that one is pushed. Findings then lists the advisories that affect it, and which
 have a fix, once Alpine's are downloaded, a minute or two after the start.
 
+Who may do what is in `deploy/try/access.json`, the [access file](#configuration) that `serve` and
+the declaration both read: operator reads, writes and sets the policy of `released` there. Apply it
+again after changing it:
+
+```bash
+docker compose -f deploy/try/compose.yaml run --rm declare
+```
+
 It downloads Alpine's advisories only, about 10 MB, at each start. To compare npm packages and
 Maven artefacts too, name the feeds as `maintain` takes them:
 
