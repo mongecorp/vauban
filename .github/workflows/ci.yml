@@ -245,7 +245,7 @@ jobs:
     timeout-minutes: 45
     environment: release
     permissions:
-      contents: read
+      contents: write # the release's page
       id-token: write
       packages: write
     steps:
@@ -272,5 +272,5 @@ jobs:
         run: helm registry login ghcr.io --username "$ACTOR" --password-stdin <<< "$TOKEN"
 
       - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
-      - env: { TAG: '${{ github.ref_name }}' }
+      - env: { TAG: '${{ github.ref_name }}', GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
         run: just release "$TAG"
