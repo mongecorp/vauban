@@ -442,17 +442,15 @@ impl Manifests for PostgresManifests {
         tag: &TagName,
         interval: Duration,
     ) -> Result<bool, ManifestsError> {
-        let is_due = sqlx::query_scalar!(
-            r#"SELECT COALESCE(upstream_tag.checked_at, tag.updated_at) < now() - make_interval(secs => $3)
+        let asked = sqlx::query_scalar!(
+            r#"SELECT upstream_tag.checked_at < now() - make_interval(secs => $3)
                   AND (upstream_tag.refresh_asked_at IS NULL
                        OR upstream_tag.refresh_asked_at < now() - make_interval(secs => $3))
                   AND (upstream_tag.retry_after IS NULL OR upstream_tag.retry_after <= now())
                   AS "is_due!"
-                 FROM tag
-                 JOIN repository ON repository.id = tag.repository_id
-                 LEFT JOIN upstream_tag ON upstream_tag.repository_id = tag.repository_id
-                                       AND upstream_tag.tag = tag.name
-                WHERE repository.name = $1 AND tag.name = $2"#,
+                 FROM upstream_tag
+                 JOIN repository ON repository.id = upstream_tag.repository_id
+                WHERE repository.name = $1 AND upstream_tag.tag = $2"#,
             repository.to_string(),
             tag.to_string(),
             interval.as_secs_f64(),
@@ -460,6 +458,21 @@ impl Manifests for PostgresManifests {
         .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
+        let is_due = match asked {
+            Some(is_due) => Some(is_due),
+            None => sqlx::query_scalar!(
+                r#"SELECT tag.updated_at < now() - make_interval(secs => $3) AS "is_due!"
+                     FROM tag
+                     JOIN repository ON repository.id = tag.repository_id
+                    WHERE repository.name = $1 AND tag.name = $2"#,
+                repository.to_string(),
+                tag.to_string(),
+                interval.as_secs_f64(),
+            )
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?,
+        };
         if is_due != Some(true) {
             return Ok(false);
         }
