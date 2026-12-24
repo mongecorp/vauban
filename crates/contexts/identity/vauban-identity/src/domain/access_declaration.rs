@@ -3,20 +3,29 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use vauban_identity_contract::Action;
 
+use super::{InvalidPrincipalGroup, PrincipalGroups};
+
 /// Who may do what on each repository, by the repository's name and by principal name, as a
 /// declaration of its own beside the repositories.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AccessDeclaration {
+    groups: PrincipalGroups,
     repositories: BTreeMap<String, Vec<(Action, Vec<String>)>>,
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the access declaration cannot be read: {0}")]
-pub struct InvalidAccess(#[from] serde_json::Error);
+pub enum InvalidAccess {
+    #[error("the access declaration cannot be read: {0}")]
+    Unreadable(#[from] serde_json::Error),
+    #[error("the access declaration cannot be read: {0}")]
+    Group(#[from] InvalidPrincipalGroup),
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Declared {
+    #[serde(default)]
+    groups: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     repositories: BTreeMap<String, DeclaredRights>,
 }
@@ -52,7 +61,8 @@ impl DeclaredRights {
 }
 
 impl AccessDeclaration {
-    /// The declaration `text` holds, as JSON: `{"repositories": {"<name>": {"read": [...]}}}`.
+    /// The declaration `text` holds, as JSON: `{"groups": {"<name>": [...]}, "repositories":
+    /// {"<name>": {"read": [...]}}}`.
     pub fn read(text: &str) -> Result<Self, InvalidAccess> {
         let declared: Declared = serde_json::from_str(text)?;
         let repositories = declared
@@ -60,7 +70,15 @@ impl AccessDeclaration {
             .into_iter()
             .map(|(name, rights)| (name, rights.granted()))
             .collect();
-        Ok(Self { repositories })
+        Ok(Self {
+            groups: PrincipalGroups::of(declared.groups)?,
+            repositories,
+        })
+    }
+
+    /// The groups it declares.
+    pub fn groups(&self) -> &PrincipalGroups {
+        &self.groups
     }
 
     /// The names of the repositories it gives rights on, in order.

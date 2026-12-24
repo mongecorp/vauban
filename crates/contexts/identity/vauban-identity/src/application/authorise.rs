@@ -184,6 +184,35 @@ pub fn declared_access(text: &str) -> Result<AccessDeclaration, InvalidAccess> {
     AccessDeclaration::read(text)
 }
 
+/// Each group `holders` name that `access` does not declare, once, in order.
+pub fn undeclared_groups<'a>(
+    access: &AccessDeclaration,
+    holders: impl IntoIterator<Item = &'a Holder>,
+) -> Vec<String> {
+    access
+        .groups()
+        .undeclared(holders.into_iter().filter_map(|holder| match holder {
+            Holder::Named(name) => Some(name.as_str()),
+            Holder::Anyone => None,
+        }))
+}
+
+/// `holders`, each group named standing for each of its members.
+pub fn expanded(access: &AccessDeclaration, holders: &[(Action, Holder)]) -> Vec<(Action, Holder)> {
+    holders
+        .iter()
+        .flat_map(|(action, holder)| match holder {
+            Holder::Anyone => vec![(*action, Holder::Anyone)],
+            Holder::Named(name) => access
+                .groups()
+                .expanded(name)
+                .into_iter()
+                .map(|member| (*action, Holder::Named(member.to_owned())))
+                .collect(),
+        })
+        .collect()
+}
+
 /// Makes the grants held on `repository` exactly those declared: gives what is new, takes back
 /// what is no longer declared. Answers the names no principal holds, which are skipped.
 pub async fn declare_repository_grants(

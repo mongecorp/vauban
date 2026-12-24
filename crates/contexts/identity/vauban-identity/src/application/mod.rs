@@ -34,7 +34,7 @@ pub use audit_reading::{
 };
 pub use authorise::{
     Holder, LocalAuthorisation, appoint_install_administrator, declare_repository_grants,
-    declared_access,
+    declared_access, expanded, undeclared_groups,
 };
 pub use due_enrolment::{
     DueEnrolmentError, DueTotpConfirmation, EnrolledSession, begin_due_passkey_enrolment,

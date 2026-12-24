@@ -1314,7 +1314,17 @@ repository's name:
 ```
 
 It takes `read`, `write`, `promote`, `waive` and `set-policy`, and is applied with the list, as
-the list's own grants are. Both are read whole before anything is written, and nothing is applied
+the list's own grants are. A group of people is declared once there, and named with `@` wherever a
+principal can be, in the file or on a repository's line:
+
+```json
+{"groups": {"backend": ["ana", "ben"]},
+ "repositories": {"web": {"read": ["@backend", "ci"]}, "api": {"write": ["@backend"]}}}
+```
+
+Applying gives each member what its groups are granted, and takes back from whoever left a group
+what only the group gave them. A group holds names, not groups; a member nobody holds the name of
+is skipped and logged, and a group named but not declared refuses the whole declaration. Both are read whole before anything is written, and nothing is applied
 when either is wrong: a key the file does not know, rights on a repository the list does not
 declare, or a repository given rights both on its line and in the file, each refused by name.
 `anonymous-read` stays with the repository's rules. Wherever the list is applied, the file goes
