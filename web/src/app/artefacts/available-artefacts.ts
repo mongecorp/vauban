@@ -71,15 +71,22 @@ export class AvailableArtefacts {
   readonly filters = signal<ArtefactFilters>(NO_FILTERS, { equal: isSameFilters });
   private readonly registry = signal(REGISTRY_PLACEHOLDER);
   private timesFiltered = 0;
+  /** The filters the server last answered for; none before its first answer. */
+  private readonly answered = signal<ArtefactFilters | undefined>(undefined);
 
   /** The filters the address asks for and the list does not have, as the server refused them. */
-  readonly notKnown = computed(() => filtersNotKnown(this.refusal(), FILTER_NAMES, this.filters()));
+  readonly notKnown = computed(() =>
+    filtersNotKnown(this.refusal(), FILTER_NAMES, this.answered() ?? NO_FILTERS),
+  );
 
   readonly isNarrowed = computed(() => Object.values(this.filters()).some((value) => value !== ''));
 
-  /** The filters in force, said in words, so a narrowed list never looks whole. */
+  /** The filters the list shows, said in words once the server answers, so a narrowed list never looks whole. */
   readonly statement = computed(() => {
-    const filters = this.filters();
+    const filters = this.answered();
+    if (!filters) {
+      return '';
+    }
     const said = [
       filters.q && $localize`matching “${filters.q}:query:”`,
       filters.repository && $localize`in ${filters.repository}:repository:`,
@@ -190,6 +197,7 @@ export class AvailableArtefacts {
       if (asked !== this.timesFiltered) {
         return;
       }
+      this.answered.set(this.filters());
       this.refusal.set(undefined);
       this.artefacts.update((shown) => [...(shown ?? []), ...page.artefacts]);
       this.more.set(page.next ?? undefined);
@@ -197,6 +205,7 @@ export class AvailableArtefacts {
     } catch (refusal) {
       const problem =
         refusal instanceof HttpErrorResponse ? (refusal.error as Problem | null) : null;
+      this.answered.set(this.filters());
       this.refusal.set(problem?.detail ? problem : UNAVAILABLE);
     }
   }
