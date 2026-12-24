@@ -1,8 +1,11 @@
 //! Which artefacts composition will record, asked of one it has recorded nothing of yet.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
-use vauban_composition::application::port::GivenUpCompositions;
+use vauban_composition::application::port::{
+    GivenUpCompositions, LearntComposability, RecordsError,
+};
 use vauban_composition::contract::{AwaitedCompositions, ReadModelError, Uncomposed};
 use vauban_composition::infrastructure::{StoredAwaitedCompositions, StoredImageManifests};
 use vauban_registry::contract::{MAVEN_JAR, NPM_TARBALL};
@@ -20,6 +23,100 @@ impl GivenUpCompositions for GivenUp {
     async fn is_given_up(&self, _: &Digest) -> Result<bool, ReadModelError> {
         Ok(self.0)
     }
+}
+
+/// Nothing learnt yet of whether anything composes an artefact.
+impl LearntComposability for GivenUp {
+    async fn is_composable(&self, _: &Digest) -> Result<Option<bool>, ReadModelError> {
+        Ok(None)
+    }
+
+    async fn learn(&self, _: &Digest, _: bool) -> Result<(), RecordsError> {
+        Ok(())
+    }
+}
+
+/// Composing every artefact first learnt whether anything composes it; none given up.
+struct Learnt(bool);
+
+impl GivenUpCompositions for Learnt {
+    async fn is_given_up(&self, _: &Digest) -> Result<bool, ReadModelError> {
+        Ok(false)
+    }
+}
+
+impl LearntComposability for Learnt {
+    async fn is_composable(&self, _: &Digest) -> Result<Option<bool>, ReadModelError> {
+        Ok(Some(self.0))
+    }
+
+    async fn learn(&self, _: &Digest, _: bool) -> Result<(), RecordsError> {
+        Ok(())
+    }
+}
+
+/// What was learnt of each artefact, kept as it is told; none given up.
+#[derive(Default)]
+struct Kept(Mutex<HashMap<Digest, bool>>);
+
+impl GivenUpCompositions for Kept {
+    async fn is_given_up(&self, _: &Digest) -> Result<bool, ReadModelError> {
+        Ok(false)
+    }
+}
+
+impl LearntComposability for Kept {
+    async fn is_composable(&self, digest: &Digest) -> Result<Option<bool>, ReadModelError> {
+        Ok(self.0.lock().expect("unpoisoned").get(digest).copied())
+    }
+
+    async fn learn(&self, digest: &Digest, is_composable: bool) -> Result<(), RecordsError> {
+        self.0
+            .lock()
+            .expect("unpoisoned")
+            .insert(digest.clone(), is_composable);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn an_artefact_with_nothing_learnt_has_its_manifest_read_the_first_time_it_is_asked_only() {
+    let store = Arc::new(MemoryStore::default());
+    let config = store.hold_manifest(NO_ROOT_FILESYSTEM.to_vec());
+    let chart = manifest_with_config("application/vnd.cncf.helm.config.v1+json", &config, &[]);
+    let digest = store.hold_manifest(chart);
+    let manifests = StoredImageManifests::new(store.clone());
+    let awaited =
+        StoredAwaitedCompositions::new(Held::As(IMAGE_MANIFEST), manifests, Kept::default());
+    let first = awaited.why_uncomposed(&digest).await.expect("readable");
+    let read_first = store.reads();
+
+    let again = awaited.why_uncomposed(&digest).await.expect("readable");
+
+    assert_eq!(
+        (first, again, store.reads() - read_first),
+        (Uncomposed::Never, Uncomposed::Never, 0)
+    );
+}
+
+/// Why an artefact whose manifest is not stored, held as an image, is not composed, as `learnt`.
+async fn uncomposed_unread(learnt: Learnt) -> Result<Uncomposed, ReadModelError> {
+    let manifests = StoredImageManifests::new(Arc::new(MemoryStore::default()));
+    StoredAwaitedCompositions::new(Held::As(IMAGE_MANIFEST), manifests, learnt)
+        .why_uncomposed(&crate::support::position_digest(0))
+        .await
+}
+
+#[tokio::test]
+async fn an_artefact_learnt_to_be_composed_by_nothing_is_not_awaited_without_its_manifest_read() {
+    let never = uncomposed_unread(Learnt(false)).await;
+    assert_eq!(never.expect("readable"), Uncomposed::Never);
+}
+
+#[tokio::test]
+async fn an_artefact_learnt_to_be_composed_is_awaited_without_its_manifest_read() {
+    let awaited = uncomposed_unread(Learnt(true)).await;
+    assert_eq!(awaited.expect("readable"), Uncomposed::Awaited);
 }
 
 /// Why the artefact stored as `bytes` and held so is not composed, its composing `given_up` or not.

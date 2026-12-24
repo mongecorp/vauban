@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO artefact_composability (artefact_digest, is_composable) VALUES ($1, $2)\n             ON CONFLICT (artefact_digest) DO UPDATE SET is_composable = true\n              WHERE EXCLUDED.is_composable AND NOT artefact_composability.is_composable",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f77d46507e1abb53734183010aba48d99ee787a7c3fc8d2b9dd14d691204d9ec"
+}

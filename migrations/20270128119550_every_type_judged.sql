@@ -9,3 +9,12 @@ ALTER TABLE verdict ADD CONSTRAINT verdict_reason_check
                       'policy_inputs_unavailable')) NOT VALID;
 
 ALTER TABLE verdict VALIDATE CONSTRAINT verdict_reason_check;
+
+-- Whether anything composes an artefact, as composing it or judging it first learnt: what is not
+-- composed is then told apart without its manifest read again. With no row, it is read once more.
+CREATE TABLE artefact_composability (
+    artefact_digest text    PRIMARY KEY,
+    is_composable   boolean NOT NULL
+);
+
+GRANT SELECT, INSERT, UPDATE ON artefact_composability TO vauban_app;

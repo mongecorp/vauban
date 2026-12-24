@@ -13,7 +13,9 @@ use support::{
     DPKG_STATUS, Entry, Held, IMAGE_INDEX, IMAGE_MANIFEST, MemoryStore, NO_ROOT_FILESYSTEM,
     image_manifest, jar, layer, manifest_with_config, position_digest,
 };
-use vauban_composition::application::port::{CompositionRecords, ExtractComposition};
+use vauban_composition::application::port::{
+    CompositionRecords, ExtractComposition, LearntComposability,
+};
 use vauban_composition::contract::{
     ArtefactCompositions, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED, COMPOSITION_UNDETERMINED,
     CompositionActivity, CompositionProgress, CompositionQuality, FactsVersions, Licence, Limit,
@@ -500,6 +502,29 @@ async fn an_artefact_that_is_not_an_image_is_not_composed() {
             .expect("readable"),
         None
     );
+}
+
+#[tokio::test]
+async fn an_artefact_that_is_not_an_image_is_learnt_to_be_composed_by_nothing() {
+    let pool = pool().await;
+    let (store, layers) = MemoryStore::of(&[b"{\"bomFormat\":\"CycloneDX\"}".to_vec()]);
+    let config = store.hold_manifest(NO_ROOT_FILESYSTEM.to_vec());
+    let sbom = manifest_with_config("application/vnd.cyclonedx+json", &config, &layers);
+    let digest = store.hold_manifest(sbom);
+    let pushed = ingested(store, digest.to_string(), IMAGE_MANIFEST);
+    deliver(&pushed, &pool).await;
+    let learnt = compositions(&pool).is_composable(&digest).await;
+    assert_eq!(learnt.expect("readable"), Some(false));
+}
+
+#[tokio::test]
+async fn an_ingested_image_is_learnt_to_be_composed() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    deliver(&pushed, &pool).await;
+    let digest = pushed.digest.parse().expect("a well-formed digest");
+    let learnt = compositions(&pool).is_composable(&digest).await;
+    assert_eq!(learnt.expect("readable"), Some(true));
 }
 
 #[tokio::test]

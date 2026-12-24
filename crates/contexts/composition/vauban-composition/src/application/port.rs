@@ -299,6 +299,21 @@ pub trait RepositoryReading: Send + Sync {
 #[error("whether the caller may read could not be decided: {0}")]
 pub struct ReadingError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
+/// Whether anything composes an artefact, as composing it first learnt; `None` until then.
+pub trait LearntComposability: Send + Sync {
+    fn is_composable(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Option<bool>, ReadModelError>> + Send;
+
+    /// Keeps whether anything composes `digest`: composable once any type it is held as is.
+    fn learn(
+        &self,
+        digest: &Digest,
+        is_composable: bool,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+}
+
 /// Whether nothing will compose an artefact not composed yet, until an operator acts.
 pub trait GivenUpCompositions: Send + Sync {
     fn is_given_up(

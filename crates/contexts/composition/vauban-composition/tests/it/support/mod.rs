@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
@@ -115,6 +116,7 @@ enum Stocked {
 #[derive(Default)]
 pub struct MemoryStore {
     blobs: Mutex<HashMap<Digest, Stocked>>,
+    reads: AtomicUsize,
 }
 
 impl MemoryStore {
@@ -134,6 +136,11 @@ impl MemoryStore {
     }
 
     /// Holds `bytes` under a digest no other test uses, as a pushed manifest would be.
+    /// How many objects it has handed out.
+    pub fn reads(&self) -> usize {
+        self.reads.load(Ordering::SeqCst)
+    }
+
     pub fn hold_manifest(&self, bytes: Vec<u8>) -> Digest {
         let digest: Digest = format!(
             "sha256:{}{}",
@@ -222,6 +229,7 @@ impl BlobStore for MemoryStore {
     }
 
     async fn get(&self, digest: &Digest) -> Result<Option<Blob>, BlobStoreError> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
         let blobs = self.blobs.lock().expect("an unpoisoned store");
         let blob = blobs.get(digest).map(|stocked| match stocked {
             Stocked::Bytes(bytes) => Blob {

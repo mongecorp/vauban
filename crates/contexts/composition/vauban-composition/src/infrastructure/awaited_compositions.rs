@@ -4,7 +4,9 @@
 use vauban_registry::contract::{HeldMediaTypes, MAVEN_JAR, NPM_TARBALL, OCI_INDEX_TYPES};
 use vauban_storage::contract::Digest;
 
-use crate::application::port::{GivenUpCompositions, ImageManifests, ManifestError};
+use crate::application::port::{
+    GivenUpCompositions, ImageManifests, LearntComposability, ManifestError,
+};
 use crate::contract::{AwaitedCompositions, ReadModelError, Uncomposed};
 
 pub struct StoredAwaitedCompositions<H, M, G> {
@@ -27,7 +29,7 @@ impl<H, M, G> AwaitedCompositions for StoredAwaitedCompositions<H, M, G>
 where
     H: HeldMediaTypes,
     M: ImageManifests,
-    G: GivenUpCompositions,
+    G: GivenUpCompositions + LearntComposability,
 {
     async fn why_uncomposed(&self, digest: &Digest) -> Result<Uncomposed, ReadModelError> {
         let held = self.held.media_types_of(digest).await.map_err(unread)?;
@@ -47,8 +49,29 @@ where
     }
 }
 
-impl<H: HeldMediaTypes, M: ImageManifests, G> StoredAwaitedCompositions<H, M, G> {
+impl<H: HeldMediaTypes, M: ImageManifests, G: LearntComposability>
+    StoredAwaitedCompositions<H, M, G>
+{
     async fn is_composable(
+        &self,
+        digest: &Digest,
+        held: &[String],
+    ) -> Result<bool, ReadModelError> {
+        if held.is_empty() {
+            return Ok(false);
+        }
+        if let Some(is_composable) = self.given_up.is_composable(digest).await? {
+            return Ok(is_composable);
+        }
+        let is_composable = self.is_composable_as_stored(digest, held).await?;
+        self.given_up
+            .learn(digest, is_composable)
+            .await
+            .map_err(unread)?;
+        Ok(is_composable)
+    }
+
+    async fn is_composable_as_stored(
         &self,
         digest: &Digest,
         held: &[String],

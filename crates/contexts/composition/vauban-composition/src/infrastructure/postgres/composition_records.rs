@@ -10,7 +10,7 @@ use vauban_registry::contract::ARTEFACT_INGESTED;
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{
-    CompositionRecords, GivenUpCompositions, RecordsError, SupplySettling,
+    CompositionRecords, GivenUpCompositions, LearntComposability, RecordsError, SupplySettling,
 };
 use crate::contract::{
     ArtefactCompositions, ArtefactOccurrence, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED,
@@ -59,6 +59,32 @@ impl GivenUpCompositions for PostgresCompositionRecords {
             Settlement::GivenUp => Ok(true),
             Settlement::Settled => Ok(!self.is_recorded(digest).await.map_err(unreadable)?),
         }
+    }
+}
+
+impl LearntComposability for PostgresCompositionRecords {
+    async fn is_composable(&self, digest: &Digest) -> Result<Option<bool>, ReadModelError> {
+        sqlx::query_scalar!(
+            "SELECT is_composable FROM artefact_composability WHERE artefact_digest = $1",
+            digest.to_string(),
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unreadable)
+    }
+
+    async fn learn(&self, digest: &Digest, is_composable: bool) -> Result<(), RecordsError> {
+        sqlx::query!(
+            "INSERT INTO artefact_composability (artefact_digest, is_composable) VALUES ($1, $2)
+             ON CONFLICT (artefact_digest) DO UPDATE SET is_composable = true
+              WHERE EXCLUDED.is_composable AND NOT artefact_composability.is_composable",
+            digest.to_string(),
+            is_composable,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
     }
 }
 
