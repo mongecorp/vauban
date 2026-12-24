@@ -2924,6 +2924,8 @@ export interface components {
         PolicyPreviewView: {
             /** Format: int64 */
             advisorySet: number;
+            /** @description The draft holds comments, which the policy does not keep. */
+            holdsComments: boolean;
             /** @description Every holding is judged: the counts are final. */
             isComplete: boolean;
             /** @description Still being judged, yet no page has been kept for a minute; counting may still resume. */
@@ -2978,6 +2980,14 @@ export interface components {
             /** @example 2026-12-01T09:00:00Z */
             modifiedAt: string;
             parameters: components["schemas"]["RuleParameterView"][];
+        };
+        /** @description A draft that changes nothing the policy keeps, such as a comment: no version is made. */
+        PolicyUnchangedView: {
+            /**
+             * Format: int64
+             * @description The version that stays in force.
+             */
+            version: number;
         };
         /** @description The policy in force. Its version is also the answer's `ETag`, which a save names in `If-Match`. */
         PolicyView: {
@@ -6208,7 +6218,16 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The draft is in force, or already was; the ETag is the version in force */
+            /** @description The draft changes nothing the policy keeps: the version in force stays, and is the ETag */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyUnchangedView"];
+                };
+            };
+            /** @description The draft is in force as a new version, which is the ETag */
             204: {
                 headers: {
                     [name: string]: unknown;

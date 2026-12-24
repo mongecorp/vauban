@@ -127,6 +127,9 @@ export class Policies {
     if (!saved) {
       return '';
     }
+    if (saved.isUnchanged) {
+      return $localize`:@@policy.unchanged:Nothing to save: version ${saved.version}:version: stays in force.`;
+    }
     return saved.version === undefined
       ? $localize`:@@policy.saved-unread:Policy saved.`
       : $localize`:@@policy.saved:Policy saved: version ${saved.version}:version: in force.`;

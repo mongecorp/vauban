@@ -2774,8 +2774,18 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The draft changes nothing the policy keeps: the version in force stays, and is the ETag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyUnchangedView"
+                }
+              }
+            }
+          },
           "204": {
-            "description": "The draft is in force, or already was; the ETag is the version in force"
+            "description": "The draft is in force as a new version, which is the ETag"
           },
           "400": {
             "description": "The request is malformed: a parameter or the body cannot be read",
@@ -11943,12 +11953,17 @@
           "isComplete",
           "isSuperseded",
           "isStalled",
+          "holdsComments",
           "links"
         ],
         "properties": {
           "advisorySet": {
             "type": "integer",
             "format": "int64"
+          },
+          "holdsComments": {
+            "type": "boolean",
+            "description": "The draft holds comments, which the policy does not keep."
           },
           "isComplete": {
             "type": "boolean",
@@ -12083,6 +12098,20 @@
             "items": {
               "$ref": "#/components/schemas/RuleParameterView"
             }
+          }
+        }
+      },
+      "PolicyUnchangedView": {
+        "type": "object",
+        "description": "A draft that changes nothing the policy keeps, such as a comment: no version is made.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version that stays in force."
           }
         }
       },

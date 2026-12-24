@@ -92,6 +92,11 @@ type Problem = components['schemas']['Problem'];
               {{ impact.servedUnevaluated }} could not be judged and would still be served, as a
               pull is when policy cannot judge it.
             </p>
+            @if (impact.holdsComments) {
+              <p class="text-sm" i18n>
+                Comments are not kept: a saved policy holds its rules only.
+              </p>
+            }
             <vb-undeclared-repositories [names]="impact.undeclaredRepositories" />
             @if (refusal(); as refusal) {
               <p role="alert" class="text-destructive text-sm">{{ refusal.detail }}</p>
