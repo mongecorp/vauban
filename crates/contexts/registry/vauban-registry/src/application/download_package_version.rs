@@ -5,7 +5,8 @@ use vauban_policy_contract::{Enforcement, PullDecision, Refusal, Undecided};
 use vauban_storage::contract::{Blob, BlobStore};
 
 use super::port::{
-    PackageUpstream, PackageVersions, Repositories, RepositoryAccess, UpstreamPackuments,
+    AuditTrail, PackageUpstream, PackageVersions, Repositories, RepositoryAccess,
+    UpstreamPackuments,
 };
 use super::read_package_versions::{PackageReadingUnavailable, answering, readable, unavailable};
 use super::{PackagePullThrough, PulledThrough};
@@ -13,13 +14,15 @@ use crate::domain::{KeptVersion, Repository, RepositoryKind, RepositoryName};
 
 /// Downloads the tarballs the repositories hold, as far as a caller may read them and policy
 /// lets them pass.
-pub struct PackageDownload<R, G, V, S, E, U, K> {
+pub struct PackageDownload<R, G, V, S, E, U, K, T> {
     pub repositories: R,
     pub access: G,
     pub versions: V,
     pub store: Arc<S>,
     pub enforcement: E,
     pub pull_through: PackagePullThrough<U, K>,
+    /// Where a download policy refuses is accounted for.
+    pub trail: T,
 }
 
 /// What a download of a version's tarball comes to.
@@ -33,7 +36,7 @@ pub enum Downloaded {
     NotKept,
 }
 
-impl<R, G, V, S, E, U, K> PackageDownload<R, G, V, S, E, U, K>
+impl<R, G, V, S, E, U, K, T> PackageDownload<R, G, V, S, E, U, K, T>
 where
     R: Repositories,
     G: RepositoryAccess,
@@ -42,6 +45,7 @@ where
     E: Enforcement,
     U: PackageUpstream,
     K: UpstreamPackuments,
+    T: AuditTrail,
 {
     /// The tarball of `package` at `version` in `repository`; asked of policy only where the
     /// repository enforces it, and served unevaluated as a pull is.
@@ -60,11 +64,11 @@ where
         else {
             return Ok(Downloaded::NotKept);
         };
-        if let Some(stopped) = self.judged(&kept, &version).await {
+        if let Some(stopped) = self.judged(caller, &kept, &version).await {
             return Ok(stopped);
         }
         if holder.name() != kept.name()
-            && let Some(stopped) = self.judged(&holder, &version).await
+            && let Some(stopped) = self.judged(caller, &holder, &version).await
         {
             return Ok(stopped);
         }
@@ -170,7 +174,12 @@ where
 
     /// What policy stops a download of `version` from `repository` with, where the repository
     /// enforces it; none where the tarball may be served.
-    async fn judged(&self, repository: &Repository, version: &KeptVersion) -> Option<Downloaded> {
+    async fn judged(
+        &self,
+        caller: &Caller,
+        repository: &Repository,
+        version: &KeptVersion,
+    ) -> Option<Downloaded> {
         if !repository.is_enforcement_enabled() {
             return None;
         }
@@ -194,7 +203,12 @@ where
             return Some(Downloaded::Undecided(undecided));
         }
         match decision {
-            PullDecision::Refuse(refusal) => Some(Downloaded::Refused(Box::new(refusal))),
+            PullDecision::Refuse(refusal) => {
+                self.trail
+                    .pull_refused(caller, repository, &version.tarball, &refusal.reference)
+                    .await;
+                Some(Downloaded::Refused(Box::new(refusal)))
+            }
             PullDecision::ServeUnevaluated => {
                 tracing::warn!(repository = %name, digest = %version.tarball, "download served unevaluated");
                 None

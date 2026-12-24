@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM pull_refusal_met WHERE reader = $1 AND refusal = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "65d43e0f03e244145c752b441da5b1844a378ca556e8b3892f65b1a57c4da4ea"
+}
