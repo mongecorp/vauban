@@ -841,7 +841,7 @@ describe('Artefact', () => {
     const fixture = await suppliedIn(['team/app'], supplied());
 
     expect(composition(fixture)).toContain(
-      'Vauban could not read its composition; it was supplied as an SBOM, signed by release@acme.example, identity issued by https://token.actions.githubusercontent.com.',
+      'Vauban could not read its composition; it was supplied as an SBOM, signed by release@acme.example, identity issued by https://token.actions.githubusercontent.com. See the SBOM',
     );
   });
 

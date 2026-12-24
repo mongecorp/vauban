@@ -429,7 +429,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             }
             @if (denial.supplied; as supplied) {
               <dt class="text-muted-foreground" i18n>Composition</dt>
-              <dd class="break-all">
+              <dd class="wrap-anywhere">
                 @if (supplied.signedBy.fingerprint) {
                   <ng-container i18n
                     >Supplied as an SBOM, signed with a key,
