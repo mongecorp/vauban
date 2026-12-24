@@ -176,6 +176,7 @@ impl ForeseeJudgement for Foresee {
             is_kept: false,
             signature: None,
             signed_index: None,
+            supplied: None,
             provenance_index: None,
         })
     }
@@ -191,6 +192,7 @@ fn uncomposed(repository: &str) -> Judgement {
         is_kept: true,
         signature: None,
         signed_index: None,
+        supplied: None,
         provenance_index: None,
     }
 }

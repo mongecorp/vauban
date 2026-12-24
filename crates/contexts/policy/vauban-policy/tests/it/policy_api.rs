@@ -214,6 +214,7 @@ impl Install {
             self.recorded.clone(),
             Session,
             Directory,
+            Repositories,
         ))
         .merge(inherited_rules_router(InheritedRulesApi {
             policies: PoliciesUnderNames {
@@ -542,6 +543,64 @@ async fn refuses_a_deeply_nested_draft_as_unreadable() {
             VERSION
         )
     );
+}
+
+/// The one rule in force disabled for a declared repository, for one reached under it and for one
+/// nobody declared.
+fn disabled_for_a_name_never_declared() -> Policy {
+    let in_force = in_force();
+    let rules = in_force.rules().iter().cloned();
+    let rules = rules.map(|rule| AuthoredRule {
+        disabled_for: ["stagign/app", "staging/app", "staging/app/library/nginx"]
+            .map(str::to_owned)
+            .to_vec(),
+        ..rule
+    });
+    Policy::new(rules.collect()).expect("rules of distinct names")
+}
+
+#[tokio::test]
+async fn names_the_repositories_nobody_declared_to_who_may_change_the_policy() {
+    let install = Install::holding(disabled_for_a_name_never_declared(), true);
+
+    let (_, _, read) = install.read().await;
+
+    assert_eq!(read["undeclaredRepositories"], json!(["stagign/app"]));
+}
+
+#[tokio::test]
+async fn names_no_repository_when_a_policy_is_disabled_for_declared_ones_alone() {
+    let install = Install::new(true);
+
+    let (_, _, read) = install.read().await;
+
+    assert_eq!(read["undeclaredRepositories"], json!([]));
+}
+
+#[tokio::test]
+async fn does_not_say_which_names_are_declared_to_who_may_not_change_the_policy() {
+    let install = Install::holding(disabled_for_a_name_never_declared(), false);
+
+    let (status, _, read) = install.read().await;
+
+    assert_eq!(
+        (status, read.get("undeclaredRepositories")),
+        (StatusCode::OK, None)
+    );
+}
+
+#[tokio::test]
+async fn saves_a_policy_disabled_for_a_repository_nobody_declared() {
+    let install = Install::new(true);
+
+    let (status, _, _) = install
+        .save(
+            Some("\"3\""),
+            disabled_for_a_name_never_declared().to_text(),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::NO_CONTENT);
 }
 
 #[tokio::test]

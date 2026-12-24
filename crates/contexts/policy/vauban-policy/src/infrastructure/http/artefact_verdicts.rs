@@ -20,6 +20,7 @@ use vauban_registry::contract::{ArtefactPlacements, PROMOTION_TARGETS, Promotion
 use vauban_storage::contract::Digest;
 
 use super::denials::{Affordance, LicenceShortfallView, Problem, WaiveAffordance, caller, problem};
+use super::supplied_composition::SuppliedCompositionView;
 use super::waivers::CONSEQUENCES;
 use crate::application::port::{Attachments, ForeseeJudgement, WaiverAccess};
 use crate::application::{RepositoryVerdict, VerdictReading, artefact_verdicts};
@@ -151,6 +152,10 @@ pub(super) struct RepositoryVerdictView {
     /// Absent where no component is recorded of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     comparison: Option<ComparisonView>,
+    /// The signed SBOM it was judged on; absent unless Vauban could not read it and its policy accepts
+    /// one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    supplied: Option<SuppliedCompositionView>,
     /// How its signatures stood under the trust of the repository holding it; absent when nothing
     /// was judged of it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -345,6 +350,7 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                 .map(VerdictFindingView::from)
                 .collect(),
             comparison: judged.comparison.map(ComparisonView::from),
+            supplied: judged.supplied.map(SuppliedCompositionView::from),
             signature: judged.signature.map(|standing| VerdictSignatureView {
                 index: judged.signed_index,
                 ..VerdictSignatureView::from(standing)

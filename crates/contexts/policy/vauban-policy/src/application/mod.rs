@@ -29,7 +29,9 @@ mod rebuilt_released_judging;
 mod released_reevaluation;
 mod standing_verdicts;
 mod superseded_verdicts;
+mod trusted_supply;
 mod unavailable_pulls;
+mod undeclared_repositories;
 mod verdict_by_reference;
 mod verdict_keys;
 mod verdicts_wanted;
@@ -79,7 +81,9 @@ pub use rebuilt_released_judging::RebuiltReleasedJudging;
 pub use released_reevaluation::{ReleasedReevaluation, reevaluate_released};
 pub use standing_verdicts::KeptOrForeseen;
 pub use superseded_verdicts::remove_superseded_verdicts;
+pub use trusted_supply::TrustedSupply;
 pub use unavailable_pulls::UnavailablePulls;
+pub use undeclared_repositories::undeclared_among;
 pub use verdict_by_reference::{
     ImageVerdict, ListedReading, ReferenceVerdict, verdict_by_reference,
 };
