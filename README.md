@@ -758,8 +758,8 @@ on what the first such SBOM claims, and the verdict, like any refusal, names tha
 signer. A component it claims that Vauban compares with no advisory counts as read only in part,
 which `refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
 For a Debian, Ubuntu or Alpine package, the purl's `upstream=` names the source package its
-advisories are filed under; one that leaves it out is not compared, so an SBOM of such packages that
-all leave it out counts for nothing. A
+advisories are filed under; one that leaves it out is compared under its own name and counts as not
+compared, so an SBOM of such packages that all leave it out counts for nothing. A
 repository where a licence rule is in force judges no artefact on an SBOM, which names no licence.
 Turn it on once every `serve` runs this release, which
 `kubectl -n vauban rollout status deployment/vauban-serve` reports as rolled out; until then, an
