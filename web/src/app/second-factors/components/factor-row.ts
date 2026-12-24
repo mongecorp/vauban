@@ -83,8 +83,12 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
             }
           }
         </hlm-field>
-        <button hlmBtn size="sm" type="submit" [vbSending]="nameForm().submitting()" i18n>
-          Save
+        <button hlmBtn size="sm" type="submit" [vbSending]="nameForm().submitting()">
+          @if (nameForm().submitting()) {
+            <ng-container i18n="@@second-factor.saving">Saving…</ng-container>
+          } @else {
+            <ng-container i18n>Save</ng-container>
+          }
         </button>
         <button hlmBtn variant="ghost" size="sm" type="button" (click)="isRenaming.set(false)" i18n>
           Cancel
