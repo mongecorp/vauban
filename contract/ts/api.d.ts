@@ -1623,9 +1623,18 @@ export interface components {
          *     held artefact.
          */
         AffectedView: {
-            /** @description The records the id names, in each feed that keeps one; none for an id no feed knows. */
+            /**
+             * @description The records the id names, in each feed that keeps one; none for an id no feed knows. Every
+             *     one found in what the caller may read, then others up to ten.
+             */
             advisories: components["schemas"]["ResolvedAdvisoryView"][];
             affected: components["schemas"]["AffectedGroupView"];
+            /**
+             * Format: int64
+             * @description How many more it names, none found in what the caller may read.
+             * @example 0
+             */
+            moreAdvisories: number;
             unaffected: components["schemas"]["UnaffectedView"];
             undetermined: components["schemas"]["UndeterminedGroupView"];
         };
@@ -2081,6 +2090,12 @@ export interface components {
              */
             isSeverityStated?: boolean | null;
             /**
+             * @description Whether the version of the component could be compared with the advisory's range; where it
+             *     could not, the advisory may affect it. Absent for a refusal naming no finding, or one kept
+             *     before it was recorded.
+             */
+            isVersionCompared?: boolean | null;
+            /**
              * @description The kind of rule that refused: `finding`, `licence`, `composition`, `age`,
              *     `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind
              *     was recorded whose kind nothing it holds tells.
@@ -2214,6 +2229,11 @@ export interface components {
             advisory: string;
             /** @example pkg:npm/rxjs@7.8.1 */
             component: string;
+            /**
+             * @description The CVE its advisory is about; absent when it is about several, or its feed names none.
+             * @example CVE-2023-42363
+             */
+            cve?: string | null;
             /** @example GHSA */
             feed: string;
             /**
@@ -2873,6 +2893,11 @@ export interface components {
              * @description Served without a verdict, as a pull fails open.
              */
             servedUnevaluated: number;
+            /**
+             * @description The names the draft's rules are disabled for that match no declared repository, so change
+             *     nothing yet.
+             */
+            undeclaredRepositories: string[];
         };
         /** @description One rule: what it asks of an artefact, and who last changed it. */
         PolicyRuleView: {
@@ -2898,6 +2923,11 @@ export interface components {
             rules: components["schemas"]["PolicyRuleView"][];
             /** @description The policy as text, as an export gives it and a save takes it. */
             text: string;
+            /**
+             * @description The names rules are disabled for that match no declared repository, so change nothing yet; left
+             *     out for a caller who may not change the policy.
+             */
+            undeclaredRepositories?: string[] | null;
             /** Format: int64 */
             version: number;
         };
@@ -3110,6 +3140,8 @@ export interface components {
         };
         ReachableView: {
             actions: components["schemas"]["ScopeAction"][];
+            /** @description A local repository in service the token may read and write, where its clients publish. */
+            canPublish: boolean;
             /**
              * @description Where this ecosystem's client is pointed at for the repository, from the install's public
              *     URL; null for OCI, whose clients log in to `registry`, or when the install names none.

@@ -128,7 +128,12 @@ test('the trail names the screen under its application', async ({ page }) => {
 });
 
 test('on the overview the trail names the overview under its application', async ({ page }) => {
-  await page.goto('/supply');
+  await page.goto('/supply/findings');
+  await page
+    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('link', { name: 'Overview' })
+    .click();
+  await expect(page).toHaveURL(/\/supply$/);
 
   const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
   await expect(trail.getByRole('link', { name: 'Supply' })).toHaveAttribute('href', '/supply');

@@ -18,15 +18,15 @@ use vauban_intel::contract::{
 };
 use vauban_policy::application::ArtefactJudging;
 use vauban_policy::application::port::{
-    DecideUnderDraft, Evidence, ForeseeJudgement, ForeseeVerdict, JudgeArtefact, Judgement,
-    KeptVerdict, Policies, PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError,
+    DecideUnderDraft, Evidence, ForeseeJudgement, ForeseeVerdict, InheritedPolicies, JudgeArtefact,
+    Judgement, KeptVerdict, PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError,
     SignedSupply, SignedSupplyError, StandIn, VerdictCache, VerdictCacheError, VerdictKeys,
     VerdictKeysError, Waivers, WaiversError,
 };
 use vauban_policy::domain::{
-    AuthoredRule, Decision, Denial, Finding, IndexProvenances, JudgedFinding, Policy, Rule,
-    Severity, SuppliedComposition, SupplySigner, SupplyStanding, UnevaluableReason, Verdict,
-    VerdictKey, Waiver, WaiverRequest, WaiverScope,
+    AuthoredRule, Decision, Denial, Finding, IndexProvenances, InheritedPolicy, JudgedFinding,
+    Policy, Rule, Severity, SuppliedComposition, SupplySigner, SupplyStanding, UnevaluableReason,
+    Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 use vauban_policy::infrastructure::NothingSupplied;
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
@@ -242,30 +242,21 @@ impl CurrentAdvisorySet for AdvisorySet {
 
 struct Install(Policy);
 
-impl Policies for Install {
-    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
-        Ok((1, self.0.clone()))
-    }
-    async fn current_version(&self) -> Result<i64, PoliciesError> {
-        unreachable!("the verdict key reads the policy version")
-    }
-    async fn supersede(&self, _: i64, _: &Policy) -> Result<i64, PoliciesError> {
-        unreachable!("{NEVER}")
+impl InheritedPolicies for Install {
+    async fn current(&self) -> Result<(i64, InheritedPolicy), PoliciesError> {
+        Ok((1, InheritedPolicy::new(self.0.clone(), [])))
     }
 }
 
 /// The policy in force, saved as version 2 after the verdict key read version 1.
 struct SavedMeanwhile(Policy);
 
-impl Policies for SavedMeanwhile {
-    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
-        Ok((key().policy_version + 1, self.0.clone()))
-    }
-    async fn current_version(&self) -> Result<i64, PoliciesError> {
-        unreachable!("the verdict key reads the policy version")
-    }
-    async fn supersede(&self, _: i64, _: &Policy) -> Result<i64, PoliciesError> {
-        unreachable!("{NEVER}")
+impl InheritedPolicies for SavedMeanwhile {
+    async fn current(&self) -> Result<(i64, InheritedPolicy), PoliciesError> {
+        Ok((
+            key().policy_version + 1,
+            InheritedPolicy::new(self.0.clone(), []),
+        ))
     }
 }
 
@@ -676,6 +667,21 @@ async fn a_refusal_for_a_finding_whose_feed_states_its_severity_says_it_is_state
 }
 
 #[tokio::test]
+async fn a_refusal_for_a_finding_matched_without_comparing_says_so() {
+    let cache = Cache::default();
+    let uncompared = PublishedFinding {
+        is_version_compared: false,
+        ..critical_finding()
+    };
+    let verdict = judged(&judging(&cache, above_high(), vec![uncompared])).await;
+    let is_version_compared = match &verdict {
+        Verdict::NonCompliant { denial, .. } => denial.is_version_compared,
+        _ => None,
+    };
+    assert_eq!(is_version_compared, Some(false));
+}
+
+#[tokio::test]
 async fn a_moderate_finding_counts_as_medium() {
     let cache = Cache::default();
     let moderate = PublishedFinding {
@@ -981,6 +987,7 @@ fn judged_critical_finding() -> Finding {
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Severity::Critical,
         is_severity_stated: true,
+        is_version_compared: true,
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }
@@ -1191,7 +1198,7 @@ async fn deciding_under_a_draft_neither_reads_nor_keeps_a_verdict() {
 
     let decision = judging
         .decide_under(
-            &above_high(),
+            &InheritedPolicy::new(above_high(), []),
             REPOSITORY,
             AUTHORITY,
             &digest(),
@@ -1779,6 +1786,25 @@ async fn no_signed_sbom_is_asked_for_where_the_policy_accepts_none() {
             refuses_partial: false,
             accepts_signed_supply: false,
         }),
+        &supply,
+    ))
+    .await;
+
+    assert_eq!(supply.times_asked(), 0);
+}
+
+#[tokio::test]
+async fn no_signed_sbom_is_asked_for_in_a_repository_its_composition_rule_is_disabled_for() {
+    let cache = Cache::default();
+    let supply = StandsIn::holding(vec![]);
+    let mut rules = accepting_signed_supply().rules().to_vec();
+    rules[0].disabled_for = vec![REPOSITORY.to_owned()];
+    let disabled_here = Policy::new(rules).expect("distinct rules");
+
+    judged_on(judged_with_supply(
+        &cache,
+        unknown(),
+        disabled_here,
         &supply,
     ))
     .await;

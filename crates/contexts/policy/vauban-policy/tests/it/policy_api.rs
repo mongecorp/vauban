@@ -15,9 +15,14 @@ use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditError, AuditEvent, Authorisation, AuthorisationError, Caller,
     Decision, IdentityError, PrincipalId, PrincipalNames, Resource, Sessions,
 };
-use vauban_policy::application::port::{Policies, PoliciesError};
+use vauban_policy::application::PoliciesUnderNames;
+use vauban_policy::application::port::{
+    Policies, PoliciesError, ReachedRepositories, RepositoryNames, RepositoryNamesError,
+};
 use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
-use vauban_policy::infrastructure::http::{POLICY, PolicyApi, policy_router};
+use vauban_policy::infrastructure::http::{
+    InheritedRulesApi, POLICY, PolicyApi, inherited_rules_router, policy_router,
+};
 
 const SESSION: &str = "vauban_session=a-live-session";
 const VERSION: i64 = 3;
@@ -107,6 +112,23 @@ impl Authorisation for Grants {
     }
 }
 
+const STAGING: Uuid = Uuid::from_u128(21);
+
+/// One declared repository, a remote under which everything is reached.
+struct Repositories;
+
+impl RepositoryNames for Repositories {
+    async fn declared(&self) -> Result<Vec<(Uuid, String)>, RepositoryNamesError> {
+        Ok(vec![(STAGING, "staging/app".to_owned())])
+    }
+}
+
+impl ReachedRepositories for Repositories {
+    async fn authority_of(&self, name: &str) -> Result<Option<Uuid>, RepositoryNamesError> {
+        Ok(name.starts_with("staging/app").then_some(STAGING))
+    }
+}
+
 /// The codes recorded, in order.
 #[derive(Clone, Default)]
 struct Recorded(Arc<Mutex<Vec<AuditCode>>>);
@@ -192,7 +214,17 @@ impl Install {
             self.recorded.clone(),
             Session,
             Directory,
+            Repositories,
         ))
+        .merge(inherited_rules_router(InheritedRulesApi {
+            policies: PoliciesUnderNames {
+                policies: self.kept.clone(),
+                names: Repositories,
+            },
+            repositories: Repositories,
+            sessions: Session,
+            names: Directory,
+        }))
     }
 
     async fn send(&self, request: Request<Body>) -> (StatusCode, Option<String>, Value) {
@@ -513,6 +545,64 @@ async fn refuses_a_deeply_nested_draft_as_unreadable() {
     );
 }
 
+/// The one rule in force disabled for a declared repository, for one reached under it and for one
+/// nobody declared.
+fn disabled_for_a_name_never_declared() -> Policy {
+    let in_force = in_force();
+    let rules = in_force.rules().iter().cloned();
+    let rules = rules.map(|rule| AuthoredRule {
+        disabled_for: ["stagign/app", "staging/app", "staging/app/library/nginx"]
+            .map(str::to_owned)
+            .to_vec(),
+        ..rule
+    });
+    Policy::new(rules.collect()).expect("rules of distinct names")
+}
+
+#[tokio::test]
+async fn names_the_repositories_nobody_declared_to_who_may_change_the_policy() {
+    let install = Install::holding(disabled_for_a_name_never_declared(), true);
+
+    let (_, _, read) = install.read().await;
+
+    assert_eq!(read["undeclaredRepositories"], json!(["stagign/app"]));
+}
+
+#[tokio::test]
+async fn names_no_repository_when_a_policy_is_disabled_for_declared_ones_alone() {
+    let install = Install::new(true);
+
+    let (_, _, read) = install.read().await;
+
+    assert_eq!(read["undeclaredRepositories"], json!([]));
+}
+
+#[tokio::test]
+async fn does_not_say_which_names_are_declared_to_who_may_not_change_the_policy() {
+    let install = Install::holding(disabled_for_a_name_never_declared(), false);
+
+    let (status, _, read) = install.read().await;
+
+    assert_eq!(
+        (status, read.get("undeclaredRepositories")),
+        (StatusCode::OK, None)
+    );
+}
+
+#[tokio::test]
+async fn saves_a_policy_disabled_for_a_repository_nobody_declared() {
+    let install = Install::new(true);
+
+    let (status, _, _) = install
+        .save(
+            Some("\"3\""),
+            disabled_for_a_name_never_declared().to_text(),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
 #[tokio::test]
 async fn reads_the_rules_a_repository_inherits() {
     let install = Install::new(false);
@@ -533,6 +623,22 @@ async fn reads_the_rules_a_repository_inherits() {
 async fn leaves_out_a_rule_the_repository_does_not_inherit() {
     let install = Install::new(false);
     let request = Request::get("/api/policy/repositories/staging/app")
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+
+    let (status, _, inherited) = install.send(request).await;
+
+    assert_eq!(
+        (status, inherited["rules"].clone()),
+        (StatusCode::OK, json!([]))
+    );
+}
+
+#[tokio::test]
+async fn leaves_out_a_rule_disabled_for_the_declared_repository_a_name_is_reached_under() {
+    let install = Install::new(false);
+    let request = Request::get("/api/policy/repositories/staging/app/library/nginx")
         .header(header::COOKIE, SESSION)
         .body(Body::empty())
         .expect("a request");

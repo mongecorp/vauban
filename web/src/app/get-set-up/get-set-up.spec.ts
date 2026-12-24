@@ -43,7 +43,15 @@ function tokens(overrides: object = {}) {
   return {
     tokens: [LAPTOP, OLD_CI],
     registry: 'vauban.example',
-    reachable: [{ repository: 'team-a/api', actions: ['read', 'write'] }],
+    reachable: [
+      {
+        repository: 'team-a/api',
+        actions: ['read', 'write'],
+        ecosystem: 'oci',
+        kind: 'local',
+        clientUrl: null,
+      },
+    ],
     affordances: { mint: MINT },
     ...overrides,
   };
@@ -98,6 +106,29 @@ const GRADLE_REPOSITORY = `dependencyResolutionManagement {
   repositories {
     maven {
       url = uri("https://vauban.example/maven/maven")
+      credentials {
+        username = "jordan"
+        password = System.getenv("VAUBAN_TOKEN")
+      }
+    }
+  }
+}`;
+
+const MAVEN_DISTRIBUTION = `<distributionManagement>
+  <repository>
+    <id>vauban</id>
+    <url>https://vauban.example/maven/maven-team</url>
+  </repository>
+  <snapshotRepository>
+    <id>vauban</id>
+    <url>https://vauban.example/maven/maven-team</url>
+  </snapshotRepository>
+</distributionManagement>`;
+
+const GRADLE_PUBLISHING = `publishing {
+  repositories {
+    maven {
+      url = uri("https://vauban.example/maven/maven-team")
       credentials {
         username = "jordan"
         password = System.getenv("VAUBAN_TOKEN")
@@ -436,20 +467,188 @@ describe('GetSetUp', () => {
     expect(snippet('the Gradle repository')).toBe(GRADLE_REPOSITORY);
   });
 
+  it('lets Gradle read over http only on an install reached that way', async () => {
+    const clientUrl = 'http://localhost:8080/maven/maven';
+    await opened(tokens({ reachable: [reached('maven', 'maven', 'virtual', { clientUrl })] }));
+
+    expect(snippet('the Gradle repository')).toContain(
+      `url = uri("${clientUrl}")\n      isAllowInsecureProtocol = true\n      credentials {`,
+    );
+  });
+
   it.each([
     [
       'no package repository is reached',
       reached('team-a/api', 'oci', 'local', { clientUrl: null }),
     ],
     ['the install names no public address', reached('npm', 'npm', 'virtual', { clientUrl: null })],
-    ['nothing may be read', reached('npm-team', 'npm', 'local', { actions: ['write'] })],
-  ])('gives docker alone where %s', async (_, reachable) => {
+    ['nothing may be read', reached('npm', 'npm', 'virtual', { actions: ['write'] })],
+  ])('gives no package client’s lines where %s', async (_, reachable) => {
     const fixture = await opened(tokens({ reachable: [reachable] }));
 
-    expect(control('Copy the docker login command')).toBeDefined();
     expect(control('Copy the .npmrc lines')).toBeUndefined();
     expect(control('Copy the settings.xml')).toBeUndefined();
     expect(text(fixture)).not.toContain('VAUBAN_TOKEN');
+  });
+
+  it('gives docker login only where the token reaches an OCI repository', async () => {
+    await opened(
+      tokens({
+        reachable: [reached('npm', 'npm', 'virtual'), reached('maven', 'maven', 'virtual')],
+      }),
+    );
+
+    expect(control('Copy the docker login command')).toBeUndefined();
+  });
+
+  it('says the operator has not named where clients log in, where that leaves nothing to copy', async () => {
+    const fixture = await opened(
+      tokens({
+        registry: null,
+        reachable: [reached('npm', 'npm', 'virtual', { clientUrl: null })],
+      }),
+    );
+
+    expect(document.querySelector('[aria-labelledby="use"]')?.textContent?.trim()).toMatch(
+      /The operator has not named where registry clients log in\.$/,
+    );
+  });
+
+  it('says in one sentence that a token reaching nothing a client reads has nothing to copy', async () => {
+    const fixture = await opened(
+      tokens({ reachable: [reached('npm', 'npm', 'virtual', { actions: ['write'] })] }),
+    );
+
+    expect(document.querySelector('[aria-labelledby="use"]')?.textContent?.trim()).toMatch(
+      /This token reaches no repository a client can be pointed at\.$/,
+    );
+  });
+
+  it('keeps docker login for a token that reaches nothing yet, as on a fresh install', async () => {
+    const fixture = await opened(tokens({ reachable: [] }));
+
+    expect(control('Copy the docker login command')).toBeDefined();
+    expect(text(fixture)).not.toContain('This token reaches no repository');
+  });
+
+  it('says in one sentence that a token narrowed to nothing has no client to point', async () => {
+    const fixture = await opened(
+      tokens({
+        reachable: [reached('npm', 'npm', 'virtual')],
+        affordances: { mint: MINT, previewReach: PREVIEW_REACH },
+      }),
+    );
+
+    field('read on npm').click();
+    server.expectOne({ method: 'POST', url: PREVIEW_REACH.href }).flush({ reachable: [] }, OK);
+    await settled(fixture);
+
+    expect(control('Copy the docker login command')).toBeUndefined();
+    expect(document.querySelector('[aria-labelledby="use"]')?.textContent?.trim()).toMatch(
+      /This token reaches no repository a client can be pointed at\.$/,
+    );
+  });
+
+  it('gives what npm, pnpm and Yarn publish with where the token may write to a local npm repository', async () => {
+    await opened(
+      tokens({
+        reachable: [
+          reached('npm', 'npm', 'virtual'),
+          reached('npm-team', 'npm', 'local', { actions: ['read', 'write'], canPublish: true }),
+        ],
+      }),
+    );
+
+    expect([
+      snippet('the .npmrc line to publish'),
+      snippet('the publishConfig'),
+      snippet('the .yarnrc.yml line to publish'),
+    ]).toEqual([
+      '//vauban.example/npm/npm-team/:_authToken=${VAUBAN_TOKEN}',
+      '"publishConfig": { "registry": "https://vauban.example/npm/npm-team/" }',
+      'npmPublishRegistry: "https://vauban.example/npm/npm-team/"',
+    ]);
+  });
+
+  it('offers each local repository the token may write to, to publish to the one chosen', async () => {
+    const fixture = await opened(
+      tokens({
+        reachable: [
+          reached('npm-a', 'npm', 'local', { actions: ['read', 'write'], canPublish: true }),
+          reached('npm-b', 'npm', 'local', { actions: ['read', 'write'], canPublish: true }),
+        ],
+      }),
+    );
+    expect(options('npm repository to publish to')).toEqual(['npm-a', 'npm-b']);
+
+    choose('npm repository to publish to', 'npm-b');
+    await settled(fixture);
+
+    expect(snippet('the .npmrc line to publish')).toBe(
+      '//vauban.example/npm/npm-b/:_authToken=${VAUBAN_TOKEN}',
+    );
+  });
+
+  it('gives nothing to publish with where the server says the token may publish nowhere', async () => {
+    await opened(
+      tokens({
+        reachable: [reached('npm-team', 'npm', 'local', { actions: ['read', 'write'] })],
+      }),
+    );
+
+    expect(control('Copy the .npmrc line to publish')).toBeUndefined();
+  });
+
+  function publishable(repository: string, overrides: object = {}) {
+    const actions = ['read', 'write'];
+    return reached(repository, 'maven', 'local', { actions, canPublish: true, ...overrides });
+  }
+
+  it('gives what Maven and Gradle publish with where the token may publish to a local Maven repository', async () => {
+    const fixture = await opened(
+      tokens({ reachable: [reached('maven', 'maven', 'virtual'), publishable('maven-team')] }),
+    );
+
+    expect(text(fixture).replace(/\s+/g, ' ')).toContain(
+      'Publish to maven-team, the local Maven repository this token may write to. The settings above are for downloading; these name where mvn deploy and gradle publish send what you build.',
+    );
+    expect(text(fixture).replace(/\s+/g, ' ')).toContain(
+      'The build also needs Gradle’s maven-publish plugin, in its plugins block.',
+    );
+    expect([
+      snippet('the distributionManagement for pom.xml'),
+      snippet('the publishing block for build.gradle.kts'),
+    ]).toEqual([MAVEN_DISTRIBUTION, GRADLE_PUBLISHING]);
+  });
+
+  it('lets Gradle publish over http only on an install reached that way', async () => {
+    const clientUrl = 'http://localhost:8080/maven/maven-team';
+    await opened(tokens({ reachable: [publishable('maven-team', { clientUrl })] }));
+
+    expect(snippet('the publishing block for build.gradle.kts')).toContain(
+      `url = uri("${clientUrl}")\n      isAllowInsecureProtocol = true\n      credentials {`,
+    );
+  });
+
+  it('offers each local Maven repository the token may publish to, for Maven and Gradle to publish to the one chosen', async () => {
+    const fixture = await opened(
+      tokens({ reachable: [publishable('maven-a'), publishable('maven-b')] }),
+    );
+    expect(options('Maven repository to publish to')).toEqual(['maven-a', 'maven-b']);
+
+    choose('Maven repository to publish to', 'maven-b');
+    await settled(fixture);
+
+    const url = 'https://vauban.example/maven/maven-b';
+    expect(snippet('the distributionManagement for pom.xml')).toContain(`<url>${url}</url>`);
+    expect(snippet('the publishing block for build.gradle.kts')).toContain(`uri("${url}")`);
+  });
+
+  it('gives Maven and Gradle nothing to publish with where the server says the token may publish nowhere', async () => {
+    const actions = ['read', 'write'];
+    await opened(tokens({ reachable: [reached('maven-team', 'maven', 'local', { actions })] }));
+
+    expect(control('Copy the distributionManagement for pom.xml')).toBeUndefined();
   });
 
   it('points clients at what a token narrowed as ticked would reach', async () => {
@@ -550,6 +749,62 @@ describe('GetSetUp', () => {
     expect(reach).not.toContain('write');
   });
 
+  /** What the section on reach says aloud as it changes, and nothing it only shows. */
+  function announced() {
+    const reach = document.querySelector('[aria-labelledby="reach"]');
+    return Array.from(
+      reach?.querySelectorAll('[aria-live]:not([aria-live="off"]), [role="status"]') ?? [],
+      (region) => (region.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    ).filter((said) => said !== '');
+  }
+
+  it('announces nothing of what the token will reach when the page opens', async () => {
+    await opened(tokens({ affordances: { mint: MINT, previewReach: PREVIEW_REACH } }));
+
+    expect(announced()).toEqual([]);
+  });
+
+  it('says in one sentence what the token will reach once narrowing changes it', async () => {
+    const fixture = await opened(
+      tokens({ affordances: { mint: MINT, previewReach: PREVIEW_REACH } }),
+    );
+    field('read on team-a/api').click();
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: PREVIEW_REACH.href }).flush(
+      {
+        reachable: [
+          { repository: 'team-a/api', actions: ['read', 'write'] },
+          { repository: 'npm', actions: ['read'] },
+        ],
+      },
+      OK,
+    );
+    await settled(fixture);
+
+    expect(announced()).toEqual([
+      'This token will reach team-a/api (read and write) and npm (read).',
+    ]);
+  });
+
+  it('says a narrowed token will reach no repository when the server answers none', async () => {
+    const fixture = await opened(
+      tokens({ affordances: { mint: MINT, previewReach: PREVIEW_REACH } }),
+    );
+    field('read on team-a/api').click();
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: PREVIEW_REACH.href }).flush({ reachable: [] }, OK);
+    await settled(fixture);
+
+    expect(announced()).toEqual(['This token will reach no repository.']);
+  });
+
+  it('pauses between a repository and what the token may do there', async () => {
+    await opened();
+
+    const row = document.querySelector('[aria-labelledby="reach"] li')?.textContent ?? '';
+    expect(row.replace(/\s+/g, ' ').trim()).toBe('team-a/api: read write');
+  });
+
   it('asks again with no scope once the last tick is cleared', async () => {
     const fixture = await opened(
       tokens({ affordances: { mint: MINT, previewReach: PREVIEW_REACH } }),
@@ -572,12 +827,11 @@ describe('GetSetUp', () => {
     expect(reach).toContain('write');
   });
 
-  it('names the reach as the token’s, announced politely as it changes', async () => {
+  it('names the reach as the token’s', async () => {
     await opened();
 
     const reach = document.querySelector('[aria-labelledby="reach"]');
     expect(reach?.querySelector('h2')?.textContent?.trim()).toBe('3 · What this token will reach');
-    expect(reach?.querySelector('[aria-live="polite"]')?.querySelector('ul')).toBeTruthy();
   });
 
   it('keeps the reach of the latest ticks when an earlier answer arrives last', async () => {

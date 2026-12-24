@@ -30,7 +30,7 @@ test('what Get set up says a token will reach is what the token reaches', async 
     .getByRole('region', { name: /What this token will reach/i })
     .getByRole('listitem');
   await expect(reach).toHaveCount(1);
-  await expect(reach).toHaveText(new RegExp(`^\\s*${REPOSITORY}\\s*read\\s*$`));
+  await expect(reach).toHaveText(new RegExp(`^\\s*${REPOSITORY}:\\s*read\\s*$`));
   await expectAccessible(page, 'Get set up, the reach of a token narrowed to read');
   run(`${login} --password-stdin`, await mintedToken(page, name));
 
@@ -38,6 +38,25 @@ test('what Get set up says a token will reach is what the token reaches', async 
   const another = `${image}-again`;
   run(`docker tag ${image} ${another}`);
   expect(() => run(`docker push ${another}`)).toThrow();
+});
+
+test('a virtual repository no longer declared is not among what a token reaches', async ({
+  page,
+}) => {
+  const local = `scenarios/reach-kept-${Date.now()}`;
+  const virtual = `scenarios/reach-retired-${Date.now()}`;
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+  const kept = `${local};ecosystem=npm;read=${OPERATOR};write=${OPERATOR}`;
+  applyDeclaration(`${kept},${virtual}=[${local}];ecosystem=npm;read=${OPERATOR}`);
+  applyDeclaration(kept);
+
+  await page.goto('/supply/settings/tokens');
+
+  const reach = page.getByRole('region', { name: /What this token will reach/i });
+  await expect(reach.getByText(local, { exact: true })).toBeVisible();
+  await expect(reach.getByText(virtual, { exact: true })).toHaveCount(0);
 });
 
 /** Creates the token named in the form as it stands, and answers the secret Get set up shows once. */

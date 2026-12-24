@@ -19,14 +19,14 @@ use vauban_intel::contract::{
     PublishedFinding,
 };
 use vauban_policy::application::port::{
-    Evidence, JudgeArtefact, KeptVerdict, Policies, PoliciesError, ProvenanceEvidence,
+    Evidence, InheritedPolicies, JudgeArtefact, KeptVerdict, PoliciesError, ProvenanceEvidence,
     ProvenanceEvidenceError, VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError,
     Waivers, WaiversError,
 };
 use vauban_policy::application::{ArtefactJudging, JUDGED_AT_ONCE};
 use vauban_policy::domain::{
-    AuthoredRule, DenialRef, Policy, Rule, Severity, UnevaluableReason, Verdict, VerdictKey,
-    Waiver, WaiverRequest, WaiverScope,
+    AuthoredRule, DenialRef, InheritedPolicy, Policy, Rule, Severity, UnevaluableReason, Verdict,
+    VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 use vauban_policy::infrastructure::NothingSupplied;
 use vauban_provenance::contract::ProvenanceRead;
@@ -101,6 +101,8 @@ struct Install {
     unanswered: Option<char>,
     /// The artefact something attached to is still to be read, where a rule requires a signature.
     unread: Option<char>,
+    /// The declared repositories no rule is inherited by.
+    exempted: Vec<String>,
 }
 
 impl Install {
@@ -326,14 +328,14 @@ impl CurrentAdvisorySet for &Install {
 }
 
 /// Refuses anything high or worse, and any licence it cannot read.
-impl Policies for &Install {
-    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
+impl InheritedPolicies for &Install {
+    async fn current(&self) -> Result<(i64, InheritedPolicy), PoliciesError> {
         self.count("policy");
         let authored = |id: &str, rule| AuthoredRule {
             id: id.to_owned(),
             author: "alice".to_owned(),
             modified_at: datetime!(2026-12-01 09:00 UTC),
-            disabled_for: vec![],
+            disabled_for: self.exempted.clone(),
             rule,
         };
         let minimum = Severity::High;
@@ -346,13 +348,9 @@ impl Policies for &Install {
         if self.unread.is_some() {
             rules.push(authored("signed", Rule::SignatureRequired));
         }
-        Ok((1, Policy::new(rules).expect("rules of distinct names")))
-    }
-    async fn current_version(&self) -> Result<i64, PoliciesError> {
-        unreachable!("the verdict key reads the policy version")
-    }
-    async fn supersede(&self, _: i64, _: &Policy) -> Result<i64, PoliciesError> {
-        unreachable!("{NEVER}")
+        let policy = Policy::new(rules).expect("rules of distinct names");
+        let declared = [(TEAM, "team".to_owned()), (OTHERS, "others".to_owned())];
+        Ok((1, InheritedPolicy::new(policy, declared)))
     }
 }
 
@@ -636,4 +634,26 @@ async fn an_artefact_of_a_page_waits_for_its_attachments_and_holds_back_no_other
         "{judged:?}"
     );
     assert_eq!(install.kept().len(), 1);
+}
+
+#[tokio::test]
+async fn a_page_is_not_judged_by_a_rule_disabled_for_the_declared_repository_it_is_reached_under() {
+    let install = Install {
+        exempted: vec!["team".to_owned()],
+        ..Install::default()
+    };
+    let page = [
+        held(REFUSED, "team/app", TEAM),
+        held(REFUSED, "others/app", OTHERS),
+    ];
+
+    let judged = judged_at_once(&install, &page).await;
+
+    assert!(
+        matches!(
+            judged.as_slice(),
+            [Verdict::Compliant { .. }, Verdict::NonCompliant { .. }]
+        ),
+        "{judged:?}"
+    );
 }

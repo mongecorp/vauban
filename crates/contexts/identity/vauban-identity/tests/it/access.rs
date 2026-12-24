@@ -125,6 +125,7 @@ async fn install() -> Install {
         ecosystem: ClientEcosystem::Oci,
         shape: RepositoryShape::Local,
         members: Vec::new(),
+        is_in_service: true,
     };
     let access = AccessApi::new(
         sessions(),

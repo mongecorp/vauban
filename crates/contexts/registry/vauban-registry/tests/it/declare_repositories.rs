@@ -6,7 +6,8 @@ use vauban_registry::application::port::Repositories;
 use vauban_registry::application::{DeclarationError, declare_repositories};
 use vauban_registry::contract::{ENFORCEMENT_ENABLED, REPOSITORY_HOLDINGS_CHANGED};
 use vauban_registry::domain::{
-    DeclaredKind, RepositoryDeclaration, RepositoryKind, RepositoryName, RepositoryRules,
+    DeclaredKind, Repository, RepositoryDeclaration, RepositoryKind, RepositoryName,
+    RepositoryRules,
 };
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
 
@@ -618,4 +619,41 @@ async fn a_group_of_npm_repositories_declared_npm_is_kept_as_an_npm_repository()
 
     let kept = repositories.find(&group).await.unwrap().expect("declared");
     assert_eq!(kept.ecosystem(), Ecosystem::Npm);
+}
+
+async fn declare(repositories: &PostgresRepositories, declared: &str) {
+    let declared = declared.parse().expect("a readable declaration");
+    declare_repositories(repositories, &RecordingTrail::default(), &[declared])
+        .await
+        .expect("the declaration is accepted");
+}
+
+#[tokio::test]
+async fn a_repository_reached_below_a_remote_stays_below_it_once_declared_itself() {
+    let repositories = repositories().await;
+    let remote = unique_name();
+    declare(&repositories, &format!("{remote}=registry.example")).await;
+    let remote = repositories.find(&remote).await.unwrap().expect("declared");
+    let name: RepositoryName = format!("{}/app", remote.name()).parse().unwrap();
+    let upstream = remote.upstream().expect("a remote's").below("app");
+    let reached = Repository::remote(name.clone(), Ecosystem::Oci, upstream).below(&remote);
+    repositories.create(&reached).await.unwrap();
+
+    declare(&repositories, &format!("{name}=registry.example/app")).await;
+
+    let kept = repositories.find(&name).await.unwrap().expect("kept");
+    assert_eq!(kept.declared_by(), Some(remote.id()));
+}
+
+#[tokio::test]
+async fn a_remote_declared_above_a_kept_repository_does_not_take_it_below() {
+    let repositories = repositories().await;
+    let remote = unique_name();
+    let name: RepositoryName = format!("{remote}/app").parse().unwrap();
+    declare(&repositories, &name.to_string()).await;
+
+    declare(&repositories, &format!("{remote}=registry.example")).await;
+
+    let kept = repositories.find(&name).await.unwrap().expect("kept");
+    assert_eq!(kept.declared_by(), None);
 }

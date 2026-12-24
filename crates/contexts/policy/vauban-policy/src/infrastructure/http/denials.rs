@@ -165,6 +165,11 @@ pub struct DenialView {
     /// recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     is_score_stated: Option<bool>,
+    /// Whether the version of the component could be compared with the advisory's range; where it
+    /// could not, the advisory may affect it. Absent for a refusal naming no finding, or one kept
+    /// before it was recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    is_version_compared: Option<bool>,
     /// The highest CVSS base score the advisory states; absent where it states none.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = 9.8)]
@@ -469,6 +474,7 @@ impl DenialView {
             severity: denial.severity.map(|severity| severity.as_str()),
             is_severity_stated: denial.is_severity_stated,
             is_score_stated: denial.is_score_stated,
+            is_version_compared: denial.is_version_compared,
             score: denial.score.map(BaseScore::value),
             fixed_version: denial.fixed_version,
             signature: denial

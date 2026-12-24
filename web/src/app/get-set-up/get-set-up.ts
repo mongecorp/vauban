@@ -1,11 +1,20 @@
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  LOCALE_ID,
+  OnInit,
+} from '@angular/core';
 import { components } from '@contract';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
+import { MavenPublishing } from './components/maven-publishing';
 import { MintForm } from './components/mint-form';
 import { PackageClients } from './components/package-clients';
+import { PackagePublishing } from './components/package-publishing';
 import { Snippet } from '@shared/snippet';
 import { TokenRow } from '@shared/token-row';
 import { OwnTokens } from './own-tokens.service';
@@ -18,7 +27,17 @@ type TokenView = components['schemas']['TokenView'];
 /** Get set up: mint a token, copy the login that uses it, see what it reaches. */
 @Component({
   selector: 'vb-get-set-up',
-  imports: [FreshProofDialog, KeepsSecret, MintForm, PackageClients, Refusal, Snippet, TokenRow],
+  imports: [
+    FreshProofDialog,
+    KeepsSecret,
+    MavenPublishing,
+    MintForm,
+    PackageClients,
+    PackagePublishing,
+    Refusal,
+    Snippet,
+    TokenRow,
+  ],
   providers: [FreshProof, OwnTokens],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -55,15 +74,19 @@ type TokenView = components['schemas']['TokenView'];
           <h2 id="use" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             2 · Use it
           </h2>
-          <h3 class="text-sm font-semibold" i18n>Docker and other OCI clients</h3>
-          <vb-snippet [text]="login()" names="the docker login command" i18n-names />
-          <p class="text-muted-foreground text-sm" i18n>
-            Paste the token when it asks for a password.
-          </p>
+          @if (givesDocker()) {
+            <h3 class="text-sm font-semibold" i18n>Docker and other OCI clients</h3>
+            <vb-snippet [text]="login()" names="the docker login command" i18n-names />
+            <p class="text-muted-foreground text-sm" i18n>
+              Paste the token when it asks for a password.
+            </p>
+          }
           @if (!tokens.registry) {
             <p class="text-muted-foreground text-sm" i18n>
               The operator has not named where registry clients log in.
             </p>
+          } @else if (!givesDocker() && !givesPackageClients()) {
+            <p class="text-sm" i18n>This token reaches no repository a client can be pointed at.</p>
           }
           @if (npmRepositories().length > 0) {
             <vb-package-clients
@@ -72,6 +95,9 @@ type TokenView = components['schemas']['TokenView'];
               [principal]="own.principal()"
             />
           }
+          @if (npmPublishable().length > 0) {
+            <vb-package-publishing [repositories]="npmPublishable()" />
+          }
           @if (mavenRepositories().length > 0) {
             <vb-package-clients
               [ecosystem]="'maven'"
@@ -79,7 +105,13 @@ type TokenView = components['schemas']['TokenView'];
               [principal]="own.principal()"
             />
           }
-          @if (npmRepositories().length > 0 || mavenRepositories().length > 0) {
+          @if (mavenPublishable().length > 0) {
+            <vb-maven-publishing
+              [repositories]="mavenPublishable()"
+              [principal]="own.principal()"
+            />
+          }
+          @if (givesPackageClients()) {
             <p class="text-sm" i18n>
               These read the token from <code class="font-mono">VAUBAN_TOKEN</code>, so it never
               sits in a file: set it to the token above in the shell or CI job that runs them.
@@ -90,18 +122,22 @@ type TokenView = components['schemas']['TokenView'];
           <h2 id="reach" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             3 · What this token will reach
           </h2>
-          <div aria-live="polite">
-            <ul class="divide-y rounded-md border">
-              @for (reachable of reached(); track reachable.repository) {
-                <li class="flex justify-between gap-3 p-3 text-sm">
-                  <span>{{ reachable.repository }}</span>
-                  <span class="text-muted-foreground">{{ reachable.actions.join(' ') }}</span>
-                </li>
-              } @empty {
-                <li class="text-muted-foreground p-3 text-sm" i18n>No repository yet.</li>
-              }
-            </ul>
-          </div>
+          <ul class="divide-y rounded-md border">
+            @for (reachable of reached(); track reachable.repository) {
+              <li class="flex justify-between gap-3 p-3 text-sm">
+                <span class="min-w-0 wrap-anywhere">{{ reachable.repository }}</span><span
+                  class="sr-only"
+                  >:&ngsp;</span
+                >
+                <span class="text-muted-foreground shrink-0">{{
+                  reachable.actions.join(' ')
+                }}</span>
+              </li>
+            } @empty {
+              <li class="text-muted-foreground p-3 text-sm" i18n>No repository yet.</li>
+            }
+          </ul>
+          <p role="status" class="sr-only">{{ reachSaid() }}</p>
         </section>
         <section aria-labelledby="your-tokens" class="flex flex-col gap-3">
           <h2 id="your-tokens" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
@@ -136,6 +172,7 @@ type TokenView = components['schemas']['TokenView'];
 })
 export class GetSetUp implements OnInit, ShowsASecret {
   protected readonly own = inject(OwnTokens);
+  private readonly locale = inject(LOCALE_ID);
 
   /** The token whose secret is on screen, as its copy button names it. */
   protected readonly shownSecret = computed(() => {
@@ -157,13 +194,51 @@ export class GetSetUp implements OnInit, ShowsASecret {
   protected readonly reached = computed(
     () => this.own.reach() ?? this.own.tokens()?.reachable ?? [],
   );
+  /** What a narrowed token will reach, in one sentence, once the server has answered for its scope. */
+  protected readonly reachSaid = computed(() => {
+    const narrowed = this.own.reach();
+    if (!narrowed) {
+      return '';
+    }
+    if (narrowed.length === 0) {
+      return $localize`:@@reach.none:This token will reach no repository.`;
+    }
+    const each = narrowed.map(
+      ({ repository, actions }) =>
+        $localize`:@@reach.one:${repository}:repository: (${this.listed(actions)}:actions:)`,
+    );
+    return $localize`:@@reach.said:This token will reach ${this.listed(each)}:repositories:.`;
+  });
+  /** The account reaches no repository yet, as on a fresh install: the token can be used once one exists. */
+  protected readonly reachesNothingYet = computed(
+    () => (this.own.tokens()?.reachable.length ?? 0) === 0,
+  );
+  protected readonly givesDocker = computed(
+    () => this.reachesNothingYet() || this.reached().some(({ ecosystem }) => ecosystem === 'oci'),
+  );
   protected readonly npmRepositories = computed(() => this.readableFrom('npm'));
   protected readonly mavenRepositories = computed(() => this.readableFrom('maven'));
+  protected readonly npmPublishable = computed(() => this.publishableTo('npm'));
+  protected readonly mavenPublishable = computed(() => this.publishableTo('maven'));
+  protected readonly givesPackageClients = computed(
+    () => this.npmRepositories().length + this.mavenRepositories().length > 0,
+  );
 
   protected readonly revoke = (token: TokenView) => this.own.revoke(token);
 
+  private listed(items: string[]): string {
+    return new Intl.ListFormat(this.locale, { type: 'conjunction' }).format(items);
+  }
+
   ngOnInit(): Promise<void> {
     return this.own.load();
+  }
+
+  /** The repositories of `ecosystem` the server says the token may publish to. */
+  private publishableTo(ecosystem: ClientEcosystem): ReachableView[] {
+    return this.reached().filter(
+      (reached) => reached.ecosystem === ecosystem && reached.canPublish && !!reached.clientUrl,
+    );
   }
 
   /** The repositories of `ecosystem` the token may read and a client may be pointed at. */

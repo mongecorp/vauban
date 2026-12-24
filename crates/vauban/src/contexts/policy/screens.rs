@@ -3,11 +3,11 @@
 use axum::Router;
 use vauban_identity::infrastructure::postgres::PostgresAuditNames;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
-use vauban_policy::application::{DraftPreview, KeptOrForeseen};
+use vauban_policy::application::{DraftPreview, KeptOrForeseen, PoliciesUnderNames};
 use vauban_policy::infrastructure::http::{
-    AdvisorySetChangesApi, DenialsApi, PolicyApi, PolicyPreviewsApi, WaiversApi,
-    advisory_set_changes_router, denials_router, policy_previews_router, policy_router,
-    waivers_router,
+    AdvisorySetChangesApi, DenialsApi, InheritedRulesApi, PolicyApi, PolicyPreviewsApi, WaiversApi,
+    advisory_set_changes_router, denials_router, inherited_rules_router, policy_previews_router,
+    policy_router, waivers_router,
 };
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresPolicies, PostgresPolicyPreviews, PostgresReevaluations,
@@ -113,7 +113,17 @@ fn policies(screens: &Screens) -> Router {
         screens.audit.clone(),
         screens.caller(),
         PostgresAuditNames::new(pool.clone()),
+        screens.directory(),
     ))
+    .merge(inherited_rules_router(InheritedRulesApi {
+        policies: PoliciesUnderNames {
+            policies: PostgresPolicies::new(pool.clone()),
+            names: screens.directory(),
+        },
+        repositories: screens.directory(),
+        sessions: screens.caller(),
+        names: PostgresAuditNames::new(pool.clone()),
+    }))
     .merge(policy_previews_router(PolicyPreviewsApi::new(
         DraftPreview {
             authorisation: screens.authorisation(),
@@ -123,5 +133,6 @@ fn policies(screens: &Screens) -> Router {
         },
         screens.caller(),
         PostgresAuditNames::new(pool.clone()),
+        screens.directory(),
     )))
 }

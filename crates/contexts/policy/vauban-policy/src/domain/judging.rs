@@ -93,12 +93,13 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
         Cause::Finding(finding) => Denial {
             advisory: Some(finding.advisory.clone()),
             component: Some(finding.component.clone()),
-            path: Some(finding.path.clone()),
+            path: (!finding.path.is_empty()).then(|| finding.path.clone()),
             severity: is_severity_kept(&fired.rule, finding).then_some(finding.severity),
             is_severity_stated: compares_severity(&fired.rule)
                 .then_some(finding.is_severity_stated),
             is_score_stated: matches!(fired.rule, Rule::ScoreThreshold { .. })
                 .then(|| matches!(finding.scoring, Scoring::Stated(_))),
+            is_version_compared: Some(finding.is_version_compared),
             score: finding.scoring.stated(),
             fixed_version: finding.fixed_version.clone(),
             ..denial

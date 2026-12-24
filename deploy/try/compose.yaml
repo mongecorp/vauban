@@ -1,0 +1,237 @@
+# Vauban on one machine, to try it: docker compose -f deploy/try/compose.yaml up -d --wait
+#
+# It is for trying Vauban, not for running it: one copy of everything, no backups, no TLS, and
+# the address open to this machine only. A cluster installs the chart in deploy/chart/vauban.
+# Every password and key is generated at the first start and kept in the `secrets` volume; the
+# one to sign in with is printed by: docker compose -f deploy/try/compose.yaml logs secrets
+name: vauban-try
+
+# The steps that only need a shell run in deploy/local's PostgreSQL image, so that image is named once.
+x-shell: &shell
+  extends: { file: ../local/compose.yaml, service: postgres }
+  environment: !reset {}
+  ports: !reset []
+  healthcheck: !override { disable: true }
+  entrypoint: ["sh", "-euc"]
+
+# serve, work and the steps around them: the image named by VAUBAN_IMAGE, or one built from these
+# sources. Each reads its passwords and keys from the `secrets` volume before it starts.
+x-vauban: &vauban
+  image: ${VAUBAN_IMAGE:-vauban:try}
+  build: { context: ../.. }
+  entrypoint:
+    - bash
+    - -euc
+    - |
+      secret() { cat "/secrets/$$1"; }
+      export DATABASE_URL="postgres://vauban_app:$$(secret app)@postgres:5432/vauban"
+      export VAUBAN_MIGRATION_DATABASE_URL="postgres://vauban_migration:$$(secret migration)@postgres:5432/vauban"
+      export VAUBAN_AUDIT_DATABASE_URL="postgres://vauban_audit_writer:$$(secret audit)@postgres:5432/vauban"
+      export VAUBAN_S3_ACCESS_KEY_ID="$$(secret s3-id)" VAUBAN_S3_SECRET_ACCESS_KEY="$$(secret s3-secret)"
+      export VAUBAN_TOKEN_SIGNING_KEYS="try=$$(secret token-signing)" VAUBAN_TOTP_KEYS="try=$$(secret totp)"
+      export VAUBAN_BOOTSTRAP_PASSWORD="$$(secret password)"
+      exec vauban "$$@"
+    - vauban
+  environment:
+    VAUBAN_S3_ENDPOINT: http://garage:3900
+    VAUBAN_S3_REGION: garage
+    VAUBAN_S3_BUCKET: vauban
+    VAUBAN_PUBLIC_URL: http://localhost:${VAUBAN_PORT:-8080}
+    VAUBAN_OCI_ENABLED: "true"
+    # The account to sign in with.
+    VAUBAN_BOOTSTRAP_PRINCIPAL: operator
+    # The repository Get started names, which operator reads, writes and sets the policy of.
+    VAUBAN_REPOSITORIES: released;read=operator;write=operator;set-policy=operator
+    # The advisories images are compared with, downloaded from OSV.
+    VAUBAN_ADVISORY_FEEDS: Alpine
+    VAUBAN_ADVISORY_SOURCE: https://osv-vulnerabilities.storage.googleapis.com
+    VAUBAN_ADVISORY_MIRROR: /advisories
+  volumes: ["secrets:/secrets:ro"]
+
+services:
+  # Writes every password and key this install needs, once, at its first start.
+  secrets:
+    <<: *shell
+    command:
+      - |
+        cd /secrets
+        hex() { od -An -tx1 -N"$$1" /dev/urandom | tr -d ' \n'; }
+        key() { head -c 32 /dev/urandom | base64; }
+        kept() { [ -s "$$1" ] || { "$$2" "$${3:-}" > "$$1.new" && mv "$$1.new" "$$1"; }; }
+        for name in postgres migration app audit garage-rpc garage-admin s3-secret; do
+          kept "$$name" hex 32
+        done
+        [ -s s3-id ] || { printf 'GK%s' "$$(hex 12)" > s3-id.new && mv s3-id.new s3-id; }
+        kept token-signing key
+        kept totp key
+        kept password hex 12
+        chmod 0644 ./*
+        echo "Sign in at http://localhost:$${VAUBAN_PORT:-8080} as operator, with the password $$(cat password)"
+    environment:
+      VAUBAN_PORT: ${VAUBAN_PORT:-8080}
+    volumes: !override ["secrets:/secrets"]
+
+  # PostgreSQL and Garage as deploy/local runs them, on generated passwords and with no port open.
+  postgres:
+    extends: { file: ../local/compose.yaml, service: postgres }
+    environment:
+      POSTGRES_PASSWORD: !reset null
+      POSTGRES_PASSWORD_FILE: /secrets/postgres
+    ports: !reset []
+    volumes: !override
+      - database:/var/lib/postgresql/data
+      - secrets:/secrets:ro
+    configs:
+      - source: roles
+        target: /docker-entrypoint-initdb.d/01-roles.sh
+    depends_on:
+      secrets: { condition: service_completed_successfully }
+
+  garage:
+    extends: { file: ../local/compose.yaml, service: garage }
+    command: ["/garage", "server", "--single-node"]
+    environment:
+      GARAGE_ALLOW_WORLD_READABLE_SECRETS: "true"
+    ports: !reset []
+    volumes: !override
+      - files:/var/lib/garage
+      - secrets:/secrets:ro
+    configs:
+      - source: garage
+        target: /etc/garage.toml
+    depends_on:
+      secrets: { condition: service_completed_successfully }
+
+  # Gives the store the generated key and the bucket, then stops.
+  store:
+    <<: *shell
+    command:
+      - |
+        admin() {
+          wget -qO- --header "Authorization: Bearer $$(cat /secrets/garage-admin)" \
+            --header 'Content-Type: application/json' --post-data "$$2" "http://garage:3903/v2/$$1"
+        }
+        id=$$(cat /secrets/s3-id) secret=$$(cat /secrets/s3-secret)
+        admin ImportKey "{\"accessKeyId\":\"$$id\",\"secretAccessKey\":\"$$secret\",\"name\":\"vauban\"}" >/dev/null 2>&1 || true
+        admin CreateBucket '{"globalAlias":"vauban"}' >/dev/null 2>&1 || true
+        bucket=$$(wget -qO- --header "Authorization: Bearer $$(cat /secrets/garage-admin)" \
+          'http://garage:3903/v2/GetBucketInfo?globalAlias=vauban' | grep -o '"id": *"[0-9a-f]*"' | head -1 | cut -d'"' -f4)
+        admin AllowBucketKey "{\"bucketId\":\"$$bucket\",\"accessKeyId\":\"$$id\",\"permissions\":{\"read\":true,\"write\":true,\"owner\":true}}" >/dev/null
+    volumes: !override ["secrets:/secrets:ro"]
+    depends_on:
+      garage: { condition: service_healthy }
+
+  # Prepares the database, then stops.
+  migrate:
+    <<: *vauban
+    command: [migrate]
+    depends_on:
+      postgres: { condition: service_healthy }
+      store: { condition: service_completed_successfully }
+
+  # Answers the web interface, docker, npm and Maven.
+  serve:
+    <<: *vauban
+    command: [serve]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8080"]
+      interval: 2s
+      retries: 30
+
+  # Reads what is pushed, in the background.
+  work:
+    <<: *vauban
+    command: [work]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Creates the repository, then stops.
+  declare:
+    <<: *vauban
+    command: [maintain, --apply-declaration]
+    depends_on:
+      serve: { condition: service_healthy }
+
+  # Downloads the advisories at each start; `up advisories` downloads them again.
+  advisories:
+    <<: *vauban
+    command: [maintain]
+    restart: on-failure
+    tmpfs: ["/advisories:uid=65532"]
+    depends_on:
+      declare: { condition: service_completed_successfully }
+
+  # The web interface, and the one address in front of everything.
+  web:
+    image: ${VAUBAN_WEB_IMAGE:-vauban-web:try}
+    build:
+      context: ../../web
+      additional_contexts: { contract: ../../contract/ts }
+    ports: ["127.0.0.1:${VAUBAN_PORT:-8080}:8000"]
+    configs:
+      - source: edge
+        target: /etc/nginx/conf.d/edge.conf
+    depends_on:
+      serve: { condition: service_healthy }
+      declare: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "wget", "-qO/dev/null", "http://127.0.0.1:8000/api"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  secrets:
+  database:
+  files:
+
+configs:
+  edge:
+    content: |
+      server {
+          listen 8000;
+          location ~ ^/(api|v2|npm|maven)(/|$$) {
+              proxy_pass http://serve:8080;
+              proxy_set_header Host $$http_host;
+              proxy_request_buffering off;
+              client_max_body_size 0;
+          }
+          location / {
+              proxy_pass http://127.0.0.1:8080;
+          }
+      }
+
+  roles:
+    content: |
+      #!/bin/sh
+      set -eu
+      secret() { cat "/secrets/$$1"; }
+      psql -v ON_ERROR_STOP=1 -U postgres -d vauban <<SQL
+      CREATE ROLE vauban_migration    LOGIN PASSWORD '$$(secret migration)';
+      CREATE ROLE vauban_app          LOGIN PASSWORD '$$(secret app)';
+      CREATE ROLE vauban_audit_writer LOGIN PASSWORD '$$(secret audit)';
+      CREATE SCHEMA vauban AUTHORIZATION vauban_migration;
+      ALTER ROLE vauban_migration    SET search_path = vauban;
+      ALTER ROLE vauban_app          SET search_path = vauban;
+      ALTER ROLE vauban_audit_writer SET search_path = vauban;
+      GRANT USAGE ON SCHEMA vauban TO vauban_app;
+      SQL
+
+  garage:
+    content: |
+      metadata_dir = "/var/lib/garage/meta"
+      data_dir = "/var/lib/garage/data"
+      db_engine = "sqlite"
+      replication_factor = 1
+      rpc_bind_addr = "127.0.0.1:3901"
+      rpc_public_addr = "127.0.0.1:3901"
+      rpc_secret_file = "/secrets/garage-rpc"
+
+      [s3_api]
+      s3_region = "garage"
+      api_bind_addr = "0.0.0.0:3900"
+
+      [admin]
+      api_bind_addr = "0.0.0.0:3903"
+      admin_token_file = "/secrets/garage-admin"
