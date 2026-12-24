@@ -16,7 +16,10 @@ type Problem = components['schemas']['Problem'];
     <hlm-dialog [state]="impact() ? 'open' : 'closed'" (closed)="cancelled.emit()">
       <ng-template hlmDialogPortal>
         @if (impact(); as impact) {
-          <hlm-dialog-content [showCloseButton]="false">
+          <hlm-dialog-content
+            [showCloseButton]="false"
+            class="max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere"
+          >
             <hlm-dialog-header>
               <h2 hlmDialogTitle i18n>Save this policy?</h2>
               <p hlmDialogDescription>
@@ -104,7 +107,7 @@ type Problem = components['schemas']['Problem'];
             @if (refusal(); as refusal) {
               <p role="alert" class="text-destructive text-sm">{{ refusal.detail }}</p>
             }
-            <hlm-dialog-footer>
+            <hlm-dialog-footer class="bg-popover sticky -bottom-6 -mb-6 pb-6">
               <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>

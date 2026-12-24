@@ -214,6 +214,37 @@ test('a draft disabling a rule for a repository nobody declared names it and may
   await expectAccessible(page, 'the preview of a draft naming a repository nobody declared');
 });
 
+test('a preview taller than the window scrolls, its buttons always in reach', async ({ page }) => {
+  await signedIn(page);
+  await holdingOne(page);
+  await page.setViewportSize({ width: 1280, height: 320 });
+
+  const preview = await drafted(page, HIGH(`tall-${Date.now()}`));
+
+  await expect(preview.getByRole('heading', { name: 'Save this policy?' })).toBeInViewport();
+  await expect(preview.getByRole('button', { name: 'Save policy' })).toBeInViewport({ ratio: 1 });
+  await expectAccessible(page, 'a preview taller than the window');
+  await preview.getByRole('button', { name: 'Cancel' }).click();
+  await expect(preview).toBeHidden();
+});
+
+test('a repository name longer than the preview is wide wraps inside it', async ({ page }) => {
+  await signedIn(page);
+  const long = `scenarios/${'nowheretobreak'.repeat(8)}`;
+
+  const preview = await drafted(
+    page,
+    HIGH(`long-${Date.now()}`).replace(
+      '\n[rules.rule]',
+      `disabled_for = ["${long}"]\n\n[rules.rule]`,
+    ),
+  );
+
+  const name = await preview.getByText(long, { exact: true }).boundingBox();
+  const dialog = await preview.boundingBox();
+  expect(name!.width).toBeLessThan(dialog!.width);
+});
+
 test('saving a draft after someone else changed the policy is refused in the dialog', async ({
   page,
 }) => {

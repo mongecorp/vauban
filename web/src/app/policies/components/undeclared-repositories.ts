@@ -13,6 +13,7 @@ import {
   selector: 'vb-undeclared-repositories',
   imports: [NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'contents' },
   template: `
     @if (names().length === 1) {
       <p class="text-sm" i18n="@@policy.undeclaredRepository">
