@@ -55,7 +55,14 @@ pub async fn migrate(settings: Settings) -> Result<(), Box<dyn std::error::Error
     }
     let before = migration_timings::applied_versions(&mut connection).await?;
     let started = Instant::now();
-    let migrations = sqlx::migrate!("../../migrations");
+    let mut migrations = sqlx::migrate!("../../migrations");
+    let newer = migration_runs::accept_newer(&mut migrations, &before);
+    if newer > 0 {
+        println!(
+            "vauban migrate: the schema is a later release's, migrations this one does not know: \
+             {newer}; one release back is supported, further back means restoring a backup"
+        );
+    }
     let patience = Duration::from_secs(settings.patience_seconds);
     migration_runs::migrate(&mut connection, &migrations, &before, patience)
         .await
