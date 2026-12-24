@@ -18,15 +18,15 @@ use vauban_intel::contract::{
 };
 use vauban_policy::application::ArtefactJudging;
 use vauban_policy::application::port::{
-    DecideUnderDraft, Evidence, ForeseeJudgement, ForeseeVerdict, InheritedPolicies, JudgeArtefact,
-    Judgement, KeptVerdict, PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError,
-    SignedSupply, SignedSupplyError, StandIn, VerdictCache, VerdictCacheError, VerdictKeys,
-    VerdictKeysError, Waivers, WaiversError,
+    Claiming, DecideUnderDraft, Evidence, ForeseeJudgement, ForeseeVerdict, InheritedPolicies,
+    JudgeArtefact, Judgement, KeptVerdict, PoliciesError, ProvenanceEvidence,
+    ProvenanceEvidenceError, SignedSupply, SignedSupplyError, StandIn, VerdictCache,
+    VerdictCacheError, VerdictKeys, VerdictKeysError, Waivers, WaiversError,
 };
 use vauban_policy::domain::{
     AuthoredRule, Decision, Denial, Finding, IndexProvenances, InheritedPolicy, JudgedFinding,
-    Policy, Rule, Severity, SuppliedComposition, SupplySigner, SupplyStanding, UnevaluableReason,
-    Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
+    Policy, RefusalKind, Rule, Severity, SuppliedComposition, SupplySigner, SupplyStanding,
+    UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 use vauban_policy::infrastructure::NothingSupplied;
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
@@ -1040,7 +1040,7 @@ async fn an_artefact_composition_never_records_is_unevaluable_as_unknown() {
     let judging = Judging {
         compositions: Compositions::of(None),
         awaited: Awaited(Ok(Uncomposed::Never)),
-        ..judging(&cache, Policy::default(), vec![])
+        ..judging(&cache, above_high(), vec![])
     };
     assert_eq!(
         judged(&judging).await,
@@ -1769,6 +1769,13 @@ struct StandsIn {
 }
 
 impl StandsIn {
+    fn nothing() -> Self {
+        Self {
+            stand_in: None,
+            asked: AtomicUsize::new(0),
+        }
+    }
+
     fn holding(findings: Vec<PublishedFinding>) -> Self {
         Self {
             stand_in: Some(StandIn {
@@ -1793,7 +1800,12 @@ impl StandsIn {
 }
 
 impl SignedSupply for &StandsIn {
-    async fn stand_in(&self, _: &Digest, _: Uuid) -> Result<Option<StandIn>, SignedSupplyError> {
+    async fn stand_in(
+        &self,
+        _: &Digest,
+        _: Uuid,
+        _: Claiming,
+    ) -> Result<Option<StandIn>, SignedSupplyError> {
         self.asked.fetch_add(1, Ordering::SeqCst);
         Ok(self.stand_in.clone())
     }
@@ -2093,6 +2105,54 @@ async fn a_waiver_of_a_cve_clears_what_the_claims_of_a_signed_sbom_find_coming_f
     let verdict = judged_on(judging).await;
 
     assert!(matches!(verdict, Verdict::Compliant { .. }), "{verdict:?}");
+}
+
+/// The judging of a chart, `supply` standing in where it may, under the default policy.
+fn of_a_chart(cache: &Cache, supply: &StandsIn) -> impl JudgeArtefact + DecideUnderDraft {
+    ArtefactJudging {
+        compositions: Compositions::of(None),
+        awaited: Awaited(Ok(Uncomposed::Never)),
+        keys: Keys,
+        cache,
+        findings: Findings::matched(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
+        policies: Install(Policy::default()),
+        waivers: Register(vec![]),
+        provenance: ALL_READ,
+        supply,
+    }
+}
+
+async fn chart_judged_with(supply: &StandsIn) -> Verdict {
+    judged_on(of_a_chart(&Cache::default(), supply)).await
+}
+
+#[tokio::test]
+async fn a_chart_no_sbom_is_supplied_for_is_refused_under_the_default_policy() {
+    let verdict = chart_judged_with(&StandsIn::nothing()).await;
+    assert_eq!(refusing_rule(&verdict), Some("known-components"));
+}
+
+#[tokio::test]
+async fn a_chart_a_signed_sbom_stands_in_for_is_compliant_under_the_default_policy() {
+    let verdict = chart_judged_with(&StandsIn::holding(vec![])).await;
+    assert!(matches!(verdict, Verdict::Compliant { .. }), "{verdict:?}");
+}
+
+#[tokio::test]
+async fn a_draft_requiring_known_components_foresees_the_charts_it_would_refuse() {
+    let (cache, nothing) = (Cache::default(), StandsIn::nothing());
+    let draft = InheritedPolicy::new(only(Rule::ComponentsKnown), []);
+
+    let decision = of_a_chart(&cache, &nothing)
+        .decide_under(&draft, REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    let Decision::NonCompliant(denial) = decision else {
+        panic!("the draft refuses a chart no SBOM is supplied for: {decision:?}");
+    };
+    assert_eq!(denial.refusal_kind(), Some(RefusalKind::Components));
 }
 
 #[tokio::test]

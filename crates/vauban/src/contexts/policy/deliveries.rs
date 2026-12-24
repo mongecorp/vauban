@@ -26,8 +26,9 @@ use vauban_policy::infrastructure::{
     WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
-    ARTEFACTS_UNJUDGED, ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE,
-    RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, VERDICTS_WANTED, WAIVER_EXPIRY_REACHED,
+    ARTEFACTS_UNJUDGED, COMPONENTS_KNOWN_JUDGING, ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED,
+    POLICY_PREVIEW_PAGE, RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, VERDICTS_WANTED,
+    WAIVER_EXPIRY_REACHED,
 };
 use vauban_provenance::contract::{PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_registry::contract::{
@@ -54,6 +55,7 @@ pub const SUBSCRIPTION: (&str, &[&str]) = (
         FINDINGS_CHANGED,
         FINDINGS_MATCHED,
         FINDINGS_REBUILT,
+        COMPONENTS_KNOWN_JUDGING,
         JUDGING_UPGRADED,
         POLICY_PREVIEW_PAGE,
         PROVENANCE_CHANGED,
@@ -170,6 +172,15 @@ fn judging_whole_repositories(
             JUDGING_UPGRADED,
             POLICY,
             VerdictInputsChangedHandler::new(held_rejudging(pool, manifests, JUDGING_UPGRADED)),
+        )
+        .subscribe(
+            COMPONENTS_KNOWN_JUDGING,
+            POLICY,
+            VerdictInputsChangedHandler::new(held_rejudging(
+                pool,
+                manifests,
+                COMPONENTS_KNOWN_JUDGING,
+            )),
         )
         .subscribe(
             POLICY_PREVIEW_PAGE,

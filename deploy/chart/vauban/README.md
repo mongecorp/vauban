@@ -14,7 +14,8 @@ path. This chart installs one release of it:
 The chart ships no database and no object store. It needs:
 
 - Kubernetes serving `apps/v1`, `batch/v1`, `autoscaling/v2`, `policy/v1` and `networking.k8s.io/v1`
-  (1.23 or later); the Gateway API (`gateway.networking.k8s.io/v1`) with `gateway.enabled`; the
+  (1.23 or later); with `gateway.enabled`, the Gateway API (`gateway.networking.k8s.io/v1`), on 1.25 or
+  later, or on what its release and your controller ask for if that is more recent; the
   Prometheus Operator's CRDs only with `monitoring.*`.
 - PostgreSQL 14 or later, prepared once with three roles and a schema.
 - An S3-compatible store and its bucket, for the registry. It must be read-after-write consistent,
@@ -115,10 +116,13 @@ what is missing (`kubectl -n vauban logs job/vauban-migrate`): mend it, and run 
 again. Once the pods are ready, sign in at `https://<gateway.host>` as the operator's principal.
 
 `maintain` runs at the seventeenth minute of each hour, and its first run downloads the advisories. Until it ends
-nothing is found, so start it now rather than wait:
+nothing is found, so start it now rather than wait. It takes a few minutes, and may overlap the hourly run: both
+end, and leave the same advisories.
 
 ```sh
 kubectl -n vauban create job first-advisories --from=cronjob/vauban-maintain
+kubectl -n vauban wait --for=condition=complete job/first-advisories --timeout=30m &&
+  kubectl -n vauban delete job first-advisories
 ```
 
 ## Advisory feeds
@@ -141,9 +145,10 @@ empty database:
 | Red Hat | 32 MB | 27,000 | 90 s |
 | Alpine, AlmaLinux, Rocky Linux | 7 to 10 MB each | 5,000 to 12,000 | under 1 min each |
 | The eight distributions together | 2.8 GB | 2,256,000 | 38 min |
+| The four Vauban compares, as in the example: Debian, Alpine, npm and Maven | 340 MB | 337,000 | 4 to 7 min |
 
 Add up the feeds you name and leave half as much again, since they grow: `5Gi` for the eight. They
-take 7 GB in PostgreSQL. A later run reads every feed again and keeps what changed: 11 min for the
+take 7 GB in PostgreSQL, and the four compared 0.8 GB. A later run reads every feed again and keeps what changed: 11 min for the
 eight when nothing did.
 
 A run holds within the default `limits.memory`: 158 MiB at most, measured with the eight as OSV
@@ -164,7 +169,8 @@ old pods keep serving until the rollout ends. `serve`'s pods are replaced one at
 one stopped only once its replacement is ready. A pod of `serve` or `web` told to stop goes on
 answering for `stopDelaySeconds` (5 s), so the ingress or gateway stops sending to it first. Where
 yours notices a stopped pod later, raise `stopDelaySeconds`, or a client may see a request fail
-during a rollout.
+during a rollout. Pods of a chart that has no `stopDelaySeconds` yet stop at once: the upgrade that replaces
+them may cut a few requests, so do it in a quiet moment.
 
 Back up first, as the repository's README shows under
 [Backing up and restoring](https://github.com/mongecorp/vauban#backing-up-and-restoring). To go back to
@@ -176,6 +182,34 @@ Upgrade while no database backup is running. A migration that alters a table wai
 transactions open on it, 2 s at a time so that pulls go on, and the hook gives up within Helm's
 default five minutes. The migrate Job's log then names the migration: it changed nothing, so upgrade
 again once the backup ends.
+
+**On an install that never saved a policy, this release adds a rule to the default one,**
+`known-components`. A repository that enforces policy then refuses a Helm chart, or any other OCI
+artefact that is no image, until its components are known. An attachment held where its subject is not,
+a cosign signature copied alone for instance, is an artefact of its own and is refused too. What
+repositories hold is judged again once the upgrade ends.
+
+To look first, save the policy as it stands before you upgrade, from Policies: a policy somebody saved
+is left as it is. After the upgrade, add these lines to it there, and read the preview before saving:
+
+```toml
+[[rules]]
+id = "known-components"
+rule = { kind = "components_known" }
+```
+
+For each artefact the preview would refuse, push an SBOM of it as its referrer, signed by a signer its
+repository trusts
+([how, for a chart](https://github.com/mongecorp/vauban#pushing-a-chart-with-helm)), or disable the rule
+for its repository, `charts` here. Where a licence rule is in force no SBOM stands in, so disable it
+there:
+
+```toml
+[[rules]]
+id = "known-components"
+disabled_for = ["charts"]
+rule = { kind = "components_known" }
+```
 
 A large index is built while pushes go on; a long pull or a database backup under way delays it, and
 the hook with it. If the hook is stopped during such a build, the next one may refuse to migrate over
@@ -235,6 +269,12 @@ when the two do not match. Rights moved from the lines into `registry.access` ar
 older chart's Job or an older image applying the list, which reads the lines alone: roll back by
 putting them back on the lines first, or roll forward.
 
+`registry.access.service-accounts.<name>: {}` makes a service account, before the rights it is given.
+Taken off the list, an account goes out of use and its tokens are refused for good: listed again, it
+needs new ones. The Job's log names each. Without the key, every account is left as it is; an account
+created by hand belongs to the list once you list it. An image that predates the key refuses the file
+and applies nothing: take the key out before rolling back, which leaves the accounts in use.
+
 A change of `registry.repositories` or `registry.access` alone restarts no pod. The list is kept in
 the ConfigMap `vauban-repositories` and the access in `vauban-access`, and the declare hook Job
 reads them there: `helm upgrade` runs the Job every time, and Argo CD sees either ConfigMap change,
@@ -242,6 +282,10 @@ starts a sync if the application syncs by itself, and runs the Job once the new 
 Sync the whole application: Argo CD runs no hook when only some of its resources are synced. If the
 Job fails, the ConfigMaps already match Git, so correct the list, or sync again once the cause is
 gone.
+
+When the declaration is refused, `helm upgrade` says only `job vauban-declare failed:
+BackoffLimitExceeded`. Nothing of it was applied, and `kubectl -n vauban logs job/vauban-declare` gives
+the reason.
 
 ## Moving from an Ingress to a Gateway
 
@@ -334,15 +378,18 @@ the registry that publishes them, then point `image.registry` at it:
 registry:
   repositories:
     - "vauban-images=ghcr.io/mongecorp;read=cluster"
+  access:
+    service-accounts:
+      cluster: {}
 image:
   registry: vauban.example/vauban-images
 imagePullSecrets:
   - name: vauban-pull
 ```
 
-The kubelet signs in as a service account granted `read` there, `cluster` here. Create the account
-before or after the upgrade that declares the repository; then an install administrator mints its
-token at `/api/service-accounts/cluster/tokens`:
+The kubelet signs in as a service account granted `read` there, `cluster` here, which the same
+upgrade makes. An install administrator then mints its token at
+`/api/service-accounts/cluster/tokens`:
 
 ```sh
 kubectl -n vauban create secret docker-registry vauban-pull \

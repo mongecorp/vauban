@@ -102,6 +102,20 @@ impl Principals for PostgresPrincipals {
         Ok(id.map(PrincipalId::from_uuid))
     }
 
+    async fn service_in_use(
+        &self,
+        name: &PrincipalName,
+    ) -> Result<Option<PrincipalId>, IdentityStoreError> {
+        let id = sqlx::query_scalar!(
+            "SELECT id FROM principal WHERE name = $1 AND kind = 'service' AND state = 'active'",
+            name.to_string()
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(store_error)?;
+        Ok(id.map(PrincipalId::from_uuid))
+    }
+
     async fn named(&self, name: &PrincipalName) -> Result<Option<PrincipalId>, IdentityStoreError> {
         let id = sqlx::query_scalar!("SELECT id FROM principal WHERE name = $1", name.to_string())
             .fetch_optional(&self.pool)
@@ -111,11 +125,12 @@ impl Principals for PostgresPrincipals {
     }
 
     async fn services(&self) -> Result<Vec<PrincipalName>, IdentityStoreError> {
-        let names =
-            sqlx::query_scalar!("SELECT name FROM principal WHERE kind = 'service' ORDER BY name")
-                .fetch_all(&self.pool)
-                .await
-                .map_err(store_error)?;
+        let names = sqlx::query_scalar!(
+            "SELECT name FROM principal WHERE kind = 'service' AND state = 'active' ORDER BY name"
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(store_error)?;
         names
             .iter()
             .map(|name| {

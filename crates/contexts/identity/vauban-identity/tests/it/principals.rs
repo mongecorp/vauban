@@ -246,6 +246,28 @@ async fn offers_no_factor_reset_for_a_service_account() {
 }
 
 #[tokio::test]
+async fn offers_nothing_on_a_service_account_out_of_use() {
+    let install = install().await;
+    let prefix = a_prefix();
+    let name = format!("{prefix}a");
+    let cookie = install.administrator_named(&format!("{prefix}b")).await;
+    install.service_account(&name).await;
+    sqlx::query("UPDATE principal SET state = 'ended' WHERE name = $1")
+        .bind(&name)
+        .execute(&install.pool)
+        .await
+        .unwrap();
+
+    let page = install.page_after(&cookie, &prefix).await;
+
+    let listed = &page.body["principals"][0];
+    assert_eq!(
+        (&listed["accessEnded"], &listed["affordances"]),
+        (&json!(true), &json!({}))
+    );
+}
+
+#[tokio::test]
 async fn offers_to_issue_a_reset_link_for_a_person_who_signs_in_with_a_password() {
     let install = install().await;
     let prefix = a_prefix();

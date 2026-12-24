@@ -12,9 +12,9 @@ use vauban_storage::contract::Digest;
 
 use super::page_judging::{JUDGED_AT_ONCE, digests_of};
 use super::port::{
-    ArtefactEvaluation, DecideUnderDraft, ForeseeJudgement, ForeseeVerdict, InheritedPolicies,
-    JudgeArtefact, Judgement, KeptVerdict, ProvenanceEvidence, SignedSupply, VerdictCache,
-    VerdictKeys, Waivers, one_at_a_time,
+    ArtefactEvaluation, Claiming, DecideUnderDraft, ForeseeJudgement, ForeseeVerdict,
+    InheritedPolicies, JudgeArtefact, Judgement, KeptVerdict, ProvenanceEvidence, SignedSupply,
+    VerdictCache, VerdictKeys, Waivers, one_at_a_time,
 };
 use super::pull_enforcement::refusal;
 use super::reaching_waivers::with_waivers_reaching;
@@ -267,11 +267,10 @@ where
         digest: &Digest,
         authority: Uuid,
     ) -> Result<(ArtefactFacts, Option<i64>), JudgingError> {
-        let is_unknown = matches!(facts.composition, CompositionQuality::Unknown { .. });
-        if !is_unknown || !inherited.accepts_signed_supply() {
+        let Some(claiming) = asked_of_an_sbom(inherited, &facts) else {
             return Ok((facts, None));
-        }
-        let stand_in = self.supply.stand_in(digest, authority).await;
+        };
+        let stand_in = self.supply.stand_in(digest, authority, claiming).await;
         let Some(stand_in) = stand_in.map_err(failed)? else {
             return Ok((facts, None));
         };
@@ -803,6 +802,16 @@ pub(super) fn nothing_composed() -> CompositionQuality {
     CompositionQuality::Unknown {
         reason: UnknownReason::NoPackageDatabase,
     }
+}
+
+/// What an SBOM must claim to stand in for the composition of an artefact under `inherited`; none
+/// where its composition is known, or where no rule accepts one.
+fn asked_of_an_sbom(inherited: &Policy, facts: &ArtefactFacts) -> Option<Claiming> {
+    if !facts.is_composed && inherited.requires_known_components() {
+        return Some(Claiming::SomethingInside);
+    }
+    let is_unknown = matches!(facts.composition, CompositionQuality::Unknown { .. });
+    (is_unknown && inherited.accepts_signed_supply()).then_some(Claiming::SomethingCompared)
 }
 
 /// Why an artefact is not judged on its findings while matching it is as far as `matching` says.

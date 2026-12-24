@@ -152,6 +152,7 @@ fn next_page(after: &str, is_ended_only: bool) -> String {
 fn principal_view(principal: ListedPrincipal, caller: &PrincipalName) -> PrincipalView {
     let name = principal.name.to_string();
     let access = super::access::PATH.replace("{name}", &name);
+    let can_restore_access = principal.has_access_ended && !principal.is_service_account;
     let can_end_access =
         !principal.is_service_account && !principal.has_access_ended && principal.name != *caller;
     let reset_factors = (!principal.is_service_account)
@@ -169,10 +170,9 @@ fn principal_view(principal: ListedPrincipal, caller: &PrincipalName) -> Princip
             issue_reset_link: principal
                 .signs_in_with_a_password
                 .then(|| Affordance::post(super::password_resets::PASSWORD_RESETS)),
-            held_access: (can_end_access || principal.has_access_ended)
-                .then(|| Affordance::get(&access)),
+            held_access: (can_end_access || can_restore_access).then(|| Affordance::get(&access)),
             end_access: can_end_access.then(|| Affordance::delete(&access)),
-            restore_access: principal.has_access_ended.then(|| Affordance::put(&access)),
+            restore_access: can_restore_access.then(|| Affordance::put(&access)),
         },
     }
 }

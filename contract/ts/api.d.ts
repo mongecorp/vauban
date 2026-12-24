@@ -2123,8 +2123,8 @@ export interface components {
              */
             isVersionCompared?: boolean | null;
             /**
-             * @description The kind of rule that refused: `finding`, `licence`, `composition`, `age`,
-             *     `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind
+             * @description The kind of rule that refused: `finding`, `licence`, `composition`, `components`,
+             *     `age`, `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind
              *     was recorded whose kind nothing it holds tells.
              * @example provenance
              */
@@ -3731,7 +3731,7 @@ export interface components {
          */
         StandingView: "in-force" | "expiring" | "expired" | "revoked" | "lapsed";
         /**
-         * @description The SBOM its publisher supplied and signed, standing in for a composition Vauban could not read:
+         * @description The SBOM its publisher supplied and signed, standing in for a composition Vauban does not know:
          *     who signed it, how many of the components it claims were compared with no advisory, and whether
          *     the artefact was judged on it, which it is not where a licence rule is in force, since an SBOM
          *     states no licence Vauban reads.

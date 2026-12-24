@@ -142,6 +142,19 @@ fn the_default_policy_refuses_unknown_composition() {
 }
 
 #[test]
+fn the_default_policy_refuses_an_artefact_of_a_type_nothing_composes() {
+    let facts = ArtefactFacts {
+        composition: CompositionQuality::Unknown {
+            reason: UnknownReason::NoPackageDatabase,
+        },
+        is_composed: false,
+        signature: signed_by_a_trusted_signer(),
+        ..unsigned_facts()
+    };
+    assert!(is_refused(Policy::default().judge(key(), &facts, NOW)));
+}
+
+#[test]
 fn the_default_policy_judges_partial_composition_on_what_is_known() {
     let facts = ArtefactFacts {
         composition: CompositionQuality::Partial { reasons: vec![] },

@@ -3,7 +3,7 @@ use utoipa::ToSchema;
 
 use crate::domain::{SupplySigner, SupplyStanding};
 
-/// The SBOM its publisher supplied and signed, standing in for a composition Vauban could not read:
+/// The SBOM its publisher supplied and signed, standing in for a composition Vauban does not know:
 /// who signed it, how many of the components it claims were compared with no advisory, and whether
 /// the artefact was judged on it, which it is not where a licence rule is in force, since an SBOM
 /// states no licence Vauban reads.
