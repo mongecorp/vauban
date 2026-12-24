@@ -2,21 +2,27 @@
 //! applies.
 
 use time::OffsetDateTime;
+use vauban_intel::contract::AdvisoryRecords;
 use vauban_policy_contract::{HeldFinding, WaiversInForce, WaiversInForceUnavailable};
 
 use super::port::Waivers;
+use super::reaching_waivers::reaching;
 
-pub struct LiveWaivers<W> {
+pub struct LiveWaivers<W, R> {
     waivers: W,
+    advisories: R,
 }
 
-impl<W> LiveWaivers<W> {
-    pub fn new(waivers: W) -> Self {
-        Self { waivers }
+impl<W, R> LiveWaivers<W, R> {
+    pub fn new(waivers: W, advisories: R) -> Self {
+        Self {
+            waivers,
+            advisories,
+        }
     }
 }
 
-impl<W: Waivers> WaiversInForce for LiveWaivers<W> {
+impl<W: Waivers, R: AdvisoryRecords> WaiversInForce for LiveWaivers<W, R> {
     async fn covering(
         &self,
         advisory: &str,
@@ -26,6 +32,9 @@ impl<W: Waivers> WaiversInForce for LiveWaivers<W> {
         let live = self
             .waivers
             .live(now)
+            .await
+            .map_err(|error| WaiversInForceUnavailable(Box::new(error)))?;
+        let live = reaching(live, &self.advisories, &[advisory.to_owned()])
             .await
             .map_err(|error| WaiversInForceUnavailable(Box::new(error)))?;
         Ok(held

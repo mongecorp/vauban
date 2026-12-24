@@ -10,7 +10,9 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_intel::contract::Scoring;
-use vauban_intel::contract::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
+use vauban_intel::contract::{
+    AdvisoryRecords, ArtefactFindings, FindingsUnavailable, NamedRecord, PublishedFinding,
+};
 use vauban_policy::application::port::{Waivers, WaiversError};
 use vauban_policy::domain::{Waiver, WaiverScope};
 use vauban_policy::infrastructure::http::{ArtefactWaiversApi, artefact_waivers_router};
@@ -42,6 +44,9 @@ fn placement(n: u128, repository: &str) -> Placement {
     }
 }
 
+/// What the advisory comes from.
+const UPSTREAM: &str = "GHSA-2026-aaaa-bbbb";
+
 fn finding() -> PublishedFinding {
     PublishedFinding {
         advisory: ADVISORY.to_owned(),
@@ -61,6 +66,7 @@ fn waiver(n: u128, advisory: &str) -> Waiver {
         id: Uuid::from_u128(100 + n),
         advisory: advisory.to_owned(),
         records: vec![advisory.to_owned()],
+        covers_upstream: true,
         scope: WaiverScope::Artefact {
             artefact: DIGEST.to_owned(),
         },
@@ -116,6 +122,20 @@ impl ArtefactFindings for Found {
         FindingsUnavailable,
     > {
         unreachable!("a page of artefacts is not matched here")
+    }
+}
+
+impl AdvisoryRecords for Found {
+    async fn named(&self, _: &str) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        unreachable!("only a waiver to grant names an advisory")
+    }
+
+    async fn recorded(&self, _: &[String]) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        Ok(vec![NamedRecord {
+            id: ADVISORY.to_owned(),
+            aliases: Vec::new(),
+            upstream: vec![UPSTREAM.to_owned()],
+        }])
     }
 }
 
@@ -281,4 +301,19 @@ async fn answers_an_artefact_the_caller_may_read_nowhere_as_it_answers_an_unknow
 
     assert_eq!(unreadable, unknown);
     assert_eq!(unknown.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn answers_the_waiver_of_what_an_advisory_affecting_it_comes_from() {
+    let (_, waivers) = get(
+        vec![placement(1, "team/app")],
+        vec![waiver(1, UPSTREAM)],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        waivers["repositories"][0]["waivers"][0]["advisory"],
+        json!(UPSTREAM)
+    );
 }

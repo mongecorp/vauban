@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE kept AS (\n                 SELECT min(feed) AS feed FROM advisory\n                 UNION ALL\n                 SELECT (SELECT min(next.feed) FROM advisory AS next WHERE next.feed > kept.feed)\n                   FROM kept WHERE kept.feed IS NOT NULL)\n               SELECT id AS \"id!\", aliases AS \"aliases!\",\n                      CASE jsonb_typeof(document->'upstream')\n                        WHEN 'array' THEN array(\n                          SELECT jsonb_array_elements_text(document->'upstream'))\n                        ELSE '{}' END AS \"upstream!\"\n                 FROM kept CROSS JOIN unnest($1::text[]) AS asked (id)\n                 JOIN advisory USING (feed, id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "aliases!",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "aliases"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "upstream!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      null
+    ]
+  },
+  "hash": "ae89c9abafa47d041ccaed285d70b349eec9be5bc2b4b5ce267dc432f82237fe"
+}

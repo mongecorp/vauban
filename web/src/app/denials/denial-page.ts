@@ -118,6 +118,8 @@ export class DenialPage {
       this.consequence.set({
         waiver,
         covers: counted.covers,
+        moreCovered: counted.moreCovered,
+        leavesOut: counted.leavesOut,
         suppressedFindings: counted.suppressedFindings,
       });
     } catch (refusal) {

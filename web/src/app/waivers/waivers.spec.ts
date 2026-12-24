@@ -19,6 +19,7 @@ const EXPIRING = {
   justification: 'Not reachable from the service',
   grantedAt: '2026-11-10T09:00:00Z',
   expiresAt: '2026-12-10T09:00:00Z',
+  coversUpstream: false,
   endedAt: null,
   standing: 'expiring',
   revoke: { method: 'DELETE', href: '/api/waivers/0190c8f0-0000-7000-8000-0000000000w1' },
@@ -138,7 +139,10 @@ describe('Waivers', () => {
     control('Review')!.click();
     await settled(fixture);
     const asked = server.expectOne({ method: 'POST', url: CONSEQUENCE.href });
-    asked.flush({ covers: COVERS, suppressedFindings: suppressed }, OK);
+    asked.flush(
+      { covers: COVERS, moreCovered: 0, leavesOut: [], suppressedFindings: suppressed },
+      OK,
+    );
     await settled(fixture);
     return asked.request.body;
   }
@@ -160,6 +164,18 @@ describe('Waivers', () => {
     expect(
       control(`Revoke the waiver of CVE-2025-0001 for ${OPENSSL} in ${ARTEFACT}`),
     ).toBeUndefined();
+  });
+
+  it('says a waiver covers what comes from its advisory alone, where it does', async () => {
+    await opened({
+      ...register(),
+      waivers: [EXPIRING, { ...IN_FORCE, coversUpstream: true }],
+    });
+
+    expect(section('in-force')).toMatch(
+      /Also covers any advisory that comes from\s+CVE-2026-5678\s+alone, even one published since it was granted\./,
+    );
+    expect(section('expiring')).not.toContain('Also covers any advisory');
   });
 
   it('names what each waiver covers, in the words of its scope', async () => {

@@ -1942,8 +1942,22 @@ export interface components {
         };
         /** @description What a waiver would cover and suppress. */
         ConsequenceView: {
-            /** @description The records the waiver would cover, which the findings it suppresses carry. */
+            /**
+             * @description The records the waiver would cover, which the findings it suppresses carry: every one found
+             *     in what it waives, and up to ten others.
+             */
             covers: components["schemas"]["CoveredRecordView"][];
+            /**
+             * @description The advisories found in what it waives that it would not cover, since they concern other
+             *     CVEs too: each is waived by its own id. Absent for a scope broader than an artefact, whose
+             *     findings are not read yet.
+             * @example [
+             *       "DSA-5000-1"
+             *     ]
+             */
+            leavesOut?: string[] | null;
+            /** @description How many more records it would cover than `covers` names. */
+            moreCovered: number;
             /** @description Absent for a scope broader than an artefact, whose findings are not counted yet. */
             suppressedFindings?: number | null;
         };
@@ -3885,6 +3899,11 @@ export interface components {
         WaiverView: {
             /** @example CVE-2026-1234 */
             advisory: string;
+            /**
+             * @description Whether it also covers the records that come from the advisory alone, published before it was
+             *     granted or after.
+             */
+            coversUpstream: boolean;
             /** @description When it was revoked or lapsed; RFC 3339. */
             endedAt?: string | null;
             /** @description RFC 3339. */

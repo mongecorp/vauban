@@ -13,8 +13,8 @@ use vauban_composition::contract::{
 };
 use vauban_identity_contract::PrincipalId;
 use vauban_intel::contract::{
-    AdvisorySetUnavailable, ArtefactFindings, CurrentAdvisorySet, FindingsUnavailable, Matching,
-    PublishedFinding,
+    AdvisoryRecords, AdvisorySetUnavailable, ArtefactFindings, CurrentAdvisorySet,
+    FindingsUnavailable, Matching, NamedRecord, PublishedFinding,
 };
 use vauban_policy::application::ArtefactJudging;
 use vauban_policy::application::port::{
@@ -206,6 +206,25 @@ impl ArtefactFindings for Findings {
     ) -> Result<HashMap<String, Matching>, FindingsUnavailable> {
         let matching = self.matching;
         Ok(digests.iter().map(|d| (d.clone(), matching)).collect())
+    }
+}
+
+impl AdvisoryRecords for Findings {
+    async fn named(&self, _: &str) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        unreachable!("only a waiver to grant names an advisory")
+    }
+
+    /// The feeds keep one record, which comes from the CVE these specs waive.
+    async fn recorded(&self, ids: &[String]) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        let coming_from_it = NamedRecord {
+            id: COMING_FROM_IT.to_owned(),
+            aliases: Vec::new(),
+            upstream: vec!["CVE-2026-1234".to_owned()],
+        };
+        Ok(vec![coming_from_it]
+            .into_iter()
+            .filter(|record| ids.contains(&record.id))
+            .collect())
     }
 }
 
@@ -683,6 +702,90 @@ fn granted_on(authority: Uuid, scope: WaiverScope) -> Waiver {
         NOW - Duration::days(1),
     )
     .expect("a justified waiver within the cap")
+}
+
+/// A record that comes from CVE-2026-1234 alone.
+const COMING_FROM_IT: &str = "DEBIAN-CVE-2026-1234";
+
+/// An artefact with a critical finding of [`COMING_FROM_IT`], its CVE waived in the repository.
+fn waived_by_its_cve(cache: &Cache) -> Judging<'_> {
+    let coming_from_it = PublishedFinding {
+        advisory: COMING_FROM_IT.to_owned(),
+        ..critical_finding()
+    };
+    let of_the_repository = WaiverScope::Repository {
+        repository: REPOSITORY.to_owned(),
+    };
+    Judging {
+        waivers: Register(vec![granted_on(AUTHORITY, of_the_repository)]),
+        ..judging(cache, above_high(), vec![coming_from_it])
+    }
+}
+
+fn the_holding() -> Holding {
+    Holding {
+        repository: REPOSITORY.to_owned(),
+        authority: AUTHORITY,
+        digest: digest(),
+        aged_from: PUSHED_AT,
+        is_released: false,
+    }
+}
+
+#[tokio::test]
+async fn a_waiver_of_a_cve_clears_the_finding_of_a_record_that_comes_from_it() {
+    let cache = Cache::default();
+
+    let verdict = judged(&waived_by_its_cve(&cache)).await;
+
+    assert_eq!(verdict, Verdict::Compliant { key: key() });
+}
+
+#[tokio::test]
+async fn a_waiver_of_a_cve_clears_a_page_of_what_comes_from_it() {
+    let cache = Cache::default();
+
+    let verdicts = waived_by_its_cve(&cache)
+        .judge_among(&[the_holding()], NOW)
+        .await;
+
+    assert!(matches!(
+        verdicts.as_slice(),
+        [Ok(Verdict::Compliant { .. })]
+    ));
+}
+
+#[tokio::test]
+async fn a_draft_refuses_nothing_that_comes_from_a_cve_waived() {
+    let cache = Cache::default();
+
+    let decided = waived_by_its_cve(&cache)
+        .decide_among(
+            &InheritedPolicy::new(above_high(), []),
+            &[the_holding()],
+            NOW,
+        )
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(decided, [Decision::Compliant]);
+}
+
+#[tokio::test]
+async fn a_verdict_names_the_record_a_waiver_of_its_cve_covered() {
+    let cache = Cache::default();
+
+    let judgement = waived_by_its_cve(&cache)
+        .foresee_judgement(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    let waived: Vec<(String, bool)> = judgement
+        .findings
+        .into_iter()
+        .map(|judged| (judged.finding.advisory, judged.waived_by.is_some()))
+        .collect();
+    assert_eq!(waived, [(COMING_FROM_IT.to_owned(), true)]);
 }
 
 async fn judged_under(waiver: Waiver) -> Verdict {

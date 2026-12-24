@@ -17,6 +17,6 @@ pub use policy::{AuthoredRule, InvalidPolicy, Policy};
 pub use rule::{Rule, Severity};
 pub use verdict::{Decision, UnevaluableReason, Verdict, VerdictKey, signing_indexes};
 pub use waiver::{
-    InvalidWaiver, NamedAdvisory, RegisteredWaiver, Waiver, WaiverEnd, WaiverRequest, WaiverScope,
-    WaiverStanding, named_whole,
+    InvalidWaiver, NamedAdvisory, RegisteredWaiver, Waiver, WaiverEnd, WaiverReach, WaiverRequest,
+    WaiverScope, WaiverStanding, reach_of,
 };

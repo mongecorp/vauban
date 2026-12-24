@@ -15,8 +15,8 @@ use vauban_composition::contract::{
 };
 use vauban_identity_contract::PrincipalId;
 use vauban_intel::contract::{
-    AdvisorySetUnavailable, ArtefactFindings, BaseScore, CurrentAdvisorySet, FindingsUnavailable,
-    PublishedFinding,
+    AdvisoryRecords, AdvisorySetUnavailable, ArtefactFindings, BaseScore, CurrentAdvisorySet,
+    FindingsUnavailable, NamedRecord, PublishedFinding,
 };
 use vauban_policy::application::ArtefactJudging;
 use vauban_policy::application::port::{
@@ -169,6 +169,16 @@ impl ArtefactFindings for &Corpus {
         _: &[String],
     ) -> Result<HashMap<String, vauban_intel::contract::Matching>, FindingsUnavailable> {
         unreachable!("a draft is decided on what was found so far")
+    }
+}
+
+impl AdvisoryRecords for &Corpus {
+    async fn named(&self, _: &str) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        unreachable!("only a waiver to grant names an advisory")
+    }
+
+    async fn recorded(&self, _: &[String]) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        Ok(Vec::new())
     }
 }
 

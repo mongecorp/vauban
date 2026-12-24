@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH named AS (\n                 SELECT feed, id FROM advisory WHERE id = $1\n                 UNION\n                 SELECT feed, id FROM advisory WHERE aliases @> ARRAY[$1]\n                 UNION\n                 SELECT feed, id FROM advisory WHERE document->'upstream' @> to_jsonb($1::text))\n               SELECT id AS \"id!\", aliases AS \"aliases!\",\n                      CASE jsonb_typeof(document->'upstream')\n                        WHEN 'array' THEN array(\n                          SELECT jsonb_array_elements_text(document->'upstream'))\n                        ELSE '{}' END AS \"upstream!\"\n                 FROM named JOIN advisory USING (feed, id)\n                ORDER BY feed, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "aliases!",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "aliases"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "upstream!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      null
+    ]
+  },
+  "hash": "995f8c392202006e083d8d1e6310bfbe056fca8d4327c312cf38145589989eb3"
+}

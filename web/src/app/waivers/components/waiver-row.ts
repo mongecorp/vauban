@@ -19,6 +19,15 @@ type WaiverView = components['schemas']['WaiverView'];
         <div class="flex min-w-0 flex-col gap-1">
           <span class="font-medium">{{ waiver().advisory }}</span>
           <span class="text-sm break-all">{{ covers(waiver().scope) }}</span>
+          @if (waiver().coversUpstream) {
+            <span
+              class="text-muted-foreground text-sm break-words"
+              i18n="@@waiver.rowCoversUpstream"
+              >Also covers any advisory that comes from
+              <code class="font-mono">{{ waiver().advisory }}</code> alone, even one published since
+              it was granted.</span
+            >
+          }
           <span class="text-muted-foreground text-sm">
             @if (waiver().repository; as repository) {
               {{ repository }} · {{ standing() }}
