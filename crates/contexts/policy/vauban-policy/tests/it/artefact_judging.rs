@@ -18,15 +18,15 @@ use vauban_intel::contract::{
 };
 use vauban_policy::application::ArtefactJudging;
 use vauban_policy::application::port::{
-    DecideUnderDraft, Evidence, ForeseeJudgement, ForeseeVerdict, JudgeArtefact, Judgement,
-    KeptVerdict, Policies, PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError,
+    DecideUnderDraft, Evidence, ForeseeJudgement, ForeseeVerdict, InheritedPolicies, JudgeArtefact,
+    Judgement, KeptVerdict, PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError,
     SignedSupply, SignedSupplyError, StandIn, VerdictCache, VerdictCacheError, VerdictKeys,
     VerdictKeysError, Waivers, WaiversError,
 };
 use vauban_policy::domain::{
-    AuthoredRule, Decision, Denial, Finding, IndexProvenances, JudgedFinding, Policy, Rule,
-    Severity, SuppliedComposition, SupplySigner, SupplyStanding, UnevaluableReason, Verdict,
-    VerdictKey, Waiver, WaiverRequest, WaiverScope,
+    AuthoredRule, Decision, Denial, Finding, IndexProvenances, InheritedPolicy, JudgedFinding,
+    Policy, Rule, Severity, SuppliedComposition, SupplySigner, SupplyStanding, UnevaluableReason,
+    Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 use vauban_policy::infrastructure::NothingSupplied;
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
@@ -242,30 +242,21 @@ impl CurrentAdvisorySet for AdvisorySet {
 
 struct Install(Policy);
 
-impl Policies for Install {
-    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
-        Ok((1, self.0.clone()))
-    }
-    async fn current_version(&self) -> Result<i64, PoliciesError> {
-        unreachable!("the verdict key reads the policy version")
-    }
-    async fn supersede(&self, _: i64, _: &Policy) -> Result<i64, PoliciesError> {
-        unreachable!("{NEVER}")
+impl InheritedPolicies for Install {
+    async fn current(&self) -> Result<(i64, InheritedPolicy), PoliciesError> {
+        Ok((1, InheritedPolicy::new(self.0.clone(), [])))
     }
 }
 
 /// The policy in force, saved as version 2 after the verdict key read version 1.
 struct SavedMeanwhile(Policy);
 
-impl Policies for SavedMeanwhile {
-    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
-        Ok((key().policy_version + 1, self.0.clone()))
-    }
-    async fn current_version(&self) -> Result<i64, PoliciesError> {
-        unreachable!("the verdict key reads the policy version")
-    }
-    async fn supersede(&self, _: i64, _: &Policy) -> Result<i64, PoliciesError> {
-        unreachable!("{NEVER}")
+impl InheritedPolicies for SavedMeanwhile {
+    async fn current(&self) -> Result<(i64, InheritedPolicy), PoliciesError> {
+        Ok((
+            key().policy_version + 1,
+            InheritedPolicy::new(self.0.clone(), []),
+        ))
     }
 }
 
@@ -1191,7 +1182,7 @@ async fn deciding_under_a_draft_neither_reads_nor_keeps_a_verdict() {
 
     let decision = judging
         .decide_under(
-            &above_high(),
+            &InheritedPolicy::new(above_high(), []),
             REPOSITORY,
             AUTHORITY,
             &digest(),
