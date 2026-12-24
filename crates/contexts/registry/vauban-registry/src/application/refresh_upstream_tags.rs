@@ -202,13 +202,22 @@ where
         if listed.is_empty() {
             return Ok(Some(vec![points.clone()]));
         }
+        let Some(listed_before) = self.listed(held).await else {
+            return Ok(None);
+        };
         let mut awaited = Vec::new();
-        for before in self.listed(held).await.unwrap_or_default() {
+        for before in listed_before {
             if manifests.kept(name, &before.digest).await?.is_none() {
                 continue;
             }
-            let now = listed.iter().find(|now| now.platform == before.platform);
-            awaited.extend(now.map(|now| now.digest.clone()));
+            for now in listed
+                .iter()
+                .filter(|now| is_for_the_same_platform(now, &before))
+            {
+                if !awaited.contains(&now.digest) {
+                    awaited.push(now.digest.clone());
+                }
+            }
         }
         Ok(Some(awaited))
     }
@@ -257,5 +266,12 @@ where
                 false
             }
         }
+    }
+}
+
+fn is_for_the_same_platform(now: &ListedManifest, before: &ListedManifest) -> bool {
+    match (&now.platform, &before.platform) {
+        (Some(now), Some(before)) => now.is_the_same_as(before),
+        _ => false,
     }
 }

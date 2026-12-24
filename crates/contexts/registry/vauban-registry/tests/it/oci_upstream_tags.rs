@@ -11,7 +11,9 @@ use vauban_policy_contract::{
     VerdictState, VerdictStates, VerdictStatesUnavailable,
 };
 use vauban_registry::application::UpstreamTagRefresh;
-use vauban_registry::application::port::{Manifests, TagUpstream, TagUpstreamError};
+use vauban_registry::application::port::{
+    JsonDocumentError, JsonDocuments, Manifests, ReadThrough, TagUpstream, TagUpstreamError,
+};
 use vauban_registry::contract::UPSTREAM_TAG_STALE;
 use vauban_registry::domain::{TagName, Upstream};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
@@ -257,6 +259,15 @@ async fn mirrored_index(platforms_held: &[&str]) -> (Served, Registry, Indexed) 
 
 /// Has a worker handle the ask about `v1` of `mirror`, judging each image as `judged` says.
 async fn delivered_judging_each(mirror: &Registry, judged: Vec<(String, VerdictState)>) {
+    delivered_reading(mirror, judged, mirror.documents()).await;
+}
+
+/// The same, reading what an index lists from `documents`.
+async fn delivered_reading(
+    mirror: &Registry,
+    judged: Vec<(String, VerdictState)>,
+    documents: impl JsonDocuments + 'static,
+) {
     let pool = mirror.pool();
     let handler = UpstreamTagStaleHandler::new(
         PostgresRepositories::new(pool.clone()),
@@ -267,11 +278,84 @@ async fn delivered_judging_each(mirror: &Registry, judged: Vec<(String, VerdictS
             interval: Some(INTERVAL),
             fetches: mirror.remote_fetches(),
             verdicts: JudgedEach(judged),
-            documents: mirror.documents(),
+            documents,
         },
     );
     let stale = json!({ "repository": mirror.name, "tag": "v1" });
     handler.handle(&stale).await.expect("the ask is handled");
+}
+
+/// The documents `mirror` holds, the one under `digest` unreadable.
+struct UnreadableAt<D> {
+    digest: String,
+    documents: D,
+}
+
+impl<D: JsonDocuments> JsonDocuments for UnreadableAt<D> {
+    async fn read(
+        &self,
+        digest: &Digest,
+        at_most: usize,
+    ) -> Result<Option<Vec<u8>>, JsonDocumentError> {
+        if digest.to_string() == self.digest {
+            return Err(JsonDocumentError("the store cannot be read".into()));
+        }
+        self.documents.read(digest, at_most).await
+    }
+
+    async fn declared_type(
+        &self,
+        digest: &Digest,
+        at_most: u64,
+    ) -> Result<ReadThrough, JsonDocumentError> {
+        self.documents.declared_type(digest, at_most).await
+    }
+}
+
+/// Pushes to `origin`, tagged `v1`, an index listing a new image for each of `platforms`; its
+/// digest, and theirs.
+async fn index_of(origin: &Registry, platforms: &[serde_json::Value]) -> (String, Vec<String>) {
+    let mut listed = Vec::new();
+    let mut digests = Vec::new();
+    for platform in platforms {
+        let (bytes, digest) = origin.pushed_manifest("image").await;
+        listed.push(json!({
+            "mediaType": oci::OCI_MANIFEST, "digest": digest, "size": bytes.len(),
+            "platform": platform,
+        }));
+        digests.push(digest);
+    }
+    let index = serde_json::to_vec(&json!({
+        "schemaVersion": 2, "mediaType": oci::OCI_INDEX, "manifests": listed,
+    }))
+    .expect("an index serialises");
+    origin.pushed_index("v1", &index).await;
+    (oci::blob_digest(&index), digests)
+}
+
+/// A remote holding an index of `before` and the first image it lists, while its upstream tags
+/// `v1` an index of `now` instead; the remote, the index before, and what the index now lists.
+async fn mirrored_index_of(
+    before: &[serde_json::Value],
+    now: &[serde_json::Value],
+) -> (Served, Registry, String, Vec<String>) {
+    let upstream = Registry::start().await;
+    let (held, listed_before) = index_of(&upstream, before).await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name))
+        .await
+        .refreshing_tags_after(Some(INTERVAL));
+    mirror.manifest("v1").await;
+    mirror.manifest(&listed_before[0]).await;
+    let (_, listed_now) = index_of(&upstream, now).await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    (served, mirror, held, listed_now)
+}
+
+/// The digest a pull was answered with.
+fn tagged(pulled: &oci::Response) -> Option<&str> {
+    pulled.header("docker-content-digest")
 }
 
 async fn holds(mirror: &Registry, digest: &str) -> bool {
@@ -838,6 +922,52 @@ async fn fetches_for_an_index_the_images_of_every_platform_held_in_one_refresh()
             holds(&mirror, &now.arm64).await
         ],
         [true, true]
+    );
+}
+
+#[tokio::test]
+async fn waits_on_an_index_for_the_image_of_a_platform_held_whether_or_not_its_variant_is_written()
+{
+    let arm64 = |platform: serde_json::Value| vec![platform];
+    let (_served, mirror, held, _) = mirrored_index_of(
+        &arm64(json!({ "architecture": "arm64", "os": "linux", "variant": "v8" })),
+        &arm64(json!({ "architecture": "arm64", "os": "linux" })),
+    )
+    .await;
+
+    delivered_judging_each(&mirror, Vec::new()).await;
+
+    assert_eq!(tagged(&mirror.manifest("v1").await), Some(held.as_str()));
+}
+
+#[tokio::test]
+async fn waits_on_an_index_for_every_image_it_lists_for_a_platform_held() {
+    let windows = json!({ "architecture": "amd64", "os": "windows" });
+    let (_served, mirror, held, now) = mirrored_index_of(
+        std::slice::from_ref(&windows),
+        &[windows.clone(), windows.clone()],
+    )
+    .await;
+
+    delivered_judging_each(&mirror, vec![(now[0].clone(), VerdictState::Compliant)]).await;
+
+    assert_eq!(tagged(&mirror.manifest("v1").await), Some(held.as_str()));
+}
+
+#[tokio::test]
+async fn keeps_a_tag_on_an_index_while_the_index_it_names_cannot_be_read() {
+    let (_served, mirror, now) = mirrored_index(&["amd64"]).await;
+    let held = tagged(&mirror.manifest("v1").await).map(str::to_owned);
+    let unreadable = UnreadableAt {
+        digest: held.clone().expect("the remote tags v1"),
+        documents: mirror.documents(),
+    };
+
+    delivered_reading(&mirror, Vec::new(), unreadable).await;
+
+    assert_ne!(
+        tagged(&mirror.manifest("v1").await),
+        Some(now.index.as_str())
     );
 }
 
