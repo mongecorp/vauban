@@ -54,6 +54,7 @@ function impact(overrides: object = {}) {
     neither: 1,
     refusedByRepository: [{ repository: 'released/app', artefacts: 4 }],
     rules: [SIGNED],
+    undeclaredRepositories: [],
     isComplete: true,
     isSuperseded: false,
     isStalled: false,
@@ -127,6 +128,38 @@ describe('Policies', () => {
     await settled(fixture);
     return previewed;
   }
+
+  it('names the one repository a rule in force is disabled for and nobody declared', async () => {
+    const fixture = await opened(policy({ undeclaredRepositories: ['relased'] }));
+
+    expect(page(fixture)).toContain(
+      'No repository is declared as relased, so disabling rules for it changes nothing yet.',
+    );
+  });
+
+  it('names every repository rules in force are disabled for and nobody declared', async () => {
+    const fixture = await opened(policy({ undeclaredRepositories: ['relased', 'sandbx'] }));
+
+    expect(page(fixture)).toContain(
+      'No repository is declared as relased or sandbx, so disabling rules for them changes nothing yet.',
+    );
+  });
+
+  it('says nothing of undeclared repositories to a reader who is told of none', async () => {
+    const fixture = await opened(policy({ affordances: {} }));
+
+    expect(page(fixture)).not.toContain('No repository is declared as');
+  });
+
+  it('names a repository nobody declared before the draft is saved, and still offers to save', async () => {
+    const fixture = await opened();
+    await drafted(fixture, impact({ undeclaredRepositories: ['relased'] }));
+
+    expect(dialog()).toContain(
+      'No repository is declared as relased, so disabling rules for it changes nothing yet.',
+    );
+    expect(button('Save policy')?.disabled).toBe(false);
+  });
 
   it('leads back to the enforcement preview of the repository it was reached from', async () => {
     const fixture = await opened(policy(), 'released/app');
@@ -310,11 +343,11 @@ describe('Policies', () => {
     );
   });
 
-  it('says changing the policy needs the set-policy permission when it may not be set', async () => {
+  it('says only the install’s administrator can change the policy when it may not be set', async () => {
     const fixture = await opened(policy({ affordances: {} }));
 
     expect(page(fixture)).toContain(
-      'Read-only: changing the policy needs the set-policy permission.',
+      'Read-only: only the install’s administrator can change the policy.',
     );
   });
 

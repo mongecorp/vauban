@@ -2,19 +2,20 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
+import { FitsTheWindow, StaysInView } from '@shared/dialog-fit';
 
 type Problem = components['schemas']['Problem'];
 
 /** Asks before a repository stops enforcing policy. */
 @Component({
   selector: 'vb-stop-enforcement-dialog',
-  imports: [HlmButtonImports, HlmDialogImports],
+  imports: [FitsTheWindow, StaysInView, HlmButtonImports, HlmDialogImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="isAsking() ? 'open' : 'closed'" (closed)="cancelled.emit()">
       <ng-template hlmDialogPortal>
         @if (isAsking()) {
-          <hlm-dialog-content [showCloseButton]="false">
+          <hlm-dialog-content [showCloseButton]="false" vbFitsTheWindow>
             <hlm-dialog-header>
               <h2 hlmDialogTitle i18n>Stop enforcing policy on {{ repository() }}?</h2>
               <p hlmDialogDescription i18n>
@@ -24,7 +25,7 @@ type Problem = components['schemas']['Problem'];
             @if (refusal(); as refusal) {
               <p role="alert" class="text-destructive text-sm">{{ refusal.detail }}</p>
             }
-            <hlm-dialog-footer>
+            <hlm-dialog-footer vbStaysInView>
               <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>

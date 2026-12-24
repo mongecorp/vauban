@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
+import { UndeclaredRepositories } from './undeclared-repositories';
 
 type PolicyPreviewView = components['schemas']['PolicyPreviewView'];
 type Problem = components['schemas']['Problem'];
@@ -9,13 +10,16 @@ type Problem = components['schemas']['Problem'];
 /** What a draft policy would refuse, computed by the server and shown before it is saved. */
 @Component({
   selector: 'vb-save-dialog',
-  imports: [HlmButtonImports, HlmDialogImports],
+  imports: [HlmButtonImports, HlmDialogImports, UndeclaredRepositories],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="impact() ? 'open' : 'closed'" (closed)="cancelled.emit()">
       <ng-template hlmDialogPortal>
         @if (impact(); as impact) {
-          <hlm-dialog-content [showCloseButton]="false">
+          <hlm-dialog-content
+            [showCloseButton]="false"
+            class="max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere"
+          >
             <hlm-dialog-header>
               <h2 hlmDialogTitle i18n>Save this policy?</h2>
               <p hlmDialogDescription>
@@ -99,10 +103,11 @@ type Problem = components['schemas']['Problem'];
               {{ impact.servedUnevaluated }} could not be judged and would still be served, as a
               pull is when policy cannot judge it.
             </p>
+            <vb-undeclared-repositories [names]="impact.undeclaredRepositories" />
             @if (refusal(); as refusal) {
               <p role="alert" class="text-destructive text-sm">{{ refusal.detail }}</p>
             }
-            <hlm-dialog-footer>
+            <hlm-dialog-footer class="bg-popover sticky -bottom-6 -mb-6 pb-6">
               <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>
