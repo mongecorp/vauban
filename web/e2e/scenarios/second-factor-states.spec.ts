@@ -138,6 +138,27 @@ test('cancelling an authenticator app puts the focus back on adding one', async 
   await expectAccessible(page, 'Your second factors, an authenticator app cancelled');
 });
 
+test('adding a passkey puts the focus in its name', async ({ page, browser }) => {
+  await joined(browser, page);
+  await page.goto('/supply/settings/second-factors');
+
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+
+  await expect(page.getByLabel('Name of the passkey (required)')).toBeFocused();
+  await expectAccessible(page, 'Your second factors, a passkey being named');
+});
+
+test('cancelling a passkey puts the focus back on adding one', async ({ page, browser }) => {
+  await joined(browser, page);
+  await page.goto('/supply/settings/second-factors');
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+
+  await page.getByRole('button', { name: 'Cancel' }).click();
+
+  await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeFocused();
+  await expectAccessible(page, 'Your second factors, a passkey cancelled');
+});
+
 test('a passkey the person declines to create is refused, and says to try again', async ({
   page,
   browser,

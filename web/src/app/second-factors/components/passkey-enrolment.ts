@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -30,7 +40,13 @@ type Problem = components['schemas']['Problem'];
       <form [formRoot]="passkeyForm" class="flex flex-col gap-3 rounded-md border p-4 text-sm">
         <hlm-field>
           <label hlmFieldLabel for="passkey-name" i18n>Name of the passkey (required)</label>
-          <input hlmInput type="text" id="passkey-name" [formField]="passkeyForm.name" />
+          <input
+            #passkeyName
+            hlmInput
+            type="text"
+            id="passkey-name"
+            [formField]="passkeyForm.name"
+          />
           @if (passkeyForm.name().touched()) {
             @for (error of passkeyForm.name().errors(); track error) {
               <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
@@ -41,13 +57,13 @@ type Problem = components['schemas']['Problem'];
           <button hlmBtn size="sm" type="submit" [vbSending]="passkeyForm().submitting()">
             {{ creationSaid(passkeyForm().submitting()) }}
           </button>
-          <button hlmBtn variant="ghost" size="sm" type="button" (click)="isNaming.set(false)" i18n>
+          <button hlmBtn variant="ghost" size="sm" type="button" (click)="cancel()" i18n>
             Cancel
           </button>
         </div>
       </form>
     } @else {
-      <button hlmBtn variant="outline" size="sm" type="button" (click)="isNaming.set(true)" i18n>
+      <button #addPasskey hlmBtn variant="outline" size="sm" type="button" (click)="begin()" i18n>
         Add a passkey
       </button>
     }
@@ -58,6 +74,9 @@ type Problem = components['schemas']['Problem'];
 })
 export class PasskeyEnrolment {
   private readonly own = inject(OwnFactors);
+  private readonly injector = inject(Injector);
+  private readonly passkeyName = viewChild<ElementRef<HTMLInputElement>>('passkeyName');
+  private readonly addPasskey = viewChild<ElementRef<HTMLButtonElement>>('addPasskey');
 
   public readonly offered = input.required<Affordance>();
 
@@ -80,4 +99,14 @@ export class PasskeyEnrolment {
       },
     },
   );
+
+  protected begin() {
+    this.isNaming.set(true);
+    afterNextRender(() => this.passkeyName()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected cancel() {
+    this.isNaming.set(false);
+    afterNextRender(() => this.addPasskey()?.nativeElement.focus(), { injector: this.injector });
+  }
 }
