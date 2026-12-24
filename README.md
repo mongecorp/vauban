@@ -145,8 +145,8 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused; `release-images` builds what it pushes, with no candidate and no cache a pull request writes. Run by `ci` and before every promotion, with `version-tag`'s refusals |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's and walk the `scenarios` against both |
 | `version-tag <tag>` | refuse any name but `vX.Y.Z[-pre]`, before `release` puts it in a command |
-| `release-images <tag>` | CI on `main` and on a version tag: build this tree's images and push them under `tag`, with the Actions cache, which pull requests read but never write |
-| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images` under the commit or the version, the chart pushed to GHCR, then all three signed and verified offline. A pull request's candidate is never promoted. Argo CD rolls out `main`'s |
+| `release-images <tag> <version>` | CI on `main` and on a version tag: build this tree's images, told their version and commit, and push them under `tag`, with the Actions cache, which pull requests read but never write |
+| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images` under the commit or the version, refused unless binary, images and chart name the same version (`versions-agree`), the chart pushed to GHCR, then all three signed and verified offline. A pull request's candidate is never promoted. Argo CD rolls out `main`'s |
 | `prune-candidates` | nightly: delete candidate images nobody has pushed to for 14 days |
 | `secret-check [range]` | the commits in `range` scanned for a secret by gitleaks: every branch's by default, nightly; a pull request's own commits (`origin/main..HEAD`) in `ci` |
 | `secret-check-test` | what `secret-check` refuses and passes, against throwaway repositories. Run by `ci` |
@@ -557,7 +557,9 @@ curl -sI https://vauban.example.com/ | grep -iE '^(strict-transport-security|con
 ### Running the images without the chart
 
 Two images make an install: `vauban`, one binary whose command says what it runs, and `vauban-web`,
-the web interface. Both listen on port 8080 and run as an unprivileged user.
+the web interface. Both listen on port 8080 and run as an unprivileged user. Each names its version and
+its commit in its `org.opencontainers.image.version` and `org.opencontainers.image.revision` labels;
+`vauban --version` answers both.
 
 | Command | Runs | Listens |
 | --- | --- | --- |
