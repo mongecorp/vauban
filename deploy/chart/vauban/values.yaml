@@ -257,7 +257,8 @@ maintain:
   auditRetentionMonths: ""
   # Advisory feeds, brought to the vintage of a mirror bundle each run.
   advisories:
-    # The feeds to sync, as OSV names its ecosystems: Debian, Alpine, npm, Maven. Empty: none.
+    # The feeds to sync, as OSV names its ecosystems: Debian, Alpine, npm, Maven. Empty: none. What
+    # taking one off does is in the chart's README, Advisory feeds.
     feeds: []
     # The PersistentVolumeClaim holding the bundle, laid out as OSV publishes its data:
     # `<ecosystem>/all.zip`. Required when feeds is set and source is not; mounted read-only. Its

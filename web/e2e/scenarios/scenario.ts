@@ -130,20 +130,21 @@ export function syncAdvisory(...records: { id: string }[]): void {
   const files = records.map((record) => join(directory, `${record.id}.json`));
   records.forEach((record, at) => writeFileSync(files[at], JSON.stringify(record)));
   execFileSync('zip', ['-qj', scenariosFeed(), ...files]);
-  syncScenariosFeed();
+  maintained();
 }
 
 /** Takes the record `id` out of the scenarios' advisory feed, then syncs the feed as maintain does. */
 export function unlistAdvisory(id: string): void {
   execFileSync('zip', ['-qd', scenariosFeed(), `${id}.json`]);
-  syncScenariosFeed();
+  maintained();
 }
 
 function scenariosFeed(): string {
   return join(process.env['VAUBAN_SCENARIOS_MIRROR'] ?? '', 'scenarios', 'all.zip');
 }
 
-function syncScenariosFeed(): void {
+/** Runs maintenance, as its schedule does, the scenarios' advisory feed on its list. */
+export function maintained(): void {
   execFileSync('docker', [
     'exec',
     '--env',

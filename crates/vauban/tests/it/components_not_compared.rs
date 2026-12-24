@@ -7,13 +7,13 @@ use serde_json::{Value, json};
 
 use crate::served_registry::ServedRegistry;
 
-const APP: &str = "team/app";
+pub const APP: &str = "team/app";
 const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
 const INSTALLED: &str = "Package: left-pad\nStatus: install ok installed\nArchitecture: all\nVersion: 1.0\nMaintainer: a\nDescription: b\n\n";
 const DEBIAN: &str = "ID=debian\nVERSION_ID=\"12\"\n";
 
 /// Pushes an image of one Debian package into [`APP`], and answers its digest.
-fn debian_image(registry: &ServedRegistry) -> String {
+pub fn debian_image(registry: &ServedRegistry) -> String {
     let mut archive = tar::Builder::new(Vec::new());
     for (path, content) in [
         ("var/lib/dpkg/status", INSTALLED),
@@ -44,7 +44,7 @@ fn debian_image(registry: &ServedRegistry) -> String {
 }
 
 /// The image's verdict in [`APP`] once it is judged.
-async fn judged(registry: &ServedRegistry, image: &str) -> Value {
+pub async fn judged(registry: &ServedRegistry, image: &str) -> Value {
     let path = format!("/api/artefacts/{image}/verdicts");
     let asked = Instant::now();
     loop {

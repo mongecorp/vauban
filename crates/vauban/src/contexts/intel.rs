@@ -10,7 +10,7 @@ use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use vauban_composition::contract::COMPONENTS_EXTRACTED;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
-use vauban_intel::application::port::Exposures;
+use vauban_intel::application::port::{AdvisorySets, Exposures};
 use vauban_intel::application::{
     ADVISORIES_PER_PAGE, AffectedBy, ArtefactMatching, ComponentComparison, Dating, ExposurePages,
     ExposureRefresh, rebuild_findings, rematch_advisories, score_advisories_kept_before,
@@ -175,6 +175,7 @@ pub fn screens(screens: &Screens) -> Router {
                 PostgresFindings::new(reads.clone()),
             ),
             PostgresAdvisorySets::new(reads.clone()),
+            PostgresAdvisoryResolution::new(reads.clone()),
             screens.caller(),
         ),
     ))
@@ -265,6 +266,9 @@ pub async fn sync_advisory_feeds(
     durable: &DurableSettings,
     settings: &AdvisorySettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    sets.sync_only(&settings.advisory_feeds).await?;
     if settings.advisory_feeds.is_empty() {
         return Ok(());
     }
@@ -281,8 +285,6 @@ pub async fn sync_advisory_feeds(
         Some(_) => Dating::Downloaded,
         None => Dating::Carried,
     };
-    let pool = durable.pool().await?;
-    let sets = PostgresAdvisorySets::new(pool.clone());
     let report = sync_advisories(
         &sets,
         &sets,

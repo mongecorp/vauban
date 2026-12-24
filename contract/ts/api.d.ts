@@ -2269,6 +2269,11 @@ export interface components {
              * @example 7.8.2
              */
             fixedVersion?: string | null;
+            /**
+             * @description False where its feed is no longer synced: it still counts in the verdict, and nothing updates
+             *     it.
+             */
+            isFeedSynced: boolean;
             /** @description Whether its advisory states a score; absent until the score is read. */
             isScoreStated?: boolean | null;
             /**
@@ -2301,7 +2306,7 @@ export interface components {
             advisorySet: number;
             next?: components["schemas"]["Affordance"] | null;
             /**
-             * @description When the oldest feed's advisories are from; absent before the first sync.
+             * @description When the oldest feed's advisories are from; absent where no feed is synced.
              * @example 2026-12-10T11:46:00Z
              */
             refreshedAt?: string | null;
@@ -3266,6 +3271,11 @@ export interface components {
              * @example 12
              */
             firstFoundIn?: number | null;
+            /**
+             * @description False where the feed is no longer synced: the advisory still counts in verdicts, and nothing
+             *     updates it.
+             */
+            isFeedSynced: boolean;
             /** @description A version that fixes it is published for a component the caller may read of. */
             isFixAvailable: boolean;
             /** @description Whether it states a score; absent until the score is read. */

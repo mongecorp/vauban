@@ -42,9 +42,19 @@ fn start_work(database: &OwnDatabase) -> Running {
     )
 }
 
+/// Runs `maintain` over a Debian feed that names no advisory, which leaves it as old as it was.
 fn maintained(database: &OwnDatabase) {
-    let maintained = database.vauban("maintain").output();
-    let maintained = maintained.expect("vauban maintain runs");
+    let bundle = tempfile::tempdir().expect("a temporary directory");
+    std::fs::create_dir(bundle.path().join("Debian")).expect("a feed directory");
+    let archive = std::fs::File::create(bundle.path().join("Debian/all.zip"));
+    let archive = zip::ZipWriter::new(archive.expect("an archive")).finish();
+    archive.expect("a finished archive");
+    let maintained = database
+        .vauban("maintain")
+        .env("VAUBAN_ADVISORY_FEEDS", "Debian")
+        .env("VAUBAN_ADVISORY_MIRROR", bundle.path())
+        .output()
+        .expect("vauban maintain runs");
     assert!(maintained.status.success(), "{maintained:?}");
 }
 

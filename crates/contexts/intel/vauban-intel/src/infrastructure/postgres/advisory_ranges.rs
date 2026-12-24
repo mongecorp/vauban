@@ -62,7 +62,9 @@ impl EcosystemsHeld for PostgresAdvisoryRanges {
             r#"SELECT asked.ecosystem AS "ecosystem!"
                FROM unnest($1::text[]) AS asked(ecosystem)
                WHERE EXISTS (SELECT FROM advisory_range AS range
-                             WHERE range.ecosystem = asked.ecosystem)"#,
+                             WHERE range.ecosystem = asked.ecosystem
+                               AND range.feed = ANY(ARRAY(SELECT name FROM feed
+                                                          WHERE is_synced)))"#,
             ecosystems,
         )
         .fetch_all(&self.pool)

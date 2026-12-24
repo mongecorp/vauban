@@ -37,7 +37,7 @@ export interface HealthSignal {
 
 function feed(signal: OverviewSignal): string {
   if (signal.ageSeconds === null || signal.ageSeconds === undefined) {
-    return $localize`No advisory feed has synced yet`;
+    return $localize`No feed keeps the advisories up to date`;
   }
   const age = spoken(signal.ageSeconds);
   if (!signal.isBreaching) {

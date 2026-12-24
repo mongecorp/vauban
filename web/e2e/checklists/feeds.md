@@ -18,7 +18,7 @@ does yet.
 | --------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | Not offered           | "This install offers no feeds or destinations to read." | `scenarios/administer-nothing.spec.ts` › "…told there are no feeds or destinations to read" |
 | Refused               | the server's words, or "This is unavailable for now…"   | `scenarios/feeds-states.spec.ts` › "feeds that cannot be read…"                             |
-| No feed synced yet    | "No feed has synced yet."                               | `scenarios/feeds-states.spec.ts` › "an install whose feeds never synced…"                   |
+| No feed synced        | "No feed keeps the advisories up to date."              | `scenarios/feeds-states.spec.ts` › "an install that syncs no feed…"                         |
 | A destination not set | "Not set"                                               | `scenarios/feeds-states.spec.ts` › "a destination this server was not told about…"          |
 
 ## Checks

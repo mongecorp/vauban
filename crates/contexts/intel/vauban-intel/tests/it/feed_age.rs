@@ -21,6 +21,9 @@ impl AdvisorySets for Refreshed {
     async fn commit(&self, _: i64) -> Result<i64, AdvisorySetsError> {
         Ok(0)
     }
+    async fn sync_only(&self, _: &[String]) -> Result<(), AdvisorySetsError> {
+        panic!("reading the feeds takes none off the list")
+    }
     async fn refreshed(&self, _: &str, _: OffsetDateTime) -> Result<(), AdvisorySetsError> {
         Ok(())
     }

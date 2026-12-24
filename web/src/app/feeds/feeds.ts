@@ -59,7 +59,7 @@ const INSTANT = 'yyyy-MM-dd HH:mm';
               } @empty {
                 <tr>
                   <td vbCell colspan="2" class="text-muted-foreground" i18n>
-                    No feed has synced yet.
+                    No feed keeps the advisories up to date.
                   </td>
                 </tr>
               }

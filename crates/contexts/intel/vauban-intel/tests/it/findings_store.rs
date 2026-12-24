@@ -332,12 +332,16 @@ async fn an_advisory_no_longer_found_anywhere_is_no_longer_counted() {
 }
 
 #[tokio::test]
-async fn an_ecosystem_is_held_once_an_advisory_is_filed_under_it() {
+async fn an_ecosystem_is_held_once_a_feed_synced_files_an_advisory_under_it() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let sets = PostgresAdvisorySets::new(pool.clone());
     let set = sets.open().await.unwrap();
-    sets.record(set, &unique("test"), &[advisory_on(&unique("pkg"))])
+    let feed = unique("test");
+    sets.record(set, &feed, &[advisory_on(&unique("pkg"))])
+        .await
+        .unwrap();
+    sets.refreshed(&feed, time::OffsetDateTime::now_utc())
         .await
         .unwrap();
 

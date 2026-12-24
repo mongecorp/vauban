@@ -1,7 +1,7 @@
 //! `/api/artefacts/{digest}/findings`: the advisories that affect what an artefact the caller may
 //! read is made of.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -10,7 +10,7 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
-use vauban_intel::application::port::{AdvisoryReference, CveOfAdvisories};
+use vauban_intel::application::port::{AdvisoryReference, CveOfAdvisories, FeedsNoLongerSynced};
 use vauban_intel::contract::{
     ArtefactFindings, BaseScore, ComparedComponents, Comparison, FindingsUnavailable,
     PublishedFinding, Scoring,
@@ -123,6 +123,13 @@ impl CveOfAdvisories for About {
     }
 }
 
+/// Every feed is synced but Alpine's.
+impl FeedsNoLongerSynced for About {
+    async fn no_longer_synced(&self) -> Result<HashSet<String>, FindingsUnavailable> {
+        Ok(HashSet::from(["Alpine".to_owned()]))
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -192,6 +199,7 @@ async fn answers_each_advisory_affecting_a_component_at_its_path_with_what_fixes
                 "findings": [{
                     "advisory": "GHSA-7fh5-64p2-3v2j",
                     "feed": "GHSA",
+                    "isFeedSynced": true,
                     "component": "pkg:npm/rxjs@7.8.1",
                     "path": "app/node_modules/rxjs/package.json",
                     "severity": "HIGH",

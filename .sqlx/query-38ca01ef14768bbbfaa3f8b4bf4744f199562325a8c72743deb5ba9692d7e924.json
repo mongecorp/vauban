@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name AS feed, last_refreshed_at FROM feed ORDER BY name",
+  "query": "SELECT name AS feed, last_refreshed_at FROM feed WHERE is_synced ORDER BY name",
   "describe": {
     "columns": [
       {
@@ -34,5 +34,5 @@
       false
     ]
   },
-  "hash": "2ea39bd83fb52cbd85f2f2450e951fb7e3caeef3b1a05c9896fc1b02ad35ab87"
+  "hash": "38ca01ef14768bbbfaa3f8b4bf4744f199562325a8c72743deb5ba9692d7e924"
 }

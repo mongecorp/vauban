@@ -28,11 +28,13 @@ test('feeds that cannot be read are said to be unavailable for now', async ({ pa
   });
 });
 
-test('an install whose feeds never synced says no feed has synced yet', async ({ page }) => {
+test('an install that syncs no feed says none keeps the advisories up to date', async ({
+  page,
+}) => {
   await signedIn(page);
   await whileNoFeedHasSynced(async () => {
     await page.goto('/supply/settings/feeds');
-    await expect(page.getByText('No feed has synced yet.')).toBeVisible();
+    await expect(page.getByText('No feed keeps the advisories up to date.')).toBeVisible();
     await expectAccessible(page, 'Feeds, none synced');
   });
 });

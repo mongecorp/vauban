@@ -193,12 +193,14 @@ test.describe('to a person who reads one repository, of more findings than a pag
     await expect(rows(page)).toHaveCount(PER_PAGE);
   });
 
-  test('before any feed synced, the findings say that none has', async ({ page }) => {
+  test('with no feed synced, the findings say that none keeps the advisories up to date', async ({
+    page,
+  }) => {
     await whileNoFeedHasSynced(async () => {
       await page.goto('/supply/findings');
 
-      await expect(page.getByText(/· no feed has synced yet/)).toBeVisible();
-      await expectAccessible(page, 'Findings, before any sync');
+      await expect(page.getByText(/· no feed keeps the advisories up to date/)).toBeVisible();
+      await expectAccessible(page, 'Findings, no feed synced');
     });
   });
 
