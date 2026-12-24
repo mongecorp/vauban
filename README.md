@@ -146,8 +146,8 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused; `release-images` builds what it pushes, with no candidate and no cache a pull request writes. Run by `ci` and before every promotion, with `version-tag`'s refusals |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's and walk the `scenarios` against both |
 | `version-tag <tag>` | refuse any name but `vX.Y.Z[-pre]`, before `release` puts it in a command |
-| `release-images <tag>` | CI on `main` and on a version tag: build this tree's images and push them under `tag`, with the Actions cache, which pull requests read but never write |
-| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images` under the commit or the version, the chart pushed to GHCR, then all three signed and verified offline. A pull request's candidate is never promoted. Argo CD rolls out `main`'s |
+| `release-images <tag> <version>` | CI on `main` and on a version tag: build this tree's images, told their version and commit, and push them under `tag`, with the Actions cache, which pull requests read but never write |
+| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images` under the commit or the version, refused unless binary, images and chart name the same version (`versions-agree`), the chart pushed to GHCR, then all three signed and verified offline. A pull request's candidate is never promoted. Argo CD rolls out `main`'s |
 | `prune-candidates` | nightly: delete candidate images nobody has pushed to for 14 days |
 | `secret-check [range]` | the commits in `range` scanned for a secret by gitleaks: every branch's by default, nightly; a pull request's own commits (`origin/main..HEAD`) in `ci` |
 | `secret-check-test` | what `secret-check` refuses and passes, against throwaway repositories. Run by `ci` |
@@ -558,7 +558,9 @@ curl -sI https://vauban.example.com/ | grep -iE '^(strict-transport-security|con
 ### Running the images without the chart
 
 Two images make an install: `vauban`, one binary whose command says what it runs, and `vauban-web`,
-the web interface. Both listen on port 8080 and run as an unprivileged user.
+the web interface. Both listen on port 8080 and run as an unprivileged user. Each names its version and
+its commit in its `org.opencontainers.image.version` and `org.opencontainers.image.revision` labels;
+`vauban --version` answers both.
 
 | Command | Runs | Listens |
 | --- | --- | --- |
@@ -1310,7 +1312,9 @@ an error naming it, since changing kind would touch what it holds.
 
 A repository left out of the list is retired when the list is applied, never deleted: it keeps what it
 holds and still serves pulls, but refuses pushes, deletions and promotions, and retention leaves it
-alone. Declaring it again returns it to service. Both are audited.
+alone. A remote one, and whatever is below it with no line of its own, asks its upstream nothing more:
+what it doesn't hold is not found. Declaring it again returns it to service, and it fetches as before.
+Both are audited.
 
 Only a repository declared `immutable` can be promoted into.
 Promoting a multi-arch image judges every image its index lists, for the target: one refused refuses
@@ -1351,9 +1355,23 @@ repository's name:
 ```
 
 It takes `read`, `write`, `promote`, `waive` and `set-policy`, and is applied with the list, as
-the list's own grants are. Both are read whole before anything is written, and nothing is applied
-when either is wrong: a key the file does not know, rights on a repository the list does not
-declare, or a repository given rights both on its line and in the file, each refused by name.
+the list's own grants are. A group of people is declared once there, and named with `@` wherever a
+principal can be, in the file or on a repository's line:
+
+```json
+{"groups": {"backend": ["ana", "ben"]},
+ "repositories": {"web": {"read": ["@backend", "ci"]}, "api": {"write": ["@backend"]}}}
+```
+
+Applying gives each member what its groups are granted, and takes back from whoever left a group
+what only the group gave them. A group holds names, not groups. A member nobody holds the name of
+yet receives what the group is granted once somebody does, as any name the list grants does, and a
+member named as no principal could be, or a group named but not declared, refuses the whole
+declaration.
+
+The list and the file are read whole before anything is written, and nothing is applied when
+either is wrong: a key the file does not know or names twice, rights on a repository the list does
+not declare, or a repository given rights both on its line and in the file, each refused by name.
 `anonymous-read` stays with the repository's rules. Wherever the list is applied, the file goes
 with it: a list applied without the file takes back every right the file gave.
 
@@ -1476,9 +1494,9 @@ helm push web-1.0.0.tgz oci://vauban.example/charts
 ```
 
 Where the repository enforces a policy that wants its components known, as the default one does, push
-it, attach its SBOM, sign the SBOM, then push the chart again. The first push is refused, and names the
-chart's digest; `oras attach` answers the SBOM's. `helm push` and `oras` sign in to the registry with a
-token first, and the repository trusts whoever signs the SBOM:
+it, attach its SBOM, sign the SBOM as a signer the repository trusts, then push the chart again. The
+first push is refused, and names the chart's digest; `oras attach` answers the SBOM's; and the last push
+goes through once Vauban has verified the signature, a few seconds later:
 
 ```sh
 helm push web-1.0.0.tgz oci://vauban.example/charts

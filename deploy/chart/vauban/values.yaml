@@ -98,12 +98,15 @@ registry:
   # deleted.
   repositories: []
   # Who may do what on the repositories the list declares, by name, applied with it, e.g.
+  #   groups:
+  #     backend: [ana, ben]
   #   repositories:
   #     team/app:
-  #       read: [jordan, ci]
+  #       read: ["@backend", ci]
   #       write: [ci]
-  # Each of `read`, `write`, `promote`, `waive` and `set-policy` lists principals or service
-  # accounts. A repository given rights on its line in `repositories` is given none here.
+  # Each of `read`, `write`, `promote`, `waive` and `set-policy` lists principals, service
+  # accounts or `@` and a group `groups` declares. A repository given rights on its line in
+  # `repositories` is given none here.
   access: {}
   # The keys /v2/token signs bearer tokens with: `id=base64` pairs, comma-separated.
   signingKeysSecret:

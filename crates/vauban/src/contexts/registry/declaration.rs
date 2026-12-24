@@ -4,7 +4,8 @@ use std::path::Path;
 
 use sqlx::PgPool;
 use vauban_identity::application::{
-    Grants, Holder, LocalAuthorisation, declare_repository_grants, declared_access,
+    Grants, Holder, LocalAuthorisation, declare_repository_grants, declared_access, expanded,
+    undeclared_groups,
 };
 use vauban_identity::domain::AccessDeclaration;
 use vauban_identity::infrastructure::audit::PostgresAudit;
@@ -66,8 +67,7 @@ pub async fn apply_repository_declaration(
     }
     grants.forget_awaited_beyond(&ids).await?;
     for (repository, id) in declared.iter().zip(ids) {
-        let rights = access.rights_on(&repository.name.to_string());
-        declare_grants(&grants, Resource::repository(id), repository, rights).await?;
+        declare_grants(&grants, Resource::repository(id), repository, access).await?;
     }
     drop(turn);
     Ok(())
@@ -99,6 +99,32 @@ fn matched(
         return Err(format!(
             "`{}` is given rights on its line and in the access declaration; nothing applied",
             twice.name
+        )
+        .into());
+    }
+    let named: Vec<Holder> = declared
+        .iter()
+        .flat_map(|repository| {
+            let rights = access.rights_on(&repository.name.to_string()).to_vec();
+            repository
+                .grants
+                .iter()
+                .cloned()
+                .chain(rights)
+                .collect::<Vec<_>>()
+        })
+        .flat_map(|(_, names)| names.into_iter().map(Holder::Named))
+        .collect();
+    let undeclared = undeclared_groups(access, &named);
+    if !undeclared.is_empty() {
+        return Err(format!(
+            "the declaration grants to {}, which the access declaration does not declare; \
+             nothing applied",
+            undeclared
+                .iter()
+                .map(|group| format!("`{group}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
         )
         .into());
     }
@@ -143,8 +169,9 @@ async fn declare_grants(
     grants: &PostgresGrants,
     repository: Resource,
     declared: &RepositoryDeclaration,
-    rights: &[(Action, Vec<String>)],
+    access: &AccessDeclaration,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let rights = access.rights_on(&declared.name.to_string());
     let mut holders: Vec<(Action, Holder)> = declared
         .grants
         .iter()
@@ -158,6 +185,7 @@ async fn declare_grants(
     if declared.is_anonymous_readable {
         holders.push((Action::Read, Holder::Anyone));
     }
+    let holders = expanded(access, &holders);
     let unheld = declare_repository_grants(grants, repository, &holders).await?;
     for name in unheld {
         eprintln!(

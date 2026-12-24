@@ -28,6 +28,12 @@ The chart is published at `oci://ghcr.io/mongecorp/charts/vauban`. A version tag
 publishes chart `X.Y.Z`; every commit on `main` publishes `X.Y.Z-main.N`. The chart's version
 names the images it installs: install a chart version, never an image tag of your own.
 
+What runs says its version and the commit it was built from:
+
+```sh
+kubectl -n vauban exec deployment/vauban-serve -- vauban --version
+```
+
 ## Installing
 
 `examples/first-install.yaml` is a complete first install: the web interface, sign-in and the
@@ -208,8 +214,11 @@ Promote an image you can't fetch again first: what another repository holds of i
 
 Who may do what on those repositories can be given in `registry.access` instead of on each line:
 `registry.access.repositories.<name>` lists the principals for each of `read`, `write`, `promote`,
-`waive` and `set-policy`. A repository given rights on its line is given none there. The Job reads it
-as a file, from the ConfigMap `vauban-access`, and refuses the whole declaration, applying nothing,
+`waive` and `set-policy`, and `registry.access.groups.<name>` declares a group of people once, named
+`@<name>` there or on a line. A repository given rights on its line is given none there. An image
+that predates groups refuses an access file declaring one, and applies nothing; one applying a line
+that names `@<name>` takes it for a name nobody holds, and takes back what the group gave on that
+repository. The Job reads it as a file, from the ConfigMap `vauban-access`, and refuses the whole declaration, applying nothing,
 when the two do not match. Rights moved from the lines into `registry.access` are taken back by an
 older chart's Job or an older image applying the list, which reads the lines alone: roll back by
 putting them back on the lines first, or roll forward.

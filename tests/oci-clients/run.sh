@@ -2,8 +2,8 @@
 # podman and Helm, unmodified, against `serve` with `work` beside it: each signs in with a token and
 # pushes, then pulls back what it pushed; where components must be known, Helm pushes a chart once its
 # SBOM is attached and signed; and where a signature is required, podman is refused an unsigned image
-# and prints why and the page to open. Real installs use TLS: the plain HTTP both are
-# let use here is the test's alone.
+# and Helm an unsigned chart, each printing why and the page to open. Real installs use TLS: the plain
+# HTTP both are let use here is the test's alone.
 
 set -euo pipefail
 
@@ -155,6 +155,21 @@ done
 for told in "rule \`${RULE}\`" "It is unsigned" "${VAUBAN_PUBLIC_URL}/supply/denials/dn_"; do
   grep -qF "${told}" "${WORK}/refused" ||
     { cat "${WORK}/refused" >&2; tail -n 20 "${WORK}/work.log" >&2; fail "podman did not print: ${told}"; }
+done
+tail -n 1 "${WORK}/refused"
+
+echo "→ there, Helm is refused an unsigned chart too, told why and where to look"
+mkdir -p "${WORK}/refused-chart"
+for _ in $(seq 60); do
+  ! helm pull --plain-http --version 1.0.0 --destination "${WORK}/refused-chart" \
+    "oci://${REGISTRY}/${GUARDED_CHARTS}" > "${WORK}/refused" 2>&1 ||
+    fail "Helm pulled an unsigned chart where a signature is required"
+  ! grep -q "refused by policy" "${WORK}/refused" || break
+  sleep 1
+done
+for told in "rule \`${RULE}\`" "It is unsigned" "${VAUBAN_PUBLIC_URL}/supply/denials/dn_"; do
+  grep -qF "${told}" "${WORK}/refused" ||
+    { cat "${WORK}/refused" >&2; tail -n 20 "${WORK}/work.log" >&2; fail "Helm did not print: ${told}"; }
 done
 tail -n 1 "${WORK}/refused"
 

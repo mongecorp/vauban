@@ -113,7 +113,7 @@ impl<U: MavenUpstream, K: RemoteMavenVersions> MavenPullThrough<U, K> {
     /// The versions the remote `repository` answers its upstream lists for `group`'s `artifact`:
     /// those it kept while younger than the bound, else its upstream's read again and kept, or
     /// what it kept however old when its upstream fails it; none for a repository that is no
-    /// remote.
+    /// remote, or a retired one.
     pub(super) async fn versions(
         &self,
         repositories: &impl Repositories,
@@ -121,7 +121,7 @@ impl<U: MavenUpstream, K: RemoteMavenVersions> MavenPullThrough<U, K> {
         group: &str,
         artifact: &str,
     ) -> Result<Option<KeptUpstreamVersions>, MavenPullThroughFailed> {
-        let Some(remote) = repository.upstream() else {
+        let Some(remote) = repository.fetches_from() else {
             return Ok(None);
         };
         let name = repository.name();
@@ -225,7 +225,7 @@ fn kept_error(error: impl std::error::Error + Send + Sync + 'static) -> MavenPul
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PulledFile {
     Held,
-    /// The repository has no upstream, or its upstream holds no such file.
+    /// The repository fetches from no upstream, or its upstream holds no such file.
     NotUpstream,
 }
 
@@ -261,7 +261,7 @@ pub async fn pull_through(
     coordinates: &MavenCoordinates,
     largest: u64,
 ) -> Result<PulledFile, MavenPullThroughFailed> {
-    let Some(remote) = repository.upstream() else {
+    let Some(remote) = repository.fetches_from() else {
         return Ok(PulledFile::NotUpstream);
     };
     let path = coordinates.path();
