@@ -654,8 +654,11 @@ renew it, or stop naming it, when a release brings a newer one.
 
 The policy is one TOML text, under **Policy as text** on the Policies screen, or through
 `/api/policy`. Each rule is a `[[rules]]` table: an `id` of your choosing, the `rule` itself, and
-`disabled_for`, the repositories that do not inherit it, if any. `author` and `modified_at` must be
-there, but are not taken from the text: whoever saves a changed rule becomes its author, then.
+`disabled_for`, the repositories that do not inherit it, if any. Name a repository as it is declared:
+nothing reached under it inherits the rule either, so `hub` covers `hub/library/nginx`, while
+`hub/library/nginx` covers that image alone. What a virtual repository serves is still judged where a
+member enforces policy, unless the rule is disabled for that member too. `author` and `modified_at`
+must be there, but are not taken from the text: whoever saves a changed rule becomes its author, then.
 Paste a rule below those in the text and choose **Save…**: what the draft would refuse is shown
 before it is in force.
 

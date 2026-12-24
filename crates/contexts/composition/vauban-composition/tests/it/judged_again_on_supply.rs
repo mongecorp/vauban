@@ -1,6 +1,6 @@
 //! An artefact Vauban could not read is announced undetermined again when an SBOM is supplied for
-//! it or deleted, so policy judges it again; once for each change, and never for an artefact whose
-//! composition is known.
+//! it, signed or deleted, so policy judges it again; once for each change, and never for an
+//! artefact whose composition is known.
 
 use crate::support;
 
@@ -15,7 +15,8 @@ use vauban_composition::contract::{ArtefactCompositions, COMPOSITION_UNDETERMINE
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{
     ArtefactIngestedHandler, PostgresCompositionRecords, SbomHoldingsChangedHandler,
-    StoredImageManifests, StoredLayerTraversal, SuppliedSbomSettling, TemporaryRpmSqlite,
+    SbomProvenanceChangedHandler, StoredImageManifests, StoredLayerTraversal, SuppliedSbomSettling,
+    TemporaryRpmSqlite,
 };
 use vauban_outbox::Handler;
 use vauban_registry::contract::{ArtefactHoldings, ArtefactIngested, Holding, HoldingsError};
@@ -144,6 +145,32 @@ async fn holdings_changed(
 ) {
     SbomHoldingsChangedHandler::new(holdings, PostgresCompositionRecords::new(pool.clone()))
         .handle(&json!({ "digest": digest.to_string() }))
+        .await
+        .expect("the delivery is handled");
+}
+
+/// Provenance telling composition that it kept something of `digest`'s provenance, at `revision`.
+async fn provenance_changed(
+    holdings: impl ArtefactHoldings + 'static,
+    pool: &PgPool,
+    digest: &Digest,
+    revision: i64,
+) {
+    provenance_announced(
+        holdings,
+        pool,
+        json!({ "artefact": digest.to_string(), "revision": revision }),
+    )
+    .await;
+}
+
+async fn provenance_announced(
+    holdings: impl ArtefactHoldings + 'static,
+    pool: &PgPool,
+    payload: Value,
+) {
+    SbomProvenanceChangedHandler::new(holdings, PostgresCompositionRecords::new(pool.clone()))
+        .handle(&payload)
         .await
         .expect("the delivery is handled");
 }
@@ -466,4 +493,136 @@ async fn an_sbom_deleted_while_its_artefact_is_held_nowhere_moves_the_artefact_s
     holdings_changed(HeldOnly(Vec::new()), &pool, &pushed.sbom).await;
 
     assert!(facts_version(&pool, &pushed.image).await > before);
+}
+
+#[tokio::test]
+async fn an_sbom_signed_once_supplied_announces_its_artefact_undetermined_again() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    let before = facts_version(&pool, &pushed.image).await;
+
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 3);
+    assert!(facts_version(&pool, &pushed.image).await > before);
+}
+
+#[tokio::test]
+async fn an_sbom_s_signature_announced_twice_announces_its_artefact_once() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+    let before = facts_version(&pool, &pushed.image).await;
+
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+
+    assert_eq!(
+        (
+            undetermined(&pool, &pushed.image).await.len(),
+            facts_version(&pool, &pushed.image).await
+        ),
+        (3, before)
+    );
+}
+
+#[tokio::test]
+async fn a_signature_withdrawn_from_an_sbom_after_it_counted_announces_its_artefact_again() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 11).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 4);
+}
+
+#[tokio::test]
+async fn an_sbom_signed_for_an_artefact_whose_composition_is_known_announces_nothing() {
+    let pool = pool().await;
+    let pushed = readable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 0);
+}
+
+#[tokio::test]
+async fn an_sbom_signed_once_deleted_announces_nothing() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    holdings_changed(sbom_deleted(&pushed), &pool, &pushed.sbom).await;
+
+    provenance_changed(sbom_deleted(&pushed), &pool, &pushed.sbom, 10).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 3);
+}
+
+#[tokio::test]
+async fn an_artefact_s_own_signature_announces_nothing_of_it() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    provenance_changed(both_held(&pushed), &pool, &pushed.image, 10).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 2);
+}
+
+#[tokio::test]
+async fn an_sbom_s_signature_announced_without_its_revision_announces_its_artefact() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    provenance_announced(
+        both_held(&pushed),
+        &pool,
+        json!({ "artefact": pushed.sbom.to_string() }),
+    )
+    .await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 3);
+}
+
+#[tokio::test]
+async fn an_sbom_signed_before_its_supply_is_delivered_is_announced_by_its_supply() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_signature_replayed_after_one_announced_without_its_revision_announces_nothing_more() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+    provenance_announced(
+        both_held(&pushed),
+        &pool,
+        json!({ "artefact": pushed.sbom.to_string() }),
+    )
+    .await;
+
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 4);
 }
