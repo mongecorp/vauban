@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
+import { FitsTheWindow, StaysInView } from '@shared/dialog-fit';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
 import { RefusalFacts, RefusalFields } from '@shared/refusal-facts';
@@ -30,6 +31,8 @@ export type PromotionRefusal = Problem &
 @Component({
   selector: 'vb-promotion-dialog',
   imports: [
+    FitsTheWindow,
+    StaysInView,
     HlmButtonImports,
     HlmDialogImports,
     HlmInputImports,
@@ -42,7 +45,7 @@ export type PromotionRefusal = Problem &
     <hlm-dialog [state]="isAsking() ? 'open' : 'closed'" (closed)="cancelled.emit()">
       <ng-template hlmDialogPortal>
         @if (isAsking()) {
-          <hlm-dialog-content [showCloseButton]="false">
+          <hlm-dialog-content [showCloseButton]="false" vbFitsTheWindow>
             <hlm-dialog-header>
               <h2 hlmDialogTitle i18n>Promote from {{ from() }} into {{ target() }}?</h2>
               <p hlmDialogDescription i18n>
@@ -86,7 +89,7 @@ export type PromotionRefusal = Problem &
                 }
               </div>
             }
-            <hlm-dialog-footer>
+            <hlm-dialog-footer vbStaysInView>
               <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>

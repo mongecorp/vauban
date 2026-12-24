@@ -31,5 +31,6 @@ does yet.
 | A denial announces all five of its fields                             |        |      |
 | Live regions announce updates once, not on every poll                 |        |      |
 | Zoom to 200% loses no content or function                             |        |      |
+| A dialog at 320 × 568 px scrolls, and keeps its buttons in view       |        |      |
 
 **Notes**

@@ -1,22 +1,23 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
+import { FitsTheWindow, StaysInView } from '@shared/dialog-fit';
 
 /** Asks before an action that cannot be undone: what it is, what it ends, and the action itself. */
 @Component({
   selector: 'vb-confirmation',
-  imports: [HlmButtonImports, HlmDialogImports],
+  imports: [FitsTheWindow, StaysInView, HlmButtonImports, HlmDialogImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="isAsking() ? 'open' : 'closed'" (closed)="cancelled.emit()">
       <ng-template hlmDialogPortal>
         @if (isAsking()) {
-          <hlm-dialog-content [showCloseButton]="false">
+          <hlm-dialog-content [showCloseButton]="false" vbFitsTheWindow>
             <hlm-dialog-header>
               <h2 hlmDialogTitle>{{ question() }}</h2>
               <p hlmDialogDescription>{{ consequence() }}</p>
             </hlm-dialog-header>
-            <hlm-dialog-footer>
+            <hlm-dialog-footer vbStaysInView>
               <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>
