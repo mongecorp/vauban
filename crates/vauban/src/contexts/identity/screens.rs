@@ -359,6 +359,7 @@ fn administration(screens: &Screens, sign_in: &SignIn) -> Router {
         sign_in.passwords.clone(),
         screens.authorisation(),
         screens.audit.clone(),
+        screens.directory(),
     );
     let access = match sign_in.public_url() {
         Some(public_url) => access.linking_at(public_url),
