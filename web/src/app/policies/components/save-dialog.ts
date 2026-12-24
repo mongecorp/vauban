@@ -80,7 +80,7 @@ type Problem = components['schemas']['Problem'];
                   }
                   @if (impact.refusedElsewhere; as elsewhere) {
                     <li i18n>
-                      {{ elsewhere.artefacts }} in
+                      {{ elsewhere.artefacts }} refused in
                       {elsewhere.repositories, plural,
                         =1 {1 repository}
                         other {{{ elsewhere.repositories }} repositories}
