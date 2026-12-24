@@ -31,6 +31,7 @@ fn unsigned_facts() -> ArtefactFacts {
         repository: "team/app".to_owned(),
         waivers: vec![],
         composition: CompositionQuality::Complete,
+        is_composed: true,
         findings: vec![],
         occurrences: vec![],
         signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),

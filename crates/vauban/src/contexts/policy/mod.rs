@@ -1,7 +1,9 @@
 //! Policy: how an artefact is judged, for every entry point that asks.
 
 use sqlx::PgPool;
-use vauban_composition::infrastructure::{PostgresCompositionRecords, StoredAwaitedCompositions};
+use vauban_composition::infrastructure::{
+    PostgresCompositionRecords, RememberedSbomSubjects, StoredAwaitedCompositions,
+};
 use vauban_intel::application::ClaimsMatching;
 use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings,
@@ -120,14 +122,22 @@ pub fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging 
     }
 }
 
-/// What provenance read as attached to an image, and where the registry holds that image.
+/// What provenance read as attached to an image, the image an SBOM pushed as a referrer is about,
+/// and where the registry holds that image.
 pub fn read_attachments(
     pool: &PgPool,
-) -> ReadAttachments<PostgresProvenance, PostgresArtefactHoldings, PostgresPlacements> {
+    manifests: InstalledManifests,
+) -> ReadAttachments<
+    PostgresProvenance,
+    PostgresArtefactHoldings,
+    PostgresPlacements,
+    RememberedSbomSubjects<InstalledManifests, PostgresCompositionRecords>,
+> {
     ReadAttachments::new(
         PostgresProvenance::new(pool.clone()),
         PostgresArtefactHoldings::new(pool.clone()),
         PostgresPlacements::new(pool.clone()),
+        RememberedSbomSubjects::new(manifests, PostgresCompositionRecords::new(pool.clone())),
     )
 }
 
