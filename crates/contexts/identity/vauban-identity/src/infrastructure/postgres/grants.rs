@@ -19,6 +19,16 @@ impl PostgresGrants {
 }
 
 impl Grants for PostgresGrants {
+    async fn is_service_account(&self, principal: PrincipalId) -> Result<bool, IdentityStoreError> {
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM principal WHERE id = $1 AND kind = 'service') AS "is_service!""#,
+            principal.as_uuid()
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(store_error)
+    }
+
     async fn held(&self, grants: &[Grant]) -> Result<Vec<bool>, IdentityStoreError> {
         let principals: Vec<_> = grants
             .iter()

@@ -341,6 +341,128 @@ async fn appointing_a_name_nobody_holds_the_install_s_administrator_says_nobody_
 }
 
 #[tokio::test]
+async fn a_service_account_is_refused_as_the_install_s_administrator_saying_it_is_no_person() {
+    use vauban_identity::application::{Principals, appoint_install_administrator};
+    use vauban_identity::infrastructure::postgres::PostgresPrincipals;
+
+    let pool = pool().await;
+    let principals = PostgresPrincipals::new(pool.clone());
+    let name = format!("ci-{}", uuid::Uuid::now_v7().simple())
+        .parse()
+        .unwrap();
+    principals.create_service(&name).await.unwrap();
+
+    let appointed =
+        appoint_install_administrator(&principals, &PostgresGrants::new(pool), &name).await;
+
+    assert_eq!(
+        appointed.map_err(|error| error.to_string()),
+        Err(format!(
+            "the identity store failed: `{name}` is a service account, and the install's administrator is a person"
+        ))
+    );
+}
+
+/// A service account newly created, holding each of `held` by a grant of its own.
+async fn service_account_holding(pool: &PgPool, held: &[(Action, Resource)]) -> PrincipalId {
+    use vauban_identity::application::Principals;
+    use vauban_identity::infrastructure::postgres::PostgresPrincipals;
+
+    let principals = PostgresPrincipals::new(pool.clone());
+    let name = format!("ci-{}", uuid::Uuid::now_v7().simple())
+        .parse()
+        .unwrap();
+    principals.create_service(&name).await.unwrap();
+    let account = principals.service_named(&name).await.unwrap().unwrap();
+    let grants = PostgresGrants::new(pool.clone());
+    for (action, resource) in held {
+        grants
+            .give(&Grant::new(account, *action, *resource).unwrap())
+            .await
+            .unwrap();
+    }
+    account
+}
+
+#[tokio::test]
+async fn a_service_account_never_administers_the_install_whatever_it_holds() {
+    let pool = pool().await;
+    let held = [(Action::Administer, Resource::install())];
+    let account = service_account_holding(&pool, &held).await;
+
+    let decision = LocalAuthorisation::new(PostgresGrants::new(pool))
+        .check(account, Action::Administer, Resource::install())
+        .await
+        .unwrap();
+
+    assert_eq!(decision.outcome(), Outcome::Denied);
+}
+
+#[tokio::test]
+async fn a_service_account_never_sets_the_install_s_policy_whatever_it_holds() {
+    let pool = pool().await;
+    let held = [(Action::SetPolicy, Resource::install())];
+    let account = service_account_holding(&pool, &held).await;
+
+    let decision = LocalAuthorisation::new(PostgresGrants::new(pool))
+        .check(account, Action::SetPolicy, Resource::install())
+        .await
+        .unwrap();
+
+    assert_eq!(decision.outcome(), Outcome::Denied);
+}
+
+#[tokio::test]
+async fn a_service_account_still_reads_and_sets_the_policy_of_a_repository_granted_it() {
+    let pool = pool().await;
+    let repository = Resource::repository(uuid::Uuid::now_v7());
+    let held = [(Action::Read, repository), (Action::SetPolicy, repository)];
+    let account = service_account_holding(&pool, &held).await;
+    let authorisation = LocalAuthorisation::new(PostgresGrants::new(pool));
+
+    let read = authorisation
+        .check(account, Action::Read, repository)
+        .await
+        .unwrap();
+    let set = authorisation
+        .check(account, Action::SetPolicy, repository)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (read.outcome(), set.outcome()),
+        (Outcome::Permitted, Outcome::Permitted)
+    );
+}
+
+#[tokio::test]
+async fn a_service_account_asked_about_the_install_and_a_repository_at_once_sets_only_the_repository_s_policy()
+ {
+    let pool = pool().await;
+    let repository = Resource::repository(uuid::Uuid::now_v7());
+    let held = [
+        (Action::SetPolicy, Resource::install()),
+        (Action::SetPolicy, repository),
+    ];
+    let account = service_account_holding(&pool, &held).await;
+
+    let decisions = LocalAuthorisation::new(PostgresGrants::new(pool))
+        .check_among(
+            account,
+            Action::SetPolicy,
+            &[Resource::install(), repository],
+        )
+        .await
+        .unwrap();
+
+    let outcomes: Vec<Outcome> = decisions
+        .iter()
+        .map(|decision| decision.outcome())
+        .collect();
+    assert_eq!(outcomes, [Outcome::Denied, Outcome::Permitted]);
+}
+
+#[tokio::test]
 async fn administering_the_install_does_not_by_itself_allow_setting_its_policy() {
     let grants = PostgresGrants::new(pool().await);
     let administrator = PrincipalId::from_uuid(uuid::Uuid::now_v7());
