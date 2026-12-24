@@ -163,8 +163,9 @@ until their replacements are ready. If `serve` is down on every node, point the 
 `helm upgrade --reuse-values --set image.registry=ghcr.io/mongecorp`.
 
 If Vauban refuses an image it needs itself, turn enforcement off on the **vauban-images** page: that
-takes effect at the next pull and needs no new pod. When no `serve` answers either, point the chart
-back as above. The denial the refused pull names says what to correct before turning it on again.
+takes effect at the next pull and needs no new pod. An upgrade whose new pods are refused leaves the
+old ones running, so that is enough; only when no `serve` answers, point the chart back as above.
+The denial the refused pull names says what to correct before turning enforcement on again.
 
 ### Requiring their signature and provenance
 
@@ -181,11 +182,12 @@ that nothing the install runs on is refused on the way.
        - "vauban-images=ghcr.io/mongecorp;read=cluster;read=operator;set-policy=operator"
    ```
 
-2. Sign in to the API, up to where the policy is saved as `policy.toml`, as "Writing a policy" in the
-   project's README shows. The steps below use its `session` file and `$VAUBAN`.
+2. Sign in to the API, up to where the policy is read, as "Writing a policy" in the project's README
+   shows. The steps below use its `session` file and `$VAUBAN`.
 
-3. Trust the workflow for every release, and by name what a release's trust leaves out: the tag of
-   each pre-release the install runs, or `refs/heads/main` for a chart published from `main`:
+3. Trust the workflow for every release, and by name, after `--args`, what that leaves out: `main`
+   if the install follows the charts published from it, and the tag of each pre-release it runs. Keep
+   those that apply:
 
    ```sh
    jq -n '
@@ -193,23 +195,24 @@ that nothing the install runs on is refused on the way.
      | "https://token.actions.githubusercontent.com" as $issuer
      | {signers: ([{$workflow, $issuer}]
          + ($ARGS.positional | map({identity: "\($workflow)@\(.)", $issuer})))}' \
-     --args refs/tags/v1.4.0-rc.1 > trust.json
-   curl --fail-with-body --cookie session -D trusted "$VAUBAN/api/repository-trust/vauban-images"
+     --args refs/heads/main refs/tags/v1.4.0-rc.1 > trust.json
+   curl --fail-with-body --cookie session -o trusted.json -w '%header{etag}' \
+     "$VAUBAN/api/repository-trust/vauban-images" > etag
    curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" \
-     -H "If-Match: $(sed -n 's/^etag: *//ip' trusted | tr -d '\r')" \
+     -H "If-Match: $(cat etag)" \
      --json @trust.json "$VAUBAN/api/repository-trust/vauban-images"
    ```
 
-   Do it again before upgrading to another pre-release, naming both after `--args`: a declaration
-   replaces the one before, and the pods still running the old one may have to pull it.
+   Do it again before upgrading to another pre-release, naming both: a declaration replaces the one
+   before, and the pods still running the old one may have to pull it.
 
-4. Add both rules to the policy, leaving out the other repositories that enforce it. The provenance
-   rule names the builder and no `source`, which is another at each release:
+4. Write both rules, leaving out every other repository. The provenance rule names the builder and no
+   `source`, which is another at each release:
 
    ```sh
-   OTHERS=$(curl --fail-with-body --cookie session "$VAUBAN/api/repositories?enforcement=enabled" \
+   OTHERS=$(curl --fail-with-body --cookie session "$VAUBAN/api/repositories" \
      | jq -c '[.repositories[].name | select(. != "vauban-images")]')
-   cat >> policy.toml <<RULES
+   cat > rules.toml <<RULES
 
    [[rules]]
    id = "vauban-signed"
@@ -225,13 +228,38 @@ that nothing the install runs on is refused on the way.
    disabled_for = $OTHERS
    rule = { kind = "provenance_required", builder = "https://github.com/actions/runner/github-hosted" }
    RULES
-   curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" -H 'Content-Type: text/plain' \
-     -H "If-Match: $(sed -n 's/^etag: *//ip' headers | tr -d '\r')" \
-     --data-binary @policy.toml "$VAUBAN/api/policy"
-   rm session headers trusted
    ```
 
-5. Open the **vauban-images** page: it says how many of the images held there enforcement would
+   The API lists only the repositories you may read: add to both `disabled_for` any other that
+   `registry.repositories` declares, by the name before its first `=` or `;`.
+
+5. Ask what these two alone would refuse, which puts nothing in force. It counts what every
+   repository holds, those you may not read included:
+
+   ```sh
+   PREVIEW=$(curl --fail-with-body --cookie session -H "Origin: $VAUBAN" \
+     -H 'Content-Type: text/plain' --data-binary @rules.toml "$VAUBAN/api/policy-previews" \
+     | jq -r .links.self.href)
+   until curl --fail-with-body --cookie session "$VAUBAN$PREVIEW" > preview.json \
+     && jq -e .isComplete preview.json; do sleep 2; done
+   jq .refusedByRepository preview.json
+   ```
+
+   If it names another repository than `vauban-images`, add that one to both `disabled_for` in
+   `rules.toml` and ask again. Then put them in force beside the rules there are:
+
+   ```sh
+   curl --fail-with-body --cookie session -o policy.json -w '%header{etag}' "$VAUBAN/api/policy" > etag
+   (jq -r .text policy.json; cat rules.toml) > policy.toml
+   curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" -H 'Content-Type: text/plain' \
+     -H "If-Match: $(cat etag)" \
+     --data-binary @policy.toml "$VAUBAN/api/policy"
+   rm session etag
+   ```
+
+   A repository declared later inherits both rules until it is added to them too.
+
+6. Open the **vauban-images** page: it says how many of the images held there enforcement would
    refuse, and by which rule. The artefacts list, narrowed to that repository and to non-compliant,
    names them. Once none the install runs is among them, turn enforcement on.
 
