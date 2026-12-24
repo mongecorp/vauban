@@ -671,7 +671,8 @@ public authorities; `SSL_CERT_DIR` keeps those of the image.
 
 Every image and chart that `main` or a version tag publishes is signed keyless by this
 repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as OCI referrers.
-Each verifies with egress blocked, as `just release-verify` checks after every publish:
+Each verifies with egress blocked, as `just release-verify` checks after every publish. Use cosign 3.1.7
+or later, which that check runs:
 
 ```sh
 cosign verify --trusted-root tests/release/trusted_root.json \
@@ -1392,6 +1393,15 @@ their name out of the declaration when they leave for good.
 
 The tokens of service accounts are not theirs and keep working: revoke any they could have
 copied, and issue new ones. A service account itself has no access to end.
+
+### Pushing a chart with Helm
+
+Helm adds the chart's name to the address it pushes to, so declare a repository whose name ends in it:
+with `charts/web` declared, the chart `web` is pushed by
+
+```sh
+helm push web-1.0.0.tgz oci://vauban.example/charts
+```
 
 ### Connecting npm, pnpm and Yarn
 
