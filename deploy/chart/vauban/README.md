@@ -147,6 +147,15 @@ answering for `stopDelaySeconds` (5 s), so the ingress or gateway stops sending 
 yours notices a stopped pod later, raise `stopDelaySeconds`, or a client may see a request fail
 during a rollout.
 
+Back up first, as the repository's README shows under
+[Backing up and restoring](https://github.com/mongecorp/vauban#backing-up-and-restoring). To go back to
+the release before, use `helm rollback`: the schema stays as it is. Each release's migrations keep the
+release just before it working, `maintain` included, and none earlier: going back further means restoring.
+
+Installing the earlier chart instead is refused by its migrate hook, while the running release keeps
+serving. A GitOps tool goes back that way, by a revert in Git or by Argo CD's own rollback: put the newer
+version back in Git.
+
 Upgrade while no database backup is running. A migration that alters a table waits for the
 transactions open on it, 2 s at a time so that pulls go on, and the hook gives up within Helm's
 default five minutes. The migrate Job's log then names the migration: it changed nothing, so upgrade
