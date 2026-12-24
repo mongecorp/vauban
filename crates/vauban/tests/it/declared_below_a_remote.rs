@@ -241,7 +241,7 @@ async fn goes_on_trusting_them_once_its_remote_trusts_nobody() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn trusts_nobody_when_declared_before_an_image_was_held() {
+async fn trusts_whom_its_remote_does_when_declared_before_an_image_was_held() {
     let held = Held::not_yet_but_signed().await;
 
     held.declares(&[
@@ -249,24 +249,128 @@ async fn trusts_nobody_when_declared_before_an_image_was_held() {
         held.path("enforce;read=holder"),
     ]);
 
+    assert_eq!(held.pulled_through(MIRROR), 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn enforces_policy_as_its_remote_does_when_declared_before_an_image_was_held() {
+    let held = Held::not_yet(requiring_a_signature_except_in(&[]).await).await;
+
+    held.declares(&[held.remote("read=holder"), held.path("read=holder")]);
+
     assert_eq!(held.pulled_through(MIRROR), 403);
 }
 
-/// Declares that `repository` trusts nobody from now on.
-async fn trusts_nobody(held: &Held, repository: &str) {
+#[tokio::test(flavor = "multi_thread")]
+async fn trusts_nobody_when_declared_over_another_upstream_than_its_remote_s() {
+    let held = Held::not_yet_but_signed().await;
+    let another = held.path("read=holder").replace("127.0.0.1", "localhost");
+
+    held.declares(&[held.remote("read=holder"), another]);
+
+    assert_eq!(held.pulled_through(MIRROR), 403);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trusts_whom_the_nearest_remote_does_when_both_are_declared_in_the_same_list() {
+    let held = Held::not_yet_but_signed().await;
+    let nearer = format!("{MIRROR}/nearer");
+    let below = format!("{nearer}/app");
+
+    held.declares(&[
+        held.remote("read=holder"),
+        format!("{nearer}=registry.example"),
+        format!("{below}={}/nearer/app", held.upstream),
+    ]);
+
+    assert!(trust_of(&held, &below).await.signers.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trusts_nobody_past_a_local_repository_between_it_and_its_remote() {
+    let held = Held::not_yet_but_signed().await;
+    let below = format!("{MIRROR}/team/app");
+
+    held.declares(&[
+        held.remote("read=holder"),
+        format!("{MIRROR}/team"),
+        format!("{below}={}/team/app", held.upstream),
+    ]);
+
+    assert!(trust_of(&held, &below).await.signers.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trusts_nobody_when_declared_below_a_remote_the_list_leaves_out() {
+    let held = Held::not_yet_but_signed().await;
+
+    held.declares(&[held.path("enforce;read=holder")]);
+
+    assert_eq!(held.pulled_through(MIRROR), 403);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trusts_nobody_when_its_remote_moves_to_another_upstream_in_the_same_list() {
+    let held = Held::not_yet_but_signed().await;
+
+    held.declares(&[
+        format!("{MIRROR}=registry.example;read=holder"),
+        held.path("read=holder"),
+    ]);
+
+    assert_eq!(held.pulled_through(MIRROR), 403);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trusts_whom_its_remote_does_when_both_name_the_upstream_the_remote_moves_to() {
+    let held = Held::not_yet_but_signed().await;
+    let path = format!("{MIRROR}/app");
+
+    held.declares(&[
+        format!("{MIRROR}=registry.example"),
+        format!("{path}=registry.example/app"),
+    ]);
+
+    assert_eq!(
+        trust_of(&held, &path).await.signers,
+        trust_of(&held, MIRROR).await.signers
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn goes_on_trusting_whom_its_remote_did_when_that_one_moves_to_another_upstream() {
+    let held = Held::not_yet_but_signed().await;
+    held.pulled_through(MIRROR);
+
+    held.declares(&[
+        format!("{MIRROR}=registry.example;read=holder"),
+        held.path("read=holder"),
+    ]);
+
+    assert_eq!(held.pulled_through(MIRROR), 200);
+}
+
+async fn trust_of(held: &Held, repository: &str) -> TrustPolicy {
     let pool = held.mirroring.registry.database.pool().await;
     let id: Uuid = sqlx::query_scalar("SELECT id FROM repository WHERE name = $1")
         .bind(repository)
         .fetch_one(&pool)
         .await
         .expect("the repository is kept");
-    let policies = PostgresTrustPolicies::new(pool);
-    let in_force = policies.current(id).await.expect("its trust is readable");
+    PostgresTrustPolicies::new(pool)
+        .current(id)
+        .await
+        .expect("its trust is readable")
+}
+
+/// Declares that `repository` trusts nobody from now on.
+async fn trusts_nobody(held: &Held, repository: &str) {
+    let in_force = trust_of(held, repository).await;
     let nobody = TrustPolicy {
         version: in_force.version + 1,
-        ..TrustPolicy::none(id)
+        ..TrustPolicy::none(in_force.repository)
     };
-    policies
+    PostgresTrustPolicies::new(held.mirroring.registry.database.pool().await)
         .keep(&nobody, repository)
         .await
         .expect("the trust is kept");

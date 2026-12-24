@@ -270,8 +270,10 @@ Before upgrading, look for such lines, and check that the two say all you mean f
 
 - `anonymous-read` on its line, and every right on it, on its line or in `registry.access` but not in
   both, as those on the remote don't count for it;
-- `enforce` or `enforce=off`: a line that says neither leaves enforcement as it was, and later changes
-  to the remote's don't reach the path;
+- `enforce` or `enforce=off`: a line that says neither takes `enforce` from the remote's in the same
+  list, or else leaves enforcement as it was, and later changes to the remote's don't reach the
+  path. The declare Job's log names each path that doesn't enforce policy below a remote that does,
+  unless its line says `enforce=off`;
 - its `keep-days`, `keep-last` and `quota`: a line without one sets no such limit, and what the path
   holds leaves the remote's quota.
 

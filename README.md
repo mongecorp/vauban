@@ -1153,13 +1153,21 @@ when it is next asked for, as long as its upstream still has it.
 
 A path below such a remote may have a line of its own, as
 `dockerhub/library/alpine=registry-1.docker.io/library/alpine;keep-last=5`. Everything about it is
-then its own, whether or not an image was held there first: who may do what in it is what its line, or
-its entry in the access declared apart, says, and whether policy is enforced, its retention and its
-quota are what its line says. What they leave out isn't taken from the remote, with two exceptions,
-for a path an image was held in before: a line silent on `enforce` leaves enforcement as it was, and
-the path goes on trusting [whom the remote trusted](#naming-whom-a-repository-trusts), which the list
-can't say. Both are taken when the line is added, or at the upgrade for a line already there, and are
-the path's own from then on: the remote's may change later without it.
+then its own, whether or not an image was held there first: who may do what in it is what its line,
+or its entry in the access declared apart, says, and whether policy is enforced, its retention and
+its quota are what its line says. What they leave out isn't taken from the remote, with two
+exceptions, both when the line is added, or at the upgrade for a path an image was held in:
+
+- A line silent on `enforce` takes what the remote's line says of it in the same list, or else what
+  the remote has. It never turns enforcement off for a path an image was held in.
+- The path trusts [whom the remote trusts](#naming-whom-a-repository-trusts), which the list can't
+  say. One no image was held in does so only when it names the upstream the remote's line gives it,
+  and trusts nobody otherwise.
+
+A path no image was held in takes neither when the nearest repository above it is a local or a
+virtual one, or a remote the list leaves out. Both are the path's own from then on: the remote's may
+change later without it. Each time the list is applied, the log names every path that doesn't
+enforce policy below a remote that does, unless its line says `enforce=off`.
 
 The path counts in no quota but its own, and is covered by the waivers granted under it, not by the
 remote's. Retiring the remote leaves it in service. Taking its own line away retires it, as any other
