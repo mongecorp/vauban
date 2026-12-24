@@ -94,12 +94,11 @@ export class PasskeyEnrolment {
       submission: {
         action: async (field) => {
           const name = field().value().name;
-          const codesBefore = this.own.shownCodes();
-          const refusal = await this.own.enrolPasskey(this.offered(), name);
-          this.refusal.set(refusal);
-          if (refusal === undefined) {
+          const enrolment = await this.own.enrolPasskey(this.offered(), name);
+          this.refusal.set('problem' in enrolment ? enrolment.problem : undefined);
+          if ('isWithRecoveryCodes' in enrolment) {
             this.isNaming.set(false);
-            this.added(name, this.own.shownCodes() !== codesBefore);
+            this.added(name, enrolment.isWithRecoveryCodes);
           }
         },
       },

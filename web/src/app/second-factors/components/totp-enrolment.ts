@@ -139,12 +139,11 @@ export class TotpEnrolment {
             return;
           }
           const { name, code } = field().value();
-          const codesBefore = this.own.shownCodes();
-          const refusal = await this.own.confirmTotp(awaiting, code, name);
-          this.refusal.set(refusal);
-          if (refusal === undefined) {
+          const enrolment = await this.own.confirmTotp(awaiting, code, name);
+          this.refusal.set('problem' in enrolment ? enrolment.problem : undefined);
+          if ('isWithRecoveryCodes' in enrolment) {
             this.awaiting.set(undefined);
-            this.added(name, this.own.shownCodes() !== codesBefore);
+            this.added(name, enrolment.isWithRecoveryCodes);
           }
         },
       },

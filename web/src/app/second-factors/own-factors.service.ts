@@ -20,6 +20,12 @@ type TotpFactorView = components['schemas']['TotpFactorView'];
 
 export type Factor = TotpFactorView | PasskeyView;
 
+/** What asking to add a factor came to: refused, put off by a proof not given, or added. */
+export type Enrolment =
+  | { readonly problem: Problem }
+  | { readonly isCancelled: true }
+  | { readonly isWithRecoveryCodes: boolean };
+
 /** Recovery codes just issued: with a first factor, or anew as asked. */
 export interface ShownRecoveryCodes {
   readonly codes: string[];
@@ -74,40 +80,34 @@ export class OwnFactors {
   }
 
   /** Enrols the awaiting factor with its first code, then names it. */
-  async confirmTotp(
-    enrolment: TotpEnrolmentView,
-    code: string,
-    name: string,
-  ): Promise<Problem | undefined> {
+  async confirmTotp(enrolment: TotpEnrolmentView, code: string, name: string): Promise<Enrolment> {
     const confirmed = await this.send<ConfirmedTotpView | null>(enrolment.confirm, { code });
     if ('problem' in confirmed) {
-      return confirmed.problem;
+      return confirmed;
     }
-    this.showWithFirstFactor(confirmed.answer?.recoveryCodes);
-    return this.enrolled(enrolment.id, name);
+    return this.enrolled(enrolment.id, name, confirmed.answer?.recoveryCodes);
   }
 
   /** Registers the passkey the browser creates for the registration offered, then names it. */
-  async enrolPasskey(offered: Affordance, name: string): Promise<Problem | undefined> {
+  async enrolPasskey(offered: Affordance, name: string): Promise<Enrolment> {
     const registration = await this.change<PasskeyRegistrationView>(
       offered,
       $localize`To add a passkey.`,
     );
     if (!('answer' in registration)) {
-      return 'problem' in registration ? registration.problem : undefined;
+      return registration;
     }
     let credential: object;
     try {
       credential = await this.passkeys.create(registration.answer.options);
     } catch {
-      return PASSKEY_SILENT;
+      return { problem: PASSKEY_SILENT };
     }
     const finished = await this.send<EnrolledPasskeyView>(registration.answer.finish, credential);
     if ('problem' in finished) {
-      return finished.problem;
+      return finished;
     }
-    this.showWithFirstFactor(finished.answer.recoveryCodes);
-    return this.enrolled(finished.answer.id, name);
+    return this.enrolled(finished.answer.id, name, finished.answer.recoveryCodes);
   }
 
   async rename(factor: Factor, name: string): Promise<Problem | undefined> {
@@ -154,7 +154,13 @@ export class OwnFactors {
   }
 
   /** Names the factor just enrolled, then reads the session, whose invitation to enrol may end. */
-  private async enrolled(id: string, name: string): Promise<Problem | undefined> {
+  /** Shows the recovery codes issued with the factor, if any, then names the factor. */
+  private async enrolled(
+    id: string,
+    name: string,
+    codes: string[] | null | undefined,
+  ): Promise<Enrolment> {
+    this.showWithFirstFactor(codes);
     await this.load();
     const factors = this.factors();
     const factor = [...(factors?.totp ?? []), ...(factors?.passkeys ?? [])].find(
@@ -162,7 +168,7 @@ export class OwnFactors {
     );
     const problem = factor ? await this.rename(factor, name) : undefined;
     await this.session.load();
-    return problem;
+    return problem ? { problem } : { isWithRecoveryCodes: !!codes };
   }
 
   private readonly send: Send = async <T>(offered: Affordance, body?: object): Promise<Sent<T>> => {

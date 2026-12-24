@@ -71,6 +71,7 @@ test.use({
   refusals: [
     '502 GET /api/second-factors',
     '403 POST /api/second-factors/recovery-codes',
+    '403 POST /api/second-factors/passkeys',
     '422 POST /api/second-factors/totp/*/confirmation',
   ],
 });
@@ -257,6 +258,31 @@ test('an authenticator app added after a passkey puts the focus back on adding o
     page,
     'Your second factors, an authenticator app added after another factor',
   );
+});
+
+test('a passkey whose fresh proof is cancelled is not said to be added, and stays to be created', async ({
+  page,
+  browser,
+}) => {
+  await withPasskeyAuthenticator(page);
+  const name = await joined(browser, page);
+  await page.goto('/supply/settings/second-factors');
+  await addedAuthenticatorApp(page, 'Phone');
+  await expect(page.getByText('Authenticator app “Phone” added.')).toBeVisible();
+  letFiveMinutesPass(name);
+  await listenForAnnouncements(page);
+  await addedPasskey(page, 'Work laptop');
+  const proof = page.getByRole('dialog', { name: 'Prove it is you' });
+
+  await proof.getByRole('button', { name: 'Cancel' }).click();
+
+  await expect(proof).toBeHidden();
+  await expect(page.getByLabel('Name of the passkey (required)')).toHaveValue('Work laptop');
+  await expect(page.getByRole('region', { name: 'Passkeys' })).toContainText(
+    'No passkey enrolled.',
+  );
+  expect(await announced(page)).not.toContain('added');
+  await expectAccessible(page, 'Your second factors, a passkey whose proof was cancelled');
 });
 
 test('a passkey the person declines to create is refused, and says to try again', async ({
