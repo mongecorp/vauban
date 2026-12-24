@@ -451,10 +451,16 @@ impl HeldUnder for PostgresArtefactHoldings {
                        WHERE held.repository_id = m.repository_id
                          AND held.artefact_id = m.artefact_id
                          AND held.blob_digest <> own.digest
-                         AND NOT EXISTS (SELECT 1 FROM listed_manifest listed
-                                          WHERE listed.repository_id = m.repository_id
-                                            AND listed.artefact_id = m.artefact_id
-                                            AND listed.digest = held.blob_digest))),
+                         AND NOT EXISTS (
+                           SELECT 1 FROM listed_manifest listed
+                             JOIN artefact image ON image.digest = listed.digest
+                            WHERE listed.repository_id = m.repository_id
+                              AND listed.artefact_id = m.artefact_id
+                              AND listed.digest = held.blob_digest
+                              AND NOT EXISTS (
+                                SELECT 1 FROM repository_blob blob
+                                 WHERE blob.repository_id = m.repository_id
+                                   AND blob.blob_digest = listed.digest)))),
                held AS (
                  SELECT repository_id, artefact_id FROM holding
                  EXCEPT (TABLE attached UNION ALL TABLE index)),

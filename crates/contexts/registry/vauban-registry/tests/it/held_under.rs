@@ -1,10 +1,16 @@
 //! The artefacts held under declared repositories, as a context counting them reads them.
 
-use axum::http::{Method, StatusCode};
+use std::collections::HashMap;
+
+use axum::Router;
+use axum::http::{Method, StatusCode, Uri};
+use axum::response::IntoResponse;
 use vauban_registry::contract::{HeldArtefact, HeldUnder};
 use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
 
-use crate::oci::{Registry, image_index};
+use crate::oci::{OCI_INDEX, Registry, image_index, serve};
+
+const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 
 async fn authority_of(registry: &Registry) -> uuid::Uuid {
     sqlx::query_scalar("SELECT coalesce(declared_by, id) FROM repository WHERE name = $1")
@@ -121,6 +127,109 @@ async fn counts_a_manifest_that_references_more_than_it_lists() {
         [&without_a_list, &with_layers_and_a_list].map(|asked| held.contains(asked)),
         [true, true]
     );
+}
+
+/// A registry that fetched `document` from an upstream holding `blobs`, and the document's digest.
+async fn fetched(document: &serde_json::Value, blobs: Vec<Vec<u8>>) -> (Registry, String) {
+    let document = serde_json::to_vec(document).expect("a JSON document");
+    let digest = sha256_of(&document);
+    let mut served: HashMap<String, Vec<u8>> = blobs
+        .into_iter()
+        .map(|blob| (sha256_of(&blob), blob))
+        .collect();
+    served.insert("latest".to_owned(), document);
+    let upstream = serve(Router::new().fallback(move |uri: Uri| {
+        let asked = uri
+            .path()
+            .rsplit('/')
+            .next()
+            .and_then(|asked| served.get(asked));
+        let answer = match asked {
+            Some(content) => ([("content-type", OCI_INDEX)], content.clone()).into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        };
+        async move { answer }
+    }))
+    .await;
+    let registry = Registry::mirroring(&upstream.registry_url()).await;
+    let uri = format!("/v2/{}/manifests/latest", registry.name);
+    let answer = registry.send(Method::GET, &uri, &[], Vec::new()).await;
+    assert_eq!(answer.status, StatusCode::OK);
+    (registry, digest)
+}
+
+fn referencing_more_than_images() -> (serde_json::Value, Vec<Vec<u8>>) {
+    let blobs = vec![b"{}".to_vec(), uuid::Uuid::now_v7().as_bytes().to_vec()];
+    let described = |blob: &Vec<u8>| {
+        serde_json::json!({
+            "mediaType": "application/octet-stream", "digest": sha256_of(blob), "size": blob.len(),
+        })
+    };
+    let document = serde_json::json!({
+        "schemaVersion": 2, "mediaType": OCI_INDEX,
+        "config": described(&blobs[0]),
+        "layers": [described(&blobs[1])],
+        "manifests": [described(&blobs[0]), described(&blobs[1])],
+    });
+    (document, blobs)
+}
+
+#[tokio::test]
+async fn counts_a_fetched_manifest_that_references_more_than_images() {
+    let (document, blobs) = referencing_more_than_images();
+    let (registry, digest) = fetched(&document, blobs).await;
+
+    let held = held_under(&registry, &[authority_of(&registry).await]).await;
+
+    assert_eq!(held, [digest]);
+}
+
+#[tokio::test]
+async fn counts_a_manifest_whose_blobs_were_held_before_their_repository_was_recorded() {
+    let (document, blobs) = referencing_more_than_images();
+    let (registry, digest) = fetched(&document, blobs).await;
+    let url =
+        std::env::var("VAUBAN_MIGRATION_DATABASE_URL").unwrap_or_else(|_| MIGRATION.to_owned());
+    let migration = sqlx::PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts");
+    sqlx::query(
+        "DELETE FROM repository_blob USING repository
+         WHERE repository.id = repository_blob.repository_id AND repository.name = $1",
+    )
+    .bind(&registry.name)
+    .execute(&migration)
+    .await
+    .expect("which repository holds the blobs is forgotten");
+
+    let held = held_under(&registry, &[authority_of(&registry).await]).await;
+
+    assert_eq!(held, [digest]);
+}
+
+#[tokio::test]
+async fn does_not_count_a_fetched_index_whose_images_nobody_asked_for() {
+    let image = br#"{"schemaVersion":2}"#;
+    let index = image_index(&[(image, &sha256_of(image))]);
+    let index = serde_json::from_slice(&index).expect("a JSON document");
+    let (registry, _) = fetched(&index, vec![]).await;
+
+    let held = held_under(&registry, &[authority_of(&registry).await]).await;
+
+    assert!(held.is_empty(), "{held:?}");
+}
+
+#[tokio::test]
+async fn does_not_count_an_index_once_an_image_it_lists_is_deleted() {
+    let registry = Registry::start().await;
+    let (image, digest) = registry.pushed_manifest("v1").await;
+    let index = image_index(&[(image.as_slice(), digest.as_str())]);
+    registry.pushed_index("index", &index).await;
+    registry.deleted_manifest(&digest).await;
+
+    let held = held_under(&registry, &[authority_of(&registry).await]).await;
+
+    assert!(held.is_empty(), "{held:?}");
 }
 
 #[tokio::test]
