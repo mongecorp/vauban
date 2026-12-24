@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
+use time::macros::datetime;
 
 use super::Rule;
 
@@ -25,25 +26,35 @@ pub struct Policy {
     rules: Vec<AuthoredRule>,
 }
 
-/// Unknown composition is refused until an operator decides otherwise.
+/// What Vauban does not know the components of is refused until an operator decides otherwise.
 impl Default for Policy {
     fn default() -> Self {
+        let by_vauban = |id: &str, modified_at, rule| AuthoredRule {
+            id: id.to_owned(),
+            author: "vauban".to_owned(),
+            modified_at,
+            disabled_for: vec![],
+            rule,
+        };
         Self {
-            rules: vec![AuthoredRule {
-                id: "known-composition".to_owned(),
-                author: "vauban".to_owned(),
-                modified_at: DEFAULT_POLICY_WRITTEN_AT,
-                disabled_for: vec![],
-                rule: Rule::CompositionQuality {
-                    refuses_partial: false,
-                    accepts_signed_supply: false,
-                },
-            }],
+            rules: vec![
+                by_vauban(
+                    "known-composition",
+                    datetime!(2026-12-05 00:00 UTC),
+                    Rule::CompositionQuality {
+                        refuses_partial: false,
+                        accepts_signed_supply: false,
+                    },
+                ),
+                by_vauban(
+                    "known-components",
+                    datetime!(2026-12-24 00:00 UTC),
+                    Rule::ComponentsKnown,
+                ),
+            ],
         }
     }
 }
-
-const DEFAULT_POLICY_WRITTEN_AT: OffsetDateTime = time::macros::datetime!(2026-12-05 00:00 UTC);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum InvalidPolicy {
@@ -126,6 +137,14 @@ impl Policy {
                 }
             )
         })
+    }
+
+    /// Whether a rule refuses an artefact of a type nothing composes unless its components are
+    /// known.
+    pub fn requires_known_components(&self) -> bool {
+        self.rules
+            .iter()
+            .any(|authored| authored.rule == Rule::ComponentsKnown)
     }
 
     /// Whether any rule judges what is attached to an artefact.

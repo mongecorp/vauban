@@ -544,6 +544,18 @@ describe('Artefact', () => {
     ]).toEqual([true, false]);
   });
 
+  it('says beside a verdict how many components of the supplied SBOM were compared with no advisory', async () => {
+    const [some, all, none] = [
+      await besideSupplied(supplied()),
+      await besideSupplied(supplied({ components: 4, uncompared: 4 })),
+      await besideSupplied(supplied({ uncompared: 0 })),
+    ];
+
+    expect(some).toContain('3 of the 214 components it names were compared with no advisory.');
+    expect(all).toContain('4 of the 4 components it names were compared with no advisory.');
+    expect(none).not.toContain('compared with no advisory');
+  });
+
   it('says nothing of a supplied SBOM beside a verdict that was not judged on one', async () => {
     expect(await besideSupplied(undefined)).not.toContain('supplied SBOM');
   });

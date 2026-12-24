@@ -27,6 +27,9 @@ pub enum Rule {
         #[serde(default, skip_serializing_if = "is_off")]
         accepts_signed_supply: bool,
     },
+    /// Refuses an artefact of a type nothing composes, unless a signed SBOM the repository trusts
+    /// states its components.
+    ComponentsKnown,
     SignatureRequired,
     ProvenanceRequired {
         builder: Option<String>,
@@ -63,6 +66,7 @@ impl Rule {
             | Rule::ScoreThreshold { .. }
             | Rule::FixAvailable { .. }
             | Rule::CompositionQuality { .. }
+            | Rule::ComponentsKnown
             | Rule::SignatureRequired
             | Rule::ProvenanceRequired { .. }
             | Rule::ArtefactStaleness { .. }

@@ -9787,7 +9787,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "The kind of rule that refused: `finding`, `licence`, `composition`, `age`,\n`advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind\nwas recorded whose kind nothing it holds tells.",
+            "description": "The kind of rule that refused: `finding`, `licence`, `composition`, `components`,\n`age`, `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind\nwas recorded whose kind nothing it holds tells.",
             "example": "provenance"
           },
           "licence": {
@@ -14349,7 +14349,7 @@
       },
       "SuppliedCompositionView": {
         "type": "object",
-        "description": "The SBOM its publisher supplied and signed, standing in for a composition Vauban could not read:\nwho signed it, how many of the components it claims were compared with no advisory, and whether\nthe artefact was judged on it, which it is not where a licence rule is in force, since an SBOM\nstates no licence Vauban reads.",
+        "description": "The SBOM its publisher supplied and signed, standing in for a composition Vauban does not know:\nwho signed it, how many of the components it claims were compared with no advisory, and whether\nthe artefact was judged on it, which it is not where a licence rule is in force, since an SBOM\nstates no licence Vauban reads.",
         "required": [
           "isJudgedOn",
           "sbom",

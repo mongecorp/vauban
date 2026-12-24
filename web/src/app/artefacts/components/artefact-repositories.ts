@@ -168,6 +168,13 @@ export interface Holding {
                         {{ holding.placement.repository }} trusts.
                       </p>
                     }
+                    @if (supplied.isJudgedOn && supplied.uncompared) {
+                      <p class="text-muted-foreground text-xs" i18n>
+                        {{ supplied.uncompared }} of the {{ supplied.components }} components it
+                        names {supplied.uncompared, plural, =1 {was} other {were}} compared with no
+                        advisory.
+                      </p>
+                    }
                   }
                 }
               </div>
