@@ -37,6 +37,11 @@ async fn mirrored() -> (Registry, Registry, Served, String) {
 
 /// What `mirror` knows of where `v1` points upstream, an hour old.
 async fn aged(mirror: &Registry) {
+    aged_in(mirror, &mirror.name).await;
+}
+
+/// What `registry` knows of where `v1` of `repository` points upstream, an hour old.
+async fn aged_in(registry: &Registry, repository: &str) {
     for aging in [
         "UPDATE tag SET updated_at = updated_at - interval '1 hour'
           WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
@@ -46,20 +51,24 @@ async fn aged(mirror: &Registry) {
           WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
     ] {
         sqlx::query(aging)
-            .bind(&mirror.name)
-            .execute(&mirror.pool())
+            .bind(repository)
+            .execute(&registry.pool())
             .await
             .expect("what the remote knows is an hour older");
     }
 }
 
 async fn refreshes_asked(mirror: &Registry) -> i64 {
+    refreshes_asked_in(mirror, &mirror.name).await
+}
+
+async fn refreshes_asked_in(registry: &Registry, repository: &str) -> i64 {
     sqlx::query_scalar(
         "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'repository' = $2",
     )
     .bind(UPSTREAM_TAG_STALE)
-    .bind(&mirror.name)
-    .fetch_one(&mirror.pool())
+    .bind(repository)
+    .fetch_one(&registry.pool())
     .await
     .expect("the outbox is readable")
 }
@@ -98,6 +107,17 @@ async fn delivered_judging<U: TagUpstream>(
     interval: Option<Duration>,
     judged: VerdictState,
 ) {
+    delivered_judging_in(mirror, &mirror.name, upstream, interval, judged).await;
+}
+
+/// The same, for `v1` of `repository` in `mirror`.
+async fn delivered_judging_in<U: TagUpstream>(
+    mirror: &Registry,
+    repository: &str,
+    upstream: U,
+    interval: Option<Duration>,
+    judged: VerdictState,
+) {
     let pool = mirror.pool();
     let handler = UpstreamTagStaleHandler::new(
         PostgresRepositories::new(pool.clone()),
@@ -111,7 +131,7 @@ async fn delivered_judging<U: TagUpstream>(
             documents: mirror.documents(),
         },
     );
-    let stale = json!({ "repository": mirror.name, "tag": "v1" });
+    let stale = json!({ "repository": repository, "tag": "v1" });
     handler.handle(&stale).await.expect("the ask is handled");
 }
 
@@ -817,4 +837,62 @@ async fn keeps_the_tag_and_lets_the_delivery_go_while_the_new_image_is_still_dow
     assert!(delivered.is_ok(), "the delivery waited on the download");
     let pulled = mirror.manifest("v1").await;
     assert_eq!(pulled.header("docker-content-digest"), Some(held.as_str()));
+}
+
+/// An upstream tagging `v1`, a remote of it holding `v1`, and a virtual repository over that
+/// remote declared `member_rules`; the registry, the remote's and the virtual's names, and the
+/// digest `v1` names upstream now.
+async fn mirrored_through_a_virtual(
+    member_rules: &str,
+) -> (Registry, Served, String, String, String) {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let prefix = format!("group{}", uuid::Uuid::now_v7().simple());
+    let (virtual_name, member) = (format!("{prefix}/all"), format!("{prefix}/hub"));
+    let registry = Registry::declaring_all(&[
+        format!("{virtual_name}=[{member}]"),
+        format!(
+            "{member}={}{member_rules}",
+            served.repository_url(&upstream.name)
+        ),
+    ])
+    .await
+    .refreshing_tags_after(Some(INTERVAL));
+    registry.manifest_in(&virtual_name, "v1").await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged_in(&registry, &member).await;
+    registry.manifest_in(&virtual_name, "v1").await;
+    (registry, served, virtual_name, member, moved)
+}
+
+#[tokio::test]
+async fn answers_a_pull_through_a_virtual_repository_with_what_its_member_s_tag_now_names() {
+    let (registry, _served, virtual_name, member, moved) = mirrored_through_a_virtual("").await;
+
+    delivered_judging_in(
+        &registry,
+        &member,
+        HttpUpstream::new(),
+        Some(INTERVAL),
+        VerdictState::Compliant,
+    )
+    .await;
+
+    let pulled = registry.manifest_in(&virtual_name, "v1").await;
+    assert_eq!(pulled.header("docker-content-digest"), Some(moved.as_str()));
+}
+
+#[tokio::test]
+async fn asks_nothing_through_a_virtual_repository_of_a_member_declared_immutable() {
+    let (registry, _served, _, member, _) = mirrored_through_a_virtual(";immutable").await;
+
+    assert_eq!(refreshes_asked_in(&registry, &member).await, 0);
+}
+
+#[tokio::test]
+async fn asks_for_the_member_that_answered_a_pull_through_a_virtual_repository() {
+    let (registry, _served, _, member, _) = mirrored_through_a_virtual("").await;
+
+    assert_eq!(refreshes_asked_in(&registry, &member).await, 1);
 }
