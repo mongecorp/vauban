@@ -17,6 +17,8 @@ pub enum InvalidPrincipalGroup {
     NoMember(String),
     #[error("the group `{group}` names `{member}`: a group holds names, not groups")]
     Nested { group: String, member: String },
+    #[error("the group `{group}` names `{member}`, which no principal could be named")]
+    Member { group: String, member: String },
 }
 
 impl PrincipalGroups {
@@ -31,6 +33,12 @@ impl PrincipalGroups {
             }
             if let Some(member) = members.iter().find(|member| member.starts_with(GROUP_MARK)) {
                 return Err(InvalidPrincipalGroup::Nested {
+                    group: group.clone(),
+                    member: member.clone(),
+                });
+            }
+            if let Some(member) = members.iter().find(|member| !is_a_name(member)) {
+                return Err(InvalidPrincipalGroup::Member {
                     group: group.clone(),
                     member: member.clone(),
                 });
@@ -118,6 +126,17 @@ mod tests {
         assert_eq!(
             groups(&[("backend", &[])]),
             Err(InvalidPrincipalGroup::NoMember("backend".to_owned()))
+        );
+    }
+
+    #[test]
+    fn refuses_a_member_name_no_principal_could_hold() {
+        assert_eq!(
+            groups(&[("backend", &["ana", "Ben"])]),
+            Err(InvalidPrincipalGroup::Member {
+                group: "backend".to_owned(),
+                member: "Ben".to_owned()
+            })
         );
     }
 

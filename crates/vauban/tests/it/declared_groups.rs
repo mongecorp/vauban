@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::process::Output;
 
 use sqlx::PgPool;
+use vauban_identity::application::Principals;
+use vauban_identity::infrastructure::postgres::PostgresPrincipals;
 
 use crate::own_database::OwnDatabase;
 
@@ -214,6 +216,79 @@ async fn a_group_that_names_another_group_is_refused() {
         (
             output.status.success(),
             said.contains("@ops"),
+            repositories_kept(&pool).await
+        ),
+        (false, true, 0),
+        "{said}"
+    );
+}
+
+/// Who joins `database` as the service account `name`, and what they may then read, by name.
+async fn reads_on_arrival(database: &OwnDatabase, name: &str) -> Vec<String> {
+    let pool = database.pool().await;
+    let arrival = PostgresPrincipals::new(pool.clone())
+        .create_service(&name.parse().expect("a principal name"))
+        .await
+        .expect("the service account is kept")
+        .expect("the name is free");
+    sqlx::query_scalar(
+        "SELECT repository.name FROM permission_grant
+         JOIN repository ON repository.id = permission_grant.repository
+         WHERE principal_id = $1 AND action = 'read' ORDER BY 1",
+    )
+    .bind(arrival.principal.as_uuid())
+    .fetch_all(&pool)
+    .await
+    .expect("the grants are readable")
+}
+
+#[tokio::test]
+async fn a_member_who_joins_after_the_apply_holds_what_the_group_is_granted() {
+    let database = OwnDatabase::migrated().await;
+    let access = r#"{"groups": {"builders": ["ci"]},
+                     "repositories": {"web": {"read": ["@builders"]}, "api": {"read": ["@builders"]}}}"#;
+    applied(&database, "web,api", access);
+
+    assert_eq!(reads_on_arrival(&database, "ci").await, ["api", "web"]);
+}
+
+#[tokio::test]
+async fn a_member_taken_out_of_the_group_before_joining_holds_nothing_of_it() {
+    let database = OwnDatabase::migrated().await;
+    let rights = r#""repositories": {"web": {"read": ["@builders"]}}"#;
+    applied(
+        &database,
+        "web",
+        &format!(r#"{{"groups": {{"builders": ["ci", "lead"]}}, {rights}}}"#),
+    );
+    applied(
+        &database,
+        "web",
+        &format!(r#"{{"groups": {{"builders": ["lead"]}}, {rights}}}"#),
+    );
+
+    assert_eq!(
+        reads_on_arrival(&database, "ci").await,
+        Vec::<String>::new()
+    );
+}
+
+#[tokio::test]
+async fn a_member_named_as_no_principal_could_be_is_refused_by_name() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+
+    let output = applied(
+        &database,
+        "web",
+        r#"{"groups": {"backend": ["ana", "Ben"]}}"#,
+    );
+
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        (
+            output.status.success(),
+            said.contains("`Ben`"),
             repositories_kept(&pool).await
         ),
         (false, true, 0),
