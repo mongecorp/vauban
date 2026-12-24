@@ -253,6 +253,27 @@ impl OwnSigstore {
         serde_json::to_vec(&bundle).expect("a bundle serialises")
     }
 
+    /// `statement`, an in-toto statement, signed in a DSSE envelope with a key of its own and
+    /// logged nowhere: the Sigstore bundle `cosign attest --key` writes without a log.
+    pub fn attested_with_a_key(&self, statement: &[u8]) -> Vec<u8> {
+        let key = p256_key();
+        let signature = key
+            .sign(&pre_authenticated(IN_TOTO, statement))
+            .expect("the key signs");
+        let bundle = json!({
+            "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+            "verificationMaterial": {
+                "publicKey": { "hint": STANDARD.encode(Sha256::digest(key.der_bytes())) },
+            },
+            "dsseEnvelope": {
+                "payload": STANDARD.encode(statement),
+                "payloadType": IN_TOTO,
+                "signatures": [{ "sig": STANDARD.encode(&signature) }],
+            },
+        });
+        serde_json::to_vec(&bundle).expect("a bundle serialises")
+    }
+
     /// A signer's key, and the certificate the authority issued for it, its issuance timestamped by
     /// the certificate log.
     fn certified(&self) -> (KeyPair, Vec<u8>) {
