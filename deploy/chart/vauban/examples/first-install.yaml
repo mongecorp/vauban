@@ -1,6 +1,6 @@
-# A first install: the web interface, sign-in, and the OCI registry at /v2, behind an
-# ingress-nginx Ingress. Every name ending in a Secret is one README.md creates first;
-# replace every example.com and the store's settings with your own.
+# A first install: the web interface, sign-in, and the OCI registry at /v2, behind a Gateway of
+# its own. Every name ending in a Secret is one README.md creates first; replace every example.com,
+# the store's settings and the GatewayClass with your own.
 serve:
   databaseSecret:
     name: vauban-db-app
@@ -29,10 +29,8 @@ migrate:
   databaseSecret:
     name: vauban-db-migration
 
-ingress:
+gateway:
   enabled: true
-  className: nginx
+  className: eg
   host: vauban.example.com
   tlsSecret: vauban-tls
-  annotations:
-    nginx.ingress.kubernetes.io/proxy-body-size: "0"
