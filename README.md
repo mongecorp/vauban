@@ -733,6 +733,20 @@ modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "advisory_data_staleness", maximum_age_hours = 48 }
 ```
 
+With `accepts_signed_supply = true` beside `refuses_partial`, `composition_quality` lets an SBOM
+stand in for a composition Vauban could not read: one its publisher pushed as a referrer of the
+artefact and signed, by a signer or a key the artefact's repository trusts. The artefact is judged
+on what the first such SBOM claims, and the verdict, like any refusal, names that SBOM and its
+signer. A component it claims that Vauban compares with no advisory counts as read only in part,
+which `refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
+For a Debian, Ubuntu or Alpine package, the purl's `upstream=` names the source package its
+advisories are filed under; one that leaves it out is not compared, so an SBOM of such packages that
+all leave it out counts for nothing. A
+repository where a licence rule is in force judges no artefact on an SBOM, which names no licence.
+Turn it on once every `serve` runs this release, which
+`kubectl -n vauban rollout status deployment/vauban-serve` reports as rolled out; until then, an
+older one answers by what it knows.
+
 Through the API, a session is signed in at `/api/session`, with its second factor at
 `/api/session/totp` when the first answer is 202. A request that changes anything names Vauban's
 address as its `Origin`, and a save names the version it was read at by its `ETag`:

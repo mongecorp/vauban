@@ -30,6 +30,14 @@ fn a_claimed_scope_reads_decoded_as_the_namespace() {
 }
 
 #[test]
+fn a_claimed_name_percent_encoded_outside_ascii_reads_decoded() {
+    assert_eq!(
+        Candidate::claimed("pkg:npm/caf%C3%A9@1.0.0"),
+        Some(candidate("npm", None, "café", "1.0.0"))
+    );
+}
+
+#[test]
 fn a_claimed_maven_purl_reads_its_group_as_the_namespace() {
     assert_eq!(
         Candidate::claimed("pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"),

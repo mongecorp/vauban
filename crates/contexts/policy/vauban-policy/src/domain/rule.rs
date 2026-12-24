@@ -22,6 +22,10 @@ pub enum Rule {
     UndeterminedLicence,
     CompositionQuality {
         refuses_partial: bool,
+        /// Whether an SBOM the repository trusts the signer of may stand in for a composition Vauban
+        /// could not read.
+        #[serde(default, skip_serializing_if = "is_off")]
+        accepts_signed_supply: bool,
     },
     SignatureRequired,
     ProvenanceRequired {
@@ -34,6 +38,10 @@ pub enum Rule {
     AdvisoryDataStaleness {
         maximum_age_hours: u32,
     },
+}
+
+fn is_off(option: &bool) -> bool {
+    !option
 }
 
 impl Rule {

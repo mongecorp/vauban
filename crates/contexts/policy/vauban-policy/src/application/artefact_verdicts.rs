@@ -15,7 +15,7 @@ use super::port::{
     WaiverAccessError,
 };
 use super::pull_enforcement::pull_decision;
-use crate::domain::{JudgedFinding, Verdict};
+use crate::domain::{JudgedFinding, SupplyStanding, Verdict};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ArtefactVerdictsError {
@@ -50,6 +50,8 @@ pub struct RepositoryVerdict {
     pub findings: Vec<JudgedFinding>,
     /// How many of its components those findings answer for; none where no component is recorded.
     pub comparison: Option<Comparison>,
+    /// The signed SBOM standing in for a composition Vauban could not read, where one did.
+    pub supplied: Option<SupplyStanding>,
     /// How its signatures stood when judged.
     pub signature: Option<SignatureStanding>,
     /// The index whose signature counted for it, where its own did not.
@@ -135,6 +137,7 @@ where
         is_kept,
         signature,
         signed_index,
+        supplied,
         provenance_index,
     } = reading
         .judging
@@ -153,6 +156,7 @@ where
             decision: PullDecision::Serve,
             findings: Vec::new(),
             comparison: None,
+            supplied: None,
             signature: None,
             signed_index: None,
             provenance_index: None,
@@ -188,6 +192,7 @@ where
         decision,
         findings,
         comparison: None,
+        supplied,
         signature,
         signed_index,
         provenance_index,

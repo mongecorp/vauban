@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.n AS \"n!\",\n                  (v.valid_until IS NULL OR v.valid_until > now())\n                  AND (NOT v.is_judged_on_claims OR v.advisory_set_version = k.advisory)\n                      AS \"is_held!\"\n             FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],\n                         $6::bigint[], $7::bigint[], $8::text[], $9::bigint[])\n                  WITH ORDINALITY\n                  AS k(repository, digest, facts, matched, provenance, policy, waivers,\n                       signing, advisory, n)\n             JOIN verdict v\n               ON v.repository = k.repository AND v.artefact_digest = k.digest\n              AND v.artefact_facts_version = k.facts AND v.matched_facts_version = k.matched\n              AND v.provenance_revision = k.provenance AND v.signing_indexes = k.signing\n              AND v.policy_version = k.policy AND v.waiver_set_version = k.waivers\n            ORDER BY k.repository, k.digest, k.facts, k.matched, k.provenance, k.policy, k.waivers\n              FOR UPDATE OF v",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_held!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "TextArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "184116ddfcbaa9fb114217cb837a2c0d1ef543a268ba338ca08f169de9a34f86"
+}

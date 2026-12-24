@@ -2,6 +2,7 @@ mod artefact_composition_api;
 mod artefact_ingested;
 mod awaited_compositions;
 mod canonical_sbom;
+mod claimed_purls;
 mod complete_compositions;
 mod composition_limits;
 mod compositions_read_together;

@@ -28,6 +28,7 @@ use vauban_policy::domain::{
     AuthoredRule, Decision, DenialRef, InheritedPolicy, Policy, Rule, Severity, Verdict,
     VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
+use vauban_policy::infrastructure::NothingSupplied;
 use vauban_provenance::contract::ProvenanceRead;
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
@@ -322,6 +323,7 @@ type Judging<'a> = ArtefactJudging<
     Untouched,
     InForce<'a>,
     Unsigned,
+    NothingSupplied,
 >;
 
 fn judging(corpus: &Corpus) -> Judging<'_> {
@@ -335,6 +337,7 @@ fn judging(corpus: &Corpus) -> Judging<'_> {
         policies: Untouched,
         waivers: InForce(&corpus.reads),
         provenance: Unsigned,
+        supply: NothingSupplied,
     }
 }
 

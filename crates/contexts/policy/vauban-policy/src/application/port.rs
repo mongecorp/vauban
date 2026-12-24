@@ -18,9 +18,12 @@ use super::{
     DraftImpact, DraftPreviewError, JudgingError, PreviewProgress, Rejudged, RejudgingError,
     WaiverError,
 };
+use vauban_intel::contract::PublishedFinding;
+
 use crate::domain::{
     Decision, Denial, DenialRef, IndexProvenances, InheritedPolicy, JudgedFinding, Policy,
-    RegisteredWaiver, UnevaluableReason, Verdict, VerdictKey, Waiver,
+    RegisteredWaiver, SuppliedComposition, SupplyStanding, UnevaluableReason, Verdict, VerdictKey,
+    Waiver,
 };
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
@@ -94,6 +97,8 @@ pub trait VerdictCache: Send + Sync {
 pub struct KeptVerdict {
     pub verdict: Verdict,
     pub valid_until: Option<OffsetDateTime>,
+    /// Judged on a signed SBOM's claims: found only while its advisory set is the one in force.
+    pub is_judged_on_claims: bool,
 }
 
 /// The states of the verdicts cached under many keys at once: none where none is cached.
@@ -397,6 +402,31 @@ pub enum ProvenanceEvidenceError {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// What a signed SBOM supplied for an artefact Vauban could not read holds, where one stands in.
+pub trait SignedSupply: Send + Sync {
+    /// The first SBOM recorded for `digest` that `authority` trusts the signer of and that names a
+    /// component Vauban compares; none where no SBOM does.
+    fn stand_in(
+        &self,
+        digest: &Digest,
+        authority: Uuid,
+    ) -> impl Future<Output = Result<Option<StandIn>, SignedSupplyError>> + Send;
+}
+
+/// A signed SBOM standing in for a composition, and the findings its claims hold in `advisory_set`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StandIn {
+    pub supplied: SuppliedComposition,
+    pub findings: Vec<PublishedFinding>,
+    pub advisory_set: i64,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SignedSupplyError {
+    #[error("the signed supply is unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
 /// Where denials are kept, each under its permanent reference.
 pub trait Denials: Send + Sync {
     fn find(
@@ -668,6 +698,8 @@ pub struct Judgement {
     pub signature: Option<SignatureStanding>,
     /// The index whose signature it stood by, where its own did not count.
     pub signed_index: Option<String>,
+    /// The signed SBOM standing in for a composition Vauban could not read, where one did.
+    pub supplied: Option<SupplyStanding>,
     /// The index whose provenance it was judged on, where that was not its own.
     pub provenance_index: Option<String>,
 }

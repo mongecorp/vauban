@@ -8,6 +8,7 @@ mod artefact_waivers;
 mod denials;
 mod policy;
 mod policy_previews;
+mod supplied_composition;
 mod verdict_by_reference;
 mod waivers;
 
