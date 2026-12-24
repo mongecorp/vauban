@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # podman and Helm, unmodified, against `serve` with `work` beside it: each signs in with a token and
 # pushes, then pulls back what it pushed; and where a signature is required, podman is refused an
-# unsigned image and prints why and the page to open. Real installs use TLS: the plain HTTP both are
-# let use here is the test's alone.
+# unsigned image and Helm an unsigned chart, each printing why and the page to open. Real installs
+# use TLS: the plain HTTP both are let use here is the test's alone.
 
 set -euo pipefail
 
@@ -16,6 +16,7 @@ IMAGES="clients/images-${STAMP}"
 # Helm adds the chart's name to the address it is given: the repository ends in it.
 CHARTS="clients/charts-${STAMP}/hello"
 GUARDED="clients/guarded-${STAMP}"
+GUARDED_CHARTS="clients/guarded-charts-${STAMP}/hello"
 PODMAN="vauban-oci-clients-${STAMP}"
 RULE="oci-clients-signed-${STAMP}"
 REGISTRY="127.0.0.1:${PORT}"
@@ -61,10 +62,11 @@ echo "helm $(helm version --short)"
 
 echo "→ serving on ${REGISTRY}, with work beside it"
 export VAUBAN_PUBLIC_URL="http://localhost:${PORT}"
-serve_vauban "${PORT}" "$(printf '%s,%s,%s' \
+serve_vauban "${PORT}" "$(printf '%s,%s,%s,%s' \
   "${IMAGES};read=${PRINCIPAL};write=${PRINCIPAL}" \
   "${CHARTS};read=${PRINCIPAL};write=${PRINCIPAL}" \
-  "${GUARDED};read=${PRINCIPAL};write=${PRINCIPAL};enforce")"
+  "${GUARDED};read=${PRINCIPAL};write=${PRINCIPAL};enforce" \
+  "${GUARDED_CHARTS};read=${PRINCIPAL};write=${PRINCIPAL};enforce")"
 ./target/debug/vauban work --listen 127.0.0.1:0 > "${WORK}/work.log" 2>&1 &
 WORK_PID=$!
 TOKEN="$(mint_token)"
@@ -91,6 +93,8 @@ helm push --plain-http "${WORK}/hello-1.0.0.tgz" "oci://${REGISTRY}/${CHARTS%/*}
 helm pull --plain-http --version 1.0.0 --destination "${WORK}/pulled" "oci://${REGISTRY}/${CHARTS}" 2>/dev/null
 cmp "${WORK}/hello-1.0.0.tgz" "${WORK}/pulled/hello-1.0.0.tgz" ||
   fail "Helm pulled another chart than the one it pushed"
+# Pushed before a signature is required: Helm reads a chart back as it pushes it.
+helm push --plain-http "${WORK}/hello-1.0.0.tgz" "oci://${REGISTRY}/${GUARDED_CHARTS%/*}" 2>/dev/null
 
 echo "→ where a signature is required, podman is refused an unsigned image, told why and where to look"
 session="$(curl -sf -i -H 'content-type: application/json' -H 'sec-fetch-site: same-origin' \
@@ -113,6 +117,21 @@ done
 for told in "rule \`${RULE}\`" "It is unsigned" "${VAUBAN_PUBLIC_URL}/supply/denials/dn_"; do
   grep -qF "${told}" "${WORK}/refused" ||
     { cat "${WORK}/refused" >&2; tail -n 20 "${WORK}/work.log" >&2; fail "podman did not print: ${told}"; }
+done
+tail -n 1 "${WORK}/refused"
+
+echo "→ there, Helm is refused an unsigned chart too, told why and where to look"
+mkdir -p "${WORK}/refused-chart"
+for _ in $(seq 60); do
+  ! helm pull --plain-http --version 1.0.0 --destination "${WORK}/refused-chart" \
+    "oci://${REGISTRY}/${GUARDED_CHARTS}" > "${WORK}/refused" 2>&1 ||
+    fail "Helm pulled an unsigned chart where a signature is required"
+  ! grep -q "refused by policy" "${WORK}/refused" || break
+  sleep 1
+done
+for told in "rule \`${RULE}\`" "It is unsigned" "${VAUBAN_PUBLIC_URL}/supply/denials/dn_"; do
+  grep -qF "${told}" "${WORK}/refused" ||
+    { cat "${WORK}/refused" >&2; tail -n 20 "${WORK}/work.log" >&2; fail "Helm did not print: ${told}"; }
 done
 tail -n 1 "${WORK}/refused"
 
