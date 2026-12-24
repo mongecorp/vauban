@@ -24,6 +24,7 @@ use vauban_intel::contract::{
     AdvisoryRecords, ArtefactFindings, FindingsUnavailable, NamedRecord, PublishedFinding,
 };
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError, WaiverAccess};
+use vauban_policy::domain::Waiver;
 use vauban_policy::infrastructure::AuthorisedWaiverAccess;
 use vauban_policy::infrastructure::http::{WaiversApi, waivers_router};
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
@@ -487,6 +488,18 @@ async fn offers_granting_where_the_caller_may_waive() {
             .as_array()
             .expect("grantable")
             .contains(&json!(install.repository))
+    );
+}
+
+#[tokio::test]
+async fn states_with_granting_the_latest_day_a_waiver_may_last_to() {
+    let install = install().await;
+
+    let register = install.register(Some(install.author)).await;
+
+    assert_eq!(
+        register["affordances"]["grant"]["latestExpiry"],
+        json!(Waiver::latest_expiry(OffsetDateTime::now_utc()).to_string())
     );
 }
 
