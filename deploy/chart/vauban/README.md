@@ -109,7 +109,10 @@ what is missing (`kubectl -n vauban logs job/vauban-migrate`). Once the pods are
 `helm upgrade` with the next chart version. The migrate hook runs before any pod is replaced, and
 every migration is forward-only and leaves the schema usable by the release before it, so the
 old pods keep serving until the rollout ends. `serve`'s pods are replaced one at a time, each old
-one stopped only once its replacement is ready, so an upgrade never lowers the number serving.
+one stopped only once its replacement is ready. A pod of `serve` or `web` told to stop goes on
+answering for `stopDelaySeconds` (5 s), so the ingress or gateway stops sending to it first. Where
+yours notices a stopped pod later, raise `stopDelaySeconds`, or a client may see a request fail
+during a rollout.
 
 Upgrade while no database backup is running. A migration that alters a table waits for the
 transactions open on it, 2 s at a time so that pulls go on, and the hook gives up within Helm's

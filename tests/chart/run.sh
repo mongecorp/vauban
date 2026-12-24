@@ -136,7 +136,8 @@ expect "serve claims no cache volume without a disk cache" \
   "$serve | .volumes" null --set registry.cacheDiskSize=0 --set registry.upstreamCredentialsSecret.name= \
   --set registry.npmUpstreamCredentialsSecret.name=
 
-expect "serve outlasts a large layer over a slow client" "$serve | .terminationGracePeriodSeconds" 1800
+expect "serve outlasts a large layer over a slow client, once it has stopped being sent to" \
+  "$serve | .terminationGracePeriodSeconds" 1805
 
 expect "serve scales out on network I/O" \
   'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-serve") | .spec.metrics[0].pods.metric.name' \
@@ -176,6 +177,22 @@ expect "work scales out on the age of the oldest undelivered event" \
   vauban_outbox_oldest_age_seconds
 expect "the autoscaler alone sets work's replicas" \
   'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .spec.replicas' null
+
+serve_pod='select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.template.spec'
+web_pod='select(.kind == "Deployment" and .metadata.name == "vauban-web") | .spec.template.spec'
+expect "a stopping serve keeps answering while the ingress stops sending to it" \
+  "$serve_pod | .containers[0].lifecycle.preStop.exec.command | join(\" \")" "sleep 5"
+expect "a stopping web keeps answering while the ingress stops sending to it" \
+  "$web_pod | .containers[0].lifecycle.preStop.exec.command | join(\" \")" "sleep 5"
+expect "the wait follows what an ingress needs to notice" \
+  "$serve_pod | .containers[0].lifecycle.preStop.exec.command | join(\" \")" "sleep 15" \
+  --set stopDelaySeconds=15
+expect "values kept from before the wait existed wait not at all" \
+  "$serve_pod | .containers[0].lifecycle.preStop.exec.command | join(\" \")" "sleep 0" \
+  --set stopDelaySeconds=null
+expect "web is given the wait on top of its time to stop" "$web_pod | .terminationGracePeriodSeconds" 35
+expect "web's time to stop follows a longer wait" "$web_pod | .terminationGracePeriodSeconds" 60 \
+  --set stopDelaySeconds=30
 
 scrape='select(.kind == "PodMonitor") | .spec'
 expect "Prometheus scrapes serve on its http port" "$scrape | .podMetricsEndpoints[0].port" http
