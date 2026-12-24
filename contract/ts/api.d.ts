@@ -2503,6 +2503,21 @@ export interface components {
             verdict?: components["schemas"]["AffordanceTemplate"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
+        ImageVerdictAffordances: {
+            /** @description The image's whole verdict, as a pull of it from the repository asked would meet it. */
+            read: components["schemas"]["Affordance"];
+        };
+        ImageVerdictView: {
+            affordances: components["schemas"]["ImageVerdictAffordances"];
+            /** @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e */
+            digest: string;
+            platform?: components["schemas"]["PlatformView"] | null;
+            /**
+             * @description `compliant`, `non-compliant`, `unevaluable` or `pending`, as its kept verdict stands.
+             * @example non-compliant
+             */
+            verdict: string;
+        };
         IndexedImageLinks: {
             self?: components["schemas"]["Affordance"] | null;
         };
@@ -2887,6 +2902,14 @@ export interface components {
             /** @description The repositories holding the artefact that the caller may read. */
             repositories: components["schemas"]["HoldingView"][];
         };
+        PlatformView: {
+            /** @example arm64 */
+            architecture: string;
+            /** @example linux */
+            os: string;
+            /** @example v8 */
+            variant?: string | null;
+        };
         /** @description What the caller may do with the policy; empty for who may not set it. */
         PolicyAffordances: {
             preview?: components["schemas"]["Affordance"] | null;
@@ -3197,6 +3220,17 @@ export interface components {
             /** @description How many of a virtual repository's members its owner may not read, and so are not named. */
             withheldMembers?: number | null;
         };
+        /**
+         * @description The verdict a pull of a reference would meet; for an index, with the verdict of each image it
+         *     lists.
+         */
+        ReferenceVerdictView: components["schemas"]["RepositoryVerdictView"] & {
+            /**
+             * @description Present for an index: each image it lists, in the order it lists them, with its platform and
+             *     its own verdict.
+             */
+            images?: components["schemas"]["ImageVerdictView"][] | null;
+        };
         RegisteredAdvisoryLinks: {
             /** @description What the advisory affects, artefact by artefact, among what the caller may read. */
             affected: components["schemas"]["Affordance"];
@@ -3366,8 +3400,10 @@ export interface components {
             unevaluable?: string | null;
             /**
              * @description `compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not
-             *     recorded or not matched, `given-up` once either failed for good, or `attached`: signatures
-             *     or attestations, served beside the image they are about and not judged.
+             *     recorded or not matched, `given-up` once either failed for good, `attached`: signatures
+             *     or attestations, served beside the image they are about and not judged, or
+             *     `judged-by-image`: an index read by reference has no verdict of its own; each image it lists
+             *     is judged on its own, in `images`.
              * @example non-compliant
              */
             verdict: string;
@@ -10373,7 +10409,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RepositoryVerdictView"];
+                    "application/json": components["schemas"]["ReferenceVerdictView"];
                 };
             };
             /** @description The request is malformed: a parameter or the body cannot be read */

@@ -127,8 +127,10 @@ pub(super) struct RepositoryVerdictView {
     #[schema(example = "released/app")]
     repository: String,
     /// `compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not
-    /// recorded or not matched, `given-up` once either failed for good, or `attached`: signatures
-    /// or attestations, served beside the image they are about and not judged.
+    /// recorded or not matched, `given-up` once either failed for good, `attached`: signatures
+    /// or attestations, served beside the image they are about and not judged, or
+    /// `judged-by-image`: an index read by reference has no verdict of its own; each image it lists
+    /// is judged on its own, in `images`.
     #[schema(example = "non-compliant")]
     verdict: &'static str,
     as_of: VerdictAsOfView,
@@ -364,6 +366,17 @@ impl RepositoryVerdictView {
                     .map(|finding| WaiveAffordance::of(finding, now)),
                 promote,
             },
+        }
+    }
+}
+
+impl RepositoryVerdictView {
+    /// The verdict of an index whose images are each judged on their own.
+    pub(super) fn judged_by_image(self) -> Self {
+        Self {
+            verdict: "judged-by-image",
+            unevaluable: None,
+            ..self
         }
     }
 }

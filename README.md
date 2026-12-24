@@ -35,6 +35,11 @@ in one, it is judged like an image. So is an SBOM cosign 2 stores under the imag
 What is served so is shown as attached to its image, never as compliant, and what enforcing a policy
 would refuse leaves it out.
 
+Once it has read an image's composition, Vauban attaches it to the image as a CycloneDX SBOM, a
+referrer whose layer is named `sbom.cdx.json`, the file `oras pull` writes. An SBOM attached before
+Vauban named it has no file name, so `oras pull` skips it and `oras blob fetch` of its layer gets
+it; attaching the same SBOM again leaves it as it is rather than adding a named copy.
+
 A signature made with a key is verified against the public keys a repository's trust declares, at
 most 16 of them, each an ECDSA P-256, P-384 or P-521, Ed25519 or RSA key in PEM: the kinds sigstore
 0.15 verifies. No log entry is read for it, and a key does not expire: removing it from the trust
@@ -345,6 +350,63 @@ If a rebuild fills the disk all the same, the findings in use are kept, the unfi
 and the next `maintain` run starts the rebuild again. PostgreSQL itself stops if its write-ahead log is on
 that volume: grow the volume, and once it is back that next run completes the rebuild.
 
+### Backing up and restoring
+
+A backup is the database, the bucket, the Secrets and the chart's values. **Keep `vauban-totp-keys`
+with every backup, as it was that day: it cannot be replaced.** Under the chart guide's names, a
+restore without one of these Secrets means:
+
+| Secret lost | What it costs |
+| --- | --- |
+| `vauban-totp-keys` | every one-time code is refused, until its owner enrols a new one |
+| `vauban-token-signing` | nothing: create new keys, and clients fetch a new token by themselves |
+| `vauban-bootstrap` | nothing: the operator's password is in the database, so create it again with any |
+| the database's, the store's, an upstream's or the identity provider's | set the credential again where it is issued, then create the Secret |
+
+Vauban keeps serving while the backup is taken, pushes included: a file is in the bucket before the
+database names it, so a bucket copied after the dump holds everything the dump names. Only `maintain`
+must not run in between, since it deletes files. If a tool such as Argo CD keeps the cluster to what Git
+says, pause its sync first, for a backup and for a restore alike: it would undo the `suspend`, or start
+Vauban on a half-restored database.
+
+```sh
+kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":true}}'
+kubectl -n vauban get jobs   # wait for a maintain Job still running to end
+
+# As vauban_migration, which owns the schema, with a pg_dump no older than the server.
+pg_dump --schema=vauban --format=custom --file=vauban.dump "$VAUBAN_MIGRATION_DATABASE_URL"
+# Once the dump has ended. `store` is the S3 store and `vauban` its bucket, as the values name them.
+rclone sync store:vauban backup/bucket
+
+kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":false}}'
+```
+
+Keep each dump with the copy of the bucket taken after it: a later copy may lack files that dump names.
+What is pushed once the dump has started is not in the backup. Rehearse a restore now and then: until it
+has been restored once, a backup is only a hope.
+
+To restore, start from an empty database, an empty bucket and no Vauban running. Create the roles and the
+schema as [above](#installing), and then:
+
+```sh
+pg_restore --schema=vauban --exit-on-error --dbname="$VAUBAN_MIGRATION_DATABASE_URL" vauban.dump
+psql "$VAUBAN_MIGRATION_DATABASE_URL" -c ANALYZE   # its warnings on system tables are expected
+rclone sync backup/bucket store:vauban
+```
+
+Create the Secrets again and install the same chart version with the same values; upgrade only after
+that. Sign-ins, tokens, policy, waivers, verdicts and the audit record are as they were. Passkeys are
+bound to the host name, so they need Vauban to answer at the same one.
+
+**A database run by an operator,** such as CloudNativePG, is backed up and recovered its own way, in place
+of the dump, the roles and `pg_restore`. Suspend `maintain` before the moment you would recover to, and
+copy the bucket after it, before `maintain` runs again. CloudNativePG recovers into a new cluster: point
+the database Secrets at it, and check that the three roles' passwords there are the ones the Secrets hold.
+
+If a file is missing from the bucket all the same, pulling an image that needs it answers 404,
+`BLOB_UNKNOWN`. Push that image again under another tag: some clients send nothing for a tag already
+there.
+
 ### Signals and alerts
 
 `serve` (with the registry on) and `work` export Prometheus metrics at `/metrics`. Their only
@@ -436,6 +498,10 @@ Envoy Gateway keeps an idle connection to a backend for an hour by default, long
 does: give the route to `serve` a `BackendTrafficPolicy` whose `timeout.http.connectionIdleTimeout`
 is below the stalled-connection limit, such as `60s`.
 
+An access proxy that asks for its own sign-in must let `/v2`, `/npm` and `/maven` through: Docker, npm,
+Maven and the like sign in to Vauban itself, and cannot answer another sign-in page. The same goes for
+`/api/verdict` and `/api/promotions` where a pipeline calls them with a token.
+
 HAProxy built on OpenSSL 3.5 takes the same group list in `curves`; Envoy, Traefik and the
 others offer the hybrid exchange from their own versions.
 
@@ -519,6 +585,9 @@ location / {
     proxy_pass http://vauban-web:8080;
 }
 ```
+
+nginx looks these names up once, when it starts: reload it (`nginx -s reload`) after an upgrade,
+which starts the containers again at addresses that may change.
 
 ### Outbound connections
 
@@ -1261,6 +1330,30 @@ grant to a name nobody holds yet is skipped, and a token's scope names declared 
 The last answer holds the token in `secret`, shown this once, and what is known of it in `token`.
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.
+
+### What a pull would meet
+
+`GET /api/verdict?repository=<repository>&reference=<tag or digest>`, with a token as
+`Authorization: Bearer`, answers the verdict a pull of that reference would meet: `compliant`,
+`non-compliant` with its refusal, `pending` while it is still being judged, or another state the API
+names. An index is judged image by image. `images` lists each image it lists, its attestations left
+out, with its platform, its verdict and, in `affordances.read`, where to read that image's verdict
+whole. Where the index has no verdict of its own, `verdict` reads `judged-by-image`.
+
+A pipeline shipping a multi-platform image asks again while an image is pending, and fails when one is
+refused:
+
+```sh
+while :; do
+  state=$(curl -sS --fail-with-body -H "Authorization: Bearer $VAUBAN_TOKEN" \
+      "$VAUBAN/api/verdict?repository=released&reference=1.4.2" \
+    | jq -r '[.verdict, (.images[]?.verdict)] | if index("non-compliant") then "refused"
+             elif index("pending") then "pending" else "judged" end')
+  [ "$state" = pending ] || break
+  sleep 10
+done
+[ "$state" = judged ]
+```
 
 ### When someone leaves
 

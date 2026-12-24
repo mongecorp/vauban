@@ -6,7 +6,9 @@ use vauban_storage::contract::Digest;
 use super::port::{JsonDocuments, ManifestHolders, Placements, Repositories, RepositoryReading};
 use super::promoted_images::IndexDocument;
 use super::readable_placements::ReadablePlacements;
-use crate::contract::{ArtefactPlacements, Placement, PlacementsError};
+use crate::contract::{
+    ArtefactPlacements, ImagesOfIndexes, ListedImage, ListedPlatform, Placement, PlacementsError,
+};
 use crate::domain::{LARGEST_MANIFEST, ListedManifest, MOST_LISTED_MANIFESTS};
 
 /// What an index lists: its first [`MOST_LISTED_MANIFESTS`] images, and how many it has in all.
@@ -116,6 +118,34 @@ where
             .map(|entry| entry.listed().map_err(unreadable))
             .collect::<Result<_, _>>()?;
         Ok((listed, images.len()))
+    }
+}
+
+impl<P, R, A, H, D> ImagesOfIndexes for IndexedImages<P, R, A, H, D>
+where
+    P: Placements,
+    R: Repositories,
+    A: RepositoryReading,
+    H: ManifestHolders,
+    D: JsonDocuments,
+{
+    async fn images_of(
+        &self,
+        caller: &Caller,
+        digest: &Digest,
+    ) -> Result<Option<Vec<ListedImage>>, PlacementsError> {
+        let Some(listing) = self.of(caller, digest).await? else {
+            return Ok(None);
+        };
+        let images = listing.images.into_iter().map(|image| ListedImage {
+            digest: image.listed.digest,
+            platform: image.listed.platform.map(|platform| ListedPlatform {
+                os: platform.os,
+                architecture: platform.architecture,
+                variant: platform.variant,
+            }),
+        });
+        Ok(Some(images.collect()))
     }
 }
 

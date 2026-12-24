@@ -8,17 +8,22 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use utoipa::{IntoParams, OpenApi};
+use utoipa::{IntoParams, OpenApi, ToSchema};
 use vauban_identity_contract::{Identity, Sessions};
 use vauban_intel::contract::ComparedComponents;
-use vauban_registry::contract::{PromotionTargets, PulledPlacements};
+use vauban_policy_contract::{VerdictState, VerdictStates};
+use vauban_registry::contract::{
+    ImagesOfIndexes, ListedPlatform, PromotionTargets, PulledPlacements,
+};
 
 use super::artefact_verdicts::{RepositoryVerdictView, unknown};
-use super::denials::{Problem, caller, problem};
+use super::denials::{Affordance, Problem, caller, problem};
 use crate::application::port::{Attachments, ForeseeJudgement, WaiverAccess};
-use crate::application::{VerdictReading, verdict_by_reference};
+use crate::application::{
+    ImageVerdict, ListedReading, ReferenceVerdict, VerdictReading, verdict_by_reference,
+};
 
 pub const VERDICT: &str = "/api/verdict";
 
@@ -26,18 +31,20 @@ pub const VERDICT: &str = "/api/verdict";
 pub const VERDICT_BY_REFERENCE: &str = "/api/verdict{?repository,reference}";
 
 /// What the verdict route answers from.
-pub struct VerdictByReferenceApi<P, J, B, W, T, C, S, I> {
+pub struct VerdictByReferenceApi<P, J, B, W, T, C, L, V, S, I> {
     placements: P,
     judging: J,
     attachments: B,
     waivers: W,
     targets: T,
     compared: C,
+    images: L,
+    states: V,
     sessions: S,
     bearers: I,
 }
 
-impl<P, J, B, W, T, C, S, I> VerdictByReferenceApi<P, J, B, W, T, C, S, I> {
+impl<P, J, B, W, T, C, L, V, S, I> VerdictByReferenceApi<P, J, B, W, T, C, L, V, S, I> {
     #[expect(
         clippy::too_many_arguments,
         reason = "each is one thing the route answers from"
@@ -49,6 +56,8 @@ impl<P, J, B, W, T, C, S, I> VerdictByReferenceApi<P, J, B, W, T, C, S, I> {
         waivers: W,
         targets: T,
         compared: C,
+        images: L,
+        states: V,
         sessions: S,
         bearers: I,
     ) -> Self {
@@ -59,13 +68,16 @@ impl<P, J, B, W, T, C, S, I> VerdictByReferenceApi<P, J, B, W, T, C, S, I> {
             waivers,
             targets,
             compared,
+            images,
+            states,
             sessions,
             bearers,
         }
     }
 }
 
-type Shared<P, J, B, W, T, C, S, I> = State<Arc<VerdictByReferenceApi<P, J, B, W, T, C, S, I>>>;
+type Shared<P, J, B, W, T, C, L, V, S, I> =
+    State<Arc<VerdictByReferenceApi<P, J, B, W, T, C, L, V, S, I>>>;
 
 #[derive(Debug, Deserialize, IntoParams)]
 pub(super) struct ReferenceQuery {
@@ -91,6 +103,106 @@ fn token_invalid() -> Response {
     )
 }
 
+/// The verdict a pull of a reference would meet; for an index, with the verdict of each image it
+/// lists.
+#[derive(Debug, Serialize, ToSchema)]
+pub(super) struct ReferenceVerdictView {
+    #[serde(flatten)]
+    verdict: RepositoryVerdictView,
+    /// Present for an index: each image it lists, in the order it lists them, with its platform and
+    /// its own verdict.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    images: Option<Vec<ImageVerdictView>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub(super) struct ImageVerdictView {
+    #[schema(example = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e")]
+    digest: String,
+    /// Absent where the index names no platform for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    platform: Option<PlatformView>,
+    /// `compliant`, `non-compliant`, `unevaluable` or `pending`, as its kept verdict stands.
+    #[schema(example = "non-compliant")]
+    verdict: &'static str,
+    affordances: ImageVerdictAffordances,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub(super) struct PlatformView {
+    #[schema(example = "linux")]
+    os: String,
+    #[schema(example = "arm64")]
+    architecture: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "v8")]
+    variant: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub(super) struct ImageVerdictAffordances {
+    /// The image's whole verdict, as a pull of it from the repository asked would meet it.
+    read: Affordance,
+}
+
+impl ReferenceVerdictView {
+    fn of(judged: ReferenceVerdict, repository: &str, now: OffsetDateTime) -> Self {
+        let is_judged_by_image = judged.is_judged_by_image();
+        let verdict = RepositoryVerdictView::of(judged.verdict, now);
+        let images = judged.images.map(|images| {
+            images
+                .into_iter()
+                .map(|image| ImageVerdictView::of(image, repository))
+                .collect()
+        });
+        Self {
+            verdict: if is_judged_by_image {
+                verdict.judged_by_image()
+            } else {
+                verdict
+            },
+            images,
+        }
+    }
+}
+
+impl ImageVerdictView {
+    fn of(judged: ImageVerdict, repository: &str) -> Self {
+        let digest = judged.image.digest.to_string();
+        Self {
+            affordances: ImageVerdictAffordances {
+                read: Affordance {
+                    method: "GET",
+                    href: format!("{VERDICT}?repository={repository}&reference={digest}"),
+                },
+            },
+            digest,
+            platform: judged.image.platform.map(PlatformView::from),
+            verdict: state(judged.state),
+        }
+    }
+}
+
+impl From<ListedPlatform> for PlatformView {
+    fn from(platform: ListedPlatform) -> Self {
+        Self {
+            os: platform.os,
+            architecture: platform.architecture,
+            variant: platform.variant,
+        }
+    }
+}
+
+fn state(state: VerdictState) -> &'static str {
+    match state {
+        VerdictState::Compliant => "compliant",
+        VerdictState::NonCompliant => "non-compliant",
+        VerdictState::Unevaluable => "unevaluable",
+        VerdictState::Pending => "pending",
+        VerdictState::Attached => "attached",
+    }
+}
+
 fn unavailable() -> Response {
     problem(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -106,14 +218,14 @@ fn unavailable() -> Response {
     tag = "artefacts",
     params(ReferenceQuery),
     responses(
-        (status = 200, description = "The verdict a pull of the reference from the repository would meet", body = RepositoryVerdictView),
+        (status = 200, description = "The verdict a pull of the reference from the repository would meet", body = ReferenceVerdictView),
         (status = 401, description = "A bearer token that names nobody", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The repository holds nothing the caller may read under this reference", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The verdict cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, J, B, W, T, C, S, I>(
-    State(api): Shared<P, J, B, W, T, C, S, I>,
+pub async fn read<P, J, B, W, T, C, L, V, S, I>(
+    State(api): Shared<P, J, B, W, T, C, L, V, S, I>,
     Query(query): Query<ReferenceQuery>,
     headers: HeaderMap,
 ) -> Response
@@ -124,6 +236,8 @@ where
     W: WaiverAccess,
     T: PromotionTargets,
     C: ComparedComponents,
+    L: ImagesOfIndexes,
+    V: VerdictStates,
     S: Sessions,
     I: Identity,
 {
@@ -151,6 +265,10 @@ where
             targets: &api.targets,
             compared: &api.compared,
         },
+        &ListedReading {
+            images: &api.images,
+            states: &api.states,
+        },
         &caller,
         &query.repository,
         &query.reference,
@@ -158,7 +276,9 @@ where
     )
     .await;
     match judged {
-        Ok(Some(verdict)) => Json(RepositoryVerdictView::of(verdict, now)).into_response(),
+        Ok(Some(verdict)) => {
+            Json(ReferenceVerdictView::of(verdict, &query.repository, now)).into_response()
+        }
         Ok(None) => unknown(),
         Err(error) => {
             tracing::error!(%error, "a verdict could not be read by reference");
@@ -167,8 +287,8 @@ where
     }
 }
 
-pub fn verdict_by_reference_router<P, J, B, W, T, C, S, I>(
-    api: VerdictByReferenceApi<P, J, B, W, T, C, S, I>,
+pub fn verdict_by_reference_router<P, J, B, W, T, C, L, V, S, I>(
+    api: VerdictByReferenceApi<P, J, B, W, T, C, L, V, S, I>,
 ) -> Router
 where
     P: PulledPlacements + 'static,
@@ -177,11 +297,13 @@ where
     W: WaiverAccess + 'static,
     T: PromotionTargets + 'static,
     C: ComparedComponents + 'static,
+    L: ImagesOfIndexes + 'static,
+    V: VerdictStates + 'static,
     S: Sessions + 'static,
     I: Identity + 'static,
 {
     Router::new()
-        .route(VERDICT, get(read::<P, J, B, W, T, C, S, I>))
+        .route(VERDICT, get(read::<P, J, B, W, T, C, L, V, S, I>))
         .with_state(Arc::new(api))
 }
 
