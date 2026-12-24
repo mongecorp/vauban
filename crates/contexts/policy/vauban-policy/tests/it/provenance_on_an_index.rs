@@ -89,6 +89,7 @@ fn listed(own: ProvenanceRead, of_the_index: ProvenanceRead) -> ArtefactFacts {
         }],
         aged_from: NOW,
         advisories_refreshed_at: NOW,
+        supplied: None,
     }
 }
 

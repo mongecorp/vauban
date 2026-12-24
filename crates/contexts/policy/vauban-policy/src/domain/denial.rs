@@ -4,7 +4,7 @@ use uuid::Uuid;
 use vauban_intel::contract::BaseScore;
 use vauban_provenance::contract::{SignatureShortfall, algorithm_said};
 
-use super::{Rule, Severity};
+use super::{Rule, Severity, SupplyStanding};
 
 /// A refusal's permanent address, minted by Vauban and never borrowed from a decision.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -66,6 +66,8 @@ pub struct Denial {
     /// Why a component's licence refused it, for a refusal by a licence rule; `None` for one kept
     /// before it was recorded.
     pub licence: Option<LicenceShortfall>,
+    /// The signed SBOM standing in for a composition Vauban could not read, where one did.
+    pub supplied: Option<SupplyStanding>,
 }
 
 /// Why a licence rule refused a component.
@@ -213,6 +215,7 @@ impl Denial {
             provenance: None,
             kind: None,
             licence: None,
+            supplied: None,
         }
     }
 
@@ -286,6 +289,11 @@ impl Denial {
         }
         if let Some(shortfall) = &self.provenance {
             return Some(provenance_explanation(shortfall, refusing));
+        }
+        if let Some(SupplyStanding::LicencesUnstated(supplied)) = &self.supplied
+            && self.refusal_kind() == Some(RefusalKind::Composition)
+        {
+            return Some(licences_unstated_explanation(&supplied.sbom, refusing));
         }
         if self.is_version_compared == Some(false) {
             return self.uncompared_explanation(refusing);
@@ -372,6 +380,15 @@ fn licence_explanation(
              {refusing}'s policy accepting an undetermined licence."
         ),
     }
+}
+
+fn licences_unstated_explanation(sbom: &str, refusing: &str) -> String {
+    format!(
+        "Vauban could not read what it holds. The SBOM {sbom} was supplied for it and signed by a \
+         signer {refusing} trusts, but it states no licences here, and a licence rule of \
+         {refusing}'s policy applies, so it does not stand in. {NOT_A_VULNERABILITY} A build \
+         whose packages Vauban reads clears it, as does {refusing}'s policy judging no licence."
+    )
 }
 
 fn age_explanation(counted_from: OffsetDateTime, refusing: &str) -> String {
