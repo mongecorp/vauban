@@ -337,3 +337,20 @@ async fn an_advisory_about_what_a_signed_sbom_claims_refuses_the_next_pull_namin
         answer.body
     );
 }
+
+#[tokio::test]
+async fn what_an_advisory_affects_counts_an_image_judged_on_its_signed_sbom_as_not_searched_there()
+{
+    let supplying = app_enforcing(composition_rule(true)).await;
+    let image = supplied_and_signed(&supplying).await;
+    let served = pulled_once_not(&supplying.registry, &image, 403);
+    assert_eq!(served.status, 200, "{}", served.body);
+    let advisory = advisory_about_zlib(&supplying.registry).await;
+
+    let affected = supplying
+        .registry
+        .reads_signed_in(&format!("/api/advisories/{advisory}/affected"))
+        .json();
+
+    assert_eq!(affected["judgedOnSupplied"], json!(1), "{affected}");
+}

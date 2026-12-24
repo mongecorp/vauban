@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT on_claims.repository, on_claims.artefact_digest\n               FROM verdict on_claims\n              WHERE on_claims.is_judged_on_claims\n                AND NOT EXISTS (\n                    SELECT 1 FROM verdict since\n                     WHERE since.repository = on_claims.repository\n                       AND since.artefact_digest = on_claims.artefact_digest\n                       AND NOT since.is_judged_on_claims\n                       AND since.kept_at > on_claims.kept_at)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "repository",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "repository"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "artefact_digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "27185b46327c5cfcb1c02ab804d54d324b691dcbf418fc000f7fb6320cd72c1d"
+}
