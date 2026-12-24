@@ -6,7 +6,7 @@ import { FitsTheWindow, StaysInView } from '@shared/dialog-fit';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
-import { ProofAsked } from '@core/fresh-proof/fresh-proof';
+import { ProofAsked, Proving } from '@core/fresh-proof/fresh-proof';
 import { PasswordReveal } from './password-reveal';
 import { Sending } from './sending';
 
@@ -59,7 +59,13 @@ import { Sending } from './sending';
                     }
                   }
                 </hlm-field>
-                <button hlmBtn type="submit" [vbSending]="isProving()" i18n>Confirm</button>
+                <button hlmBtn type="submit" [vbSending]="!!proving()">
+                  @if (proving() === 'typed') {
+                    <ng-container i18n="@@proof.confirming">Confirming…</ng-container>
+                  } @else {
+                    <ng-container i18n>Confirm</ng-container>
+                  }
+                </button>
               </form>
             }
             @if (asked.refusal.affordances.proveWithPassword) {
@@ -86,7 +92,13 @@ import { Sending } from './sending';
                     }
                   }
                 </hlm-field>
-                <button hlmBtn type="submit" [vbSending]="isProving()" i18n>Confirm</button>
+                <button hlmBtn type="submit" [vbSending]="!!proving()">
+                  @if (proving() === 'typed') {
+                    <ng-container i18n="@@proof.confirming">Confirming…</ng-container>
+                  } @else {
+                    <ng-container i18n>Confirm</ng-container>
+                  }
+                </button>
               </form>
             }
             @if (asked.refusal.affordances.proveWithPasskey) {
@@ -94,11 +106,16 @@ import { Sending } from './sending';
                 hlmBtn
                 variant="outline"
                 type="button"
-                [vbSending]="isProving()"
+                [vbSending]="!!proving()"
                 (click)="passkey.emit()"
-                i18n
               >
-                Use a passkey
+                @if (proving() === 'passkey') {
+                  <ng-container i18n="@@proof.waiting-for-passkey"
+                    >Waiting for your passkey…</ng-container
+                  >
+                } @else {
+                  <ng-container i18n>Use a passkey</ng-container>
+                }
               </button>
             }
             @if (refusal(); as refusal) {
@@ -120,8 +137,8 @@ export class FreshProofDialog {
   public readonly asked = input<ProofAsked | undefined>();
   /** Why the last proof was refused. */
   public readonly refusal = input<string | undefined>();
-  /** Whether the server is still being asked about the last proof. */
-  public readonly isProving = input(false);
+  /** The proof on its way, if one is. */
+  public readonly proving = input<Proving | undefined>();
   /** A code typed to prove the second factor. */
   public readonly code = output<string>();
   /** The password of a principal holding no second factor, typed to prove the session. */

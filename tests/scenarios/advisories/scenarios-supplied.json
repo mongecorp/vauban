@@ -1,0 +1,12 @@
+{
+  "id": "SCENARIOS-SUPPLIED-1",
+  "modified": "2026-12-24T00:00:00Z",
+  "aliases": ["CVE-2099-20003"],
+  "summary": "A flaw in scenarios-supplied-lib, the package the supplied SBOM scenario claims.",
+  "affected": [
+    {
+      "package": { "ecosystem": "Debian:12", "name": "scenarios-supplied-lib" },
+      "ranges": [{ "type": "ECOSYSTEM", "events": [{ "introduced": "0" }, { "fixed": "1.0.1" }] }]
+    }
+  ]
+}
