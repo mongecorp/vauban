@@ -162,6 +162,23 @@ describe('ResetForm', () => {
     expect([signIn(), asksForAPassword(harness)]).toEqual(['Sign in', false]);
   });
 
+  it('moves focus to Sign in once the link is found no longer working on setting it', async () => {
+    const harness = await openedAt('/reset#Xk2q-secret');
+
+    (await sent(harness)).flush(
+      {
+        type: 'urn:vauban:problem:password-reset-invalid',
+        detail:
+          'This reset link no longer works: it was used, withdrawn or it expired. Ask an install administrator for a new one.',
+        status: 404,
+      },
+      NOT_FOUND,
+    );
+    await settled(harness);
+
+    expect(document.activeElement).toBe(document.querySelector('a[href="/login"]'));
+  });
+
   it('offers to sign in once the link no longer works, and asks for no password', async () => {
     const harness = await openedAt('/reset#Xk2q-secret');
 

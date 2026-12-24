@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  inject,
+  Injector,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -40,7 +49,7 @@ import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
         <a hlmBtn routerLink="/login" i18n>Sign in</a>
       } @else if (refusal()?.isSpent) {
         <p role="alert" class="text-sm">{{ refusal()?.detail }}</p>
-        <a hlmBtn routerLink="/login" i18n>Sign in</a>
+        <a #signIn hlmBtn routerLink="/login" i18n>Sign in</a>
       } @else {
         <form [formRoot]="joinForm">
           <hlm-field-group>
@@ -79,6 +88,9 @@ import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
 })
 export class JoinForm {
   private readonly acceptance = inject(InvitationAcceptance);
+  private readonly injector = inject(Injector);
+  /** Where focus goes once the form gives way to it. */
+  private readonly signIn = viewChild<ElementRef<HTMLAnchorElement>>('signIn');
 
   /** The invitation's secret: only ever in the link's fragment, never sent to a page server. */
   protected readonly secret = inject(ActivatedRoute).snapshot.fragment ?? '';
@@ -93,7 +105,13 @@ export class JoinForm {
     {
       submission: {
         action: async (field) => {
-          this.refusal.set(await this.acceptance.join(this.secret, field().value().password));
+          const refusal = await this.acceptance.join(this.secret, field().value().password);
+          this.refusal.set(refusal);
+          if (refusal?.isSpent) {
+            afterNextRender(() => this.signIn()?.nativeElement.focus(), {
+              injector: this.injector,
+            });
+          }
         },
       },
     },

@@ -237,4 +237,22 @@ describe('JoinForm', () => {
       false,
     ]);
   });
+
+  it('moves focus to Sign in once the invitation no longer opens', async () => {
+    const harness = await openedAt('/join#Xk2q-secret');
+    type('Choose a password (required)', PASSWORD);
+    join();
+    await settled(harness);
+    server.expectOne({ method: 'POST', url: ACCEPT.href }).flush(
+      {
+        type: 'urn:vauban:problem:invitation-invalid',
+        detail: 'This invitation cannot be accepted: it was used, withdrawn or has expired.',
+        status: 404,
+      },
+      NOT_FOUND,
+    );
+    await settled(harness);
+
+    expect(document.activeElement).toBe(document.querySelector('a[href="/login"]'));
+  });
 });
