@@ -500,6 +500,7 @@ versions-agree tag package:
     labels='version revision source'
     format=$(for label in $labels; do printf '{{{{index .Config.Labels "org.opencontainers.image.%s"}} ' "$label"; done)
     for name in vauban vauban-web; do
+      docker pull -q "{{ REGISTRY }}/$name:{{ tag }}" >/dev/null
       agree "$name's labels" "$(docker inspect --format "${format% }" "{{ REGISTRY }}/$name:{{ tag }}")" \
         "$version $commit https://github.com/mongecorp/vauban"
     done
