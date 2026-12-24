@@ -34,6 +34,7 @@ does yet.
 | Each factor is read with its kind and its name                                  |        |      |
 | Removing a factor asks first, and focus is not lost when its row leaves         |        |      |
 | Adding an authenticator app puts focus in its name field                        |        |      |
+| Cancelling it puts focus back on "Add an authenticator app"                     |        |      |
 | A wrong first code is read with its field, which is said to be invalid          |        |      |
 | Recovery codes shown once are read one by one, and leaving is said to lose them |        |      |
 

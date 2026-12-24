@@ -124,6 +124,20 @@ test('a wrong first code is refused beside its field, without an error code', as
   await expectAccessible(page, 'Your second factors, a first code refused');
 });
 
+test('cancelling an authenticator app puts the focus back on adding one', async ({
+  page,
+  browser,
+}) => {
+  await joined(browser, page);
+  await page.goto('/supply/settings/second-factors');
+  await page.getByRole('button', { name: 'Add an authenticator app' }).click();
+
+  await page.getByRole('button', { name: 'Cancel' }).click();
+
+  await expect(page.getByRole('button', { name: 'Add an authenticator app' })).toBeFocused();
+  await expectAccessible(page, 'Your second factors, an authenticator app cancelled');
+});
+
 test('a passkey the person declines to create is refused, and says to try again', async ({
   page,
   browser,

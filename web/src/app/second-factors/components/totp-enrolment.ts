@@ -84,6 +84,7 @@ const WRONG_CODE = 'urn:vauban:problem:totp-code-wrong';
       </div>
     } @else {
       <button
+        #addApp
         hlmBtn
         variant="outline"
         size="sm"
@@ -104,6 +105,7 @@ export class TotpEnrolment {
   private readonly own = inject(OwnFactors);
   private readonly injector = inject(Injector);
   private readonly name = viewChild<ElementRef<HTMLInputElement>>('name');
+  private readonly addApp = viewChild<ElementRef<HTMLButtonElement>>('addApp');
 
   public readonly offered = input.required<Affordance>();
 
@@ -146,6 +148,7 @@ export class TotpEnrolment {
 
   protected cancel() {
     this.awaiting.set(undefined);
+    afterNextRender(() => this.addApp()?.nativeElement.focus(), { injector: this.injector });
   }
 
   protected async begin() {
