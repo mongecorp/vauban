@@ -1093,14 +1093,9 @@ A remote of a whole registry, or of everything below a path, holds each image in
 own below it, and its `keep-days` and `keep-last` apply to each: `dockerhub=registry-1.docker.io;keep-last=20`
 keeps the twenty images fetched last of `dockerhub/library/alpine`, and twenty of `dockerhub/library/nginx`.
 Its `quota` counts everything held below it together: once it is reached, an image not held yet is
-refused, and what is held is still served. An image `maintain` deletes from a remote is fetched again when it
-is next asked for, as long as its upstream still has it.
-
-A path below such a remote with a line of its own in the list, as `dockerhub/library/alpine=…`, is a
-repository of its own: the remote's rules don't reach it, and its quota doesn't count it. One the remote
-already held images of when that line was added stays below it: it follows each rule its line declares,
-where one of `keep-days` and `keep-last` replaces both of the remote's, follows the remote's for the
-others, and still counts in the remote's quota.
+refused, and what is held is still served. An image below it that is declared too, with a retention or
+a quota of its own, follows that instead. An image `maintain` deletes from a remote is fetched again
+when it is next asked for, as long as its upstream still has it.
 
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository
