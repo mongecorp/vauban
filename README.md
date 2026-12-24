@@ -438,7 +438,7 @@ the web interface. Both listen on port 8080 and run as an unprivileged user.
 | `vauban migrate` | once, to its end, before every other command and at each upgrade | nowhere |
 | `vauban serve` | always, one or more | `VAUBAN_LISTEN`: the API, the registry, `/health` and `/metrics` |
 | `vauban work` | always, one or more | `VAUBAN_LISTEN`: `/metrics` only |
-| `vauban maintain` | on a schedule, once a day in the chart, never two at a time | nowhere |
+| `vauban maintain` | on a schedule, every hour in the chart, never two at a time | nowhere |
 | `vauban maintain --apply-declaration` | once, each time the list of repositories changes | nowhere |
 | `vauban-web`, with no command | always, one or more | port 8080: the web interface |
 
