@@ -88,7 +88,7 @@ const WRONG_CODE = 'urn:vauban:problem:totp-code-wrong';
         variant="outline"
         size="sm"
         type="button"
-        [disabled]="isWaiting()"
+        [vbSending]="isWaiting()"
         (click)="begin()"
         i18n
       >
@@ -149,6 +149,9 @@ export class TotpEnrolment {
   }
 
   protected async begin() {
+    if (this.isWaiting()) {
+      return;
+    }
     this.isWaiting.set(true);
     const begun = await this.own.beginTotp(this.offered());
     this.isWaiting.set(false);

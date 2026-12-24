@@ -66,7 +66,7 @@ import { Sending } from '@shared/sending';
               hlmBtn
               variant="outline"
               type="button"
-              [disabled]="isAskingThePasskey()"
+              [vbSending]="isAskingThePasskey()"
               (click)="proveWithPasskey(usePasskey)"
             >
               @if (isAskingThePasskey()) {
@@ -185,6 +185,9 @@ export class SecondStepForm {
   );
 
   protected async proveWithPasskey(offered: Parameters<SecondStep['proveWithPasskey']>[0]) {
+    if (this.isAskingThePasskey()) {
+      return;
+    }
     this.isAskingThePasskey.set(true);
     this.passkeyRefusal.set(await this.secondStep.proveWithPasskey(offered, this.returnTo()));
     this.isAskingThePasskey.set(false);

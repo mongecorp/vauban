@@ -246,6 +246,34 @@ describe('EnrolmentForm', () => {
     expectFocusedAndBusy(sending);
   });
 
+  it('keeps the focus on a busy button while beginning an authenticator app, and sends nothing more when pressed again', async () => {
+    const fixture = await opened();
+    const sending = button(fixture, 'Use an authenticator app')!;
+    sending.focus();
+
+    sending.click();
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne(ENROL_TOTP.href);
+    expectFocusedAndBusy(sending);
+  });
+
+  it('keeps the focus on a busy button while enrolling a passkey, and sends nothing more when pressed again', async () => {
+    const fixture = await opened();
+    const sending = button(fixture, 'Use a passkey')!;
+    sending.focus();
+
+    sending.click();
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne(ENROL_PASSKEY.href);
+    expectFocusedAndBusy(sending);
+  });
+
   it('says beside the field why a first code was refused', async () => {
     const fixture = await opened();
     await awaitingItsFirstCode(fixture);

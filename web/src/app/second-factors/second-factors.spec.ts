@@ -260,6 +260,20 @@ describe('SecondFactors', () => {
     expectFocusedAndBusy(sending);
   });
 
+  it('keeps the focus on a busy button while beginning an authenticator app, and sends nothing more when pressed again', async () => {
+    const fixture = await opened();
+    const sending = control('Add an authenticator app')!;
+    sending.focus();
+
+    sending.click();
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne({ method: 'POST', url: '/offered/totp' });
+    expectFocusedAndBusy(sending);
+  });
+
   it('puts focus in the first field adding an authenticator app opens', async () => {
     const fixture = await opened();
 

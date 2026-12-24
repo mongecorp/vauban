@@ -177,6 +177,20 @@ describe('SecondStepForm', () => {
     expectFocusedAndBusy(sending);
   });
 
+  it('keeps the focus on a busy button while proving a passkey, and sends nothing more when pressed again', async () => {
+    const fixture = await openedWith({ usePasskey: USE_PASSKEY });
+    const sending = button(fixture, 'Use a passkey')!;
+    sending.focus();
+
+    sending.click();
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne(USE_PASSKEY.href);
+    expectFocusedAndBusy(sending);
+  });
+
   it('asks for a code only when the server offers to verify one', async () => {
     const offered = await openedWith({ verifyTotp: VERIFY_TOTP });
 

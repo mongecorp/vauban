@@ -71,7 +71,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
             <button
               hlmBtn
               type="button"
-              [disabled]="isWaiting()"
+              [vbSending]="isWaiting()"
               (click)="beginTotp(due.affordances.enrolTotp)"
               i18n
             >
@@ -83,7 +83,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
               hlmBtn
               variant="outline"
               type="button"
-              [disabled]="isWaiting()"
+              [vbSending]="isWaiting()"
               (click)="enrolPasskey(due.affordances.enrolPasskey)"
             >
               @if (isWaiting()) {
@@ -138,6 +138,9 @@ export class EnrolmentForm {
   );
 
   protected async beginTotp(offered: Affordance) {
+    if (this.isWaiting()) {
+      return;
+    }
     this.isWaiting.set(true);
     const step = await this.enrolment.beginTotp(offered);
     this.isWaiting.set(false);
@@ -149,6 +152,9 @@ export class EnrolmentForm {
   }
 
   protected async enrolPasskey(offered: Affordance) {
+    if (this.isWaiting()) {
+      return;
+    }
     this.isWaiting.set(true);
     this.refusal.set(this.enrolledBy(await this.enrolment.enrolPasskey(offered)));
     this.isWaiting.set(false);
