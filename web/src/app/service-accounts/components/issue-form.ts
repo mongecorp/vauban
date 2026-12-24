@@ -12,8 +12,10 @@ import {
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
+import { refusedBy } from '@shared/refused-field';
 import { isSameEntry, ScopeChoices } from '@shared/scope-choices';
 import { Sending } from '@shared/sending';
+import { isTokenNameRefused } from '@shared/token-name';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -140,10 +142,13 @@ export class IssueForm {
             expiresInDays: Number(expiresInDays),
             ...(scope.length > 0 ? { scope } : {}),
           });
-          this.refusal.set('problem' in issued ? issued.problem : undefined);
+          const refusal = 'problem' in issued ? issued.problem : undefined;
+          const isAboutTheName = isTokenNameRefused(refusal);
+          this.refusal.set(isAboutTheName ? undefined : refusal);
           if ('answer' in issued) {
             this.issued.emit();
           }
+          return isAboutTheName ? refusedBy(field.name, refusal) : undefined;
         },
       },
     },

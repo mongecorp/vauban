@@ -16,7 +16,7 @@ does yet.
 | State                                       | What the screen shows                                                     | Reached by                                                                                    |
 | ------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | Refused                                     | the server's words, or "Your tokens are unavailable for now…"             | `scenarios/token-states.spec.ts` › "tokens that cannot be read…"                              |
-| A name refused                              | the rule, beside the name field                                           | `scenarios/token-name.spec.ts`                                                                |
+| A name refused, or already taken            | the server's words beside the name field, which holds the focus           | `scenarios/token-name.spec.ts`                                                                |
 | Secret shown once                           | "{name} — shown once, here, now"                                          | `journeys/get-set-up.spec.ts` › "a person gets set up…"                                       |
 | Leaving with a secret shown                 | "Leave? The token {name} is shown only here, and leaving loses it."       | `scenarios/token-screen.spec.ts`; `journeys/get-set-up.spec.ts`                               |
 | Proof asked                                 | "Prove it is you"                                                         | `scenarios/token-states.spec.ts` › "minting a token more than five minutes after signing in…" |
@@ -36,6 +36,7 @@ does yet.
 | Every check in `TEMPLATE.md`, in each state above                                                |        |      |
 | The expiry is a labelled choice, and its hint is read with it                                    |        |      |
 | The secret shown once can be copied by keyboard, and copying is announced                        |        |      |
+| Once the token is created, also after a proof, focus goes to what is said of it                  |        |      |
 | Choosing another repository changes the lines below it, and "Copied" is no longer said of them   |        |      |
 | Each token's standing is read as words with its day; expiring soon is not said by its sign alone |        |      |
 | Nothing about reach is announced on arrival; ticking a box says once what the token will reach   |        |      |

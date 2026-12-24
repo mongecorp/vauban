@@ -332,7 +332,7 @@ describe('ServiceAccounts', () => {
     expect(document.activeElement).toBe(control('Issue a token to scanner'));
   });
 
-  it('puts focus on the copy of the token once it is issued', async () => {
+  it('puts focus on what is said of the token once it is issued', async () => {
     const fixture = await opened({ 'ci-releases': HELD });
     await press(fixture, 'Issue a token to ci-releases');
     type('Token name (required)', 'deploys');
@@ -342,7 +342,9 @@ describe('ServiceAccounts', () => {
     await settled(fixture);
     await readTokens(fixture, { 'ci-releases': HELD });
 
-    expect(document.activeElement).toBe(control('Copy the token deploys'));
+    expect(document.activeElement?.textContent?.trim()).toBe(
+      'ci-releases / deploys — shown once, here, now',
+    );
   });
 
   function granted(ecosystem: string) {
@@ -390,7 +392,7 @@ describe('ServiceAccounts', () => {
     expect(text(fixture)).not.toContain('docker push');
   });
 
-  it('shows a refused token in its form, with the server’s words', async () => {
+  it('says a token’s name already taken by its field, which is invalid and holds the focus', async () => {
     const fixture = await opened({ 'ci-releases': HELD });
 
     await press(fixture, 'Issue a token to ci-releases');
@@ -407,9 +409,37 @@ describe('ServiceAccounts', () => {
     );
     await settled(fixture);
 
-    expect(document.querySelector('form [role="alert"]')?.textContent).toContain(
-      'A token of that name is already held, or was.',
+    const name = field('Token name (required)');
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      document.getElementById(name.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toContain('A token of that name is already held, or was.');
+    expect(document.activeElement).toBe(name);
+    expect(control('Copy error code')).toBeUndefined();
+  });
+
+  it('shows a refusal that is not about the token’s name in its form, with its error code', async () => {
+    const fixture = await opened({ 'ci-releases': HELD });
+
+    await press(fixture, 'Issue a token to ci-releases');
+    type('Token name (required)', 'nightly');
+    await press(fixture, 'Issue token');
+    answer(
+      account('ci-releases').affordances.mintToken,
+      {
+        type: 'urn:vauban:problem:token-expiry-too-long',
+        detail: 'A token expires within a year.',
+        status: 422,
+      },
+      CONFLICT,
     );
+    await settled(fixture);
+
+    expect(document.querySelector('form [role="alert"]')?.textContent).toContain(
+      'A token expires within a year.',
+    );
+    expect(control('Copy error code')).toBeDefined();
+    expect(field('Token name (required)').getAttribute('aria-invalid')).not.toBe('true');
   });
 
   it('revokes a token as offered, and says so where a screen reader listens', async () => {
