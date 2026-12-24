@@ -75,6 +75,10 @@
     - button "Require of everyone"
   - region "Everyone":
     - heading "Everyone" [level=2]
+    - text: Show
+    - combobox "Show":
+      - option "All" [selected]
+      - option "Access ended"
     - list:
       - listitem:
         - text: operator person

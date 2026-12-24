@@ -7,6 +7,7 @@ use vauban_ecosystem::domain::{ChecksumAlgorithm, artifact_metadata, version_met
 use vauban_ecosystem::infrastructure::http::maven::{Maven, router};
 use vauban_public_origin::{PublicOrigin, TrustedProxies};
 
+use crate::logged::Logged;
 use crate::maven::Declared;
 use crate::support::{
     Deployments, Downloads, FILE_BYTES, FILE_SHA1, HELD_VERSIONS, Holding, LAST_UPDATED, TOKEN,
@@ -280,6 +281,25 @@ async fn says_the_upstream_limits_requests() {
         "{}",
         download.text()
     );
+}
+
+#[tokio::test]
+async fn logs_a_download_its_upstream_limits_as_a_warning_not_an_error() {
+    let logged = Logged::listening();
+
+    get(Holding::UpstreamLimiting(Some(42)), "app-1.0.jar").await;
+
+    let log = logged.text();
+    assert!(log.contains("WARN") && !log.contains("ERROR"), "{log}");
+}
+
+#[tokio::test]
+async fn logs_a_download_its_upstream_fails_as_an_error() {
+    let logged = Logged::listening();
+
+    get(Holding::UpstreamFailing, "app-1.0.jar").await;
+
+    assert!(logged.text().contains("ERROR"), "{}", logged.text());
 }
 
 #[tokio::test]

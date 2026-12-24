@@ -1227,6 +1227,24 @@ The last answer holds the token in `secret`, shown this once, and what is known 
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.
 
+### When someone leaves
+
+Under Settings, Principals, an install administrator ends a person's access with "End access…" in
+their row, after proving who they are again. The question says how many sessions and tokens stop and
+which repositories the person administers. Their sessions end and their tokens are revoked at once;
+a registry client is refused from its next request, two seconds later at most. They can no longer
+sign in, by password or through the identity provider, and the reset links and invitations they
+issued do not work until it is restored. Nobody ends their own access.
+
+Their name stays taken, and the audit record keeps what they did under it. "Show: Access ended"
+lists them, and "Restore access…" lets them back in: with a new password, chosen through a link
+shown once to hand over, or through the identity provider. The tokens revoked stay revoked. The
+grants a repository declares for them are kept, and count again once their access is restored; take
+their name out of the declaration when they leave for good.
+
+The tokens of service accounts are not theirs and keep working: revoke any they could have
+copied, and issue new ones. A service account itself has no access to end.
+
 ### Connecting npm, pnpm and Yarn
 
 An npm repository is at `/npm/<repository>/`. With `packages;ecosystem=npm` for what you publish,

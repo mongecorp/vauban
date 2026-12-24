@@ -3,8 +3,10 @@ use vauban_identity_contract::PrincipalId;
 
 use super::password_resets::keep_link;
 use super::store_error;
-use crate::application::{AccessError, IdentityStoreError, PersonAccess, RestoredAccess};
-use crate::domain::{PasswordHash, PrincipalName, RESET_LINK_LIFETIME, ResetHash};
+use crate::application::{
+    AccessError, HeldAccess, IdentityStoreError, PersonAccess, RestoredAccess,
+};
+use crate::domain::{PasswordHash, PrincipalName, RESET_LINK_LIFETIME, ResetHash, SessionLifetime};
 
 #[derive(Clone)]
 pub struct PostgresPersonAccess {
@@ -133,6 +135,42 @@ impl PersonAccess for PostgresPersonAccess {
             principal: PrincipalId::from_uuid(person.id),
             reset_expires_at: link.map(|(_, expires_at)| expires_at),
         })
+    }
+
+    async fn held_by(
+        &self,
+        name: &PrincipalName,
+        lifetime: SessionLifetime,
+    ) -> Result<Option<HeldAccess>, IdentityStoreError> {
+        let held = sqlx::query!(
+            r#"SELECT id,
+                      (SELECT count(*) FROM session
+                       WHERE session.principal_id = principal.id
+                         AND created_at > now() - make_interval(secs => $2::bigint)
+                         AND last_seen_at > now() - make_interval(secs => $3::bigint)) AS "sessions!",
+                      (SELECT count(*) FROM token
+                       WHERE token.owner_id = principal.id
+                         AND revoked_at IS NULL AND expires_at > now()) AS "tokens!",
+                      EXISTS (SELECT 1 FROM password_credential
+                              WHERE password_credential.principal_id = principal.id)
+                        AND NOT EXISTS (SELECT 1 FROM provider_identity
+                                        WHERE provider_identity.principal_id = principal.id)
+                        AS "signs_in_with_a_password!"
+               FROM principal
+               WHERE name = $1 AND kind = 'person' AND state <> 'pre_activated'"#,
+            name.to_string(),
+            i64::try_from(lifetime.absolute.as_secs()).unwrap_or(i64::MAX),
+            i64::try_from(lifetime.idle.as_secs()).unwrap_or(i64::MAX)
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(store_error)?;
+        Ok(held.map(|row| HeldAccess {
+            principal: PrincipalId::from_uuid(row.id),
+            sessions: row.sessions.unsigned_abs(),
+            tokens: row.tokens.unsigned_abs(),
+            signs_in_with_a_password: row.signs_in_with_a_password,
+        }))
     }
 
     async fn has_ended(&self, name: &PrincipalName) -> Result<bool, IdentityStoreError> {
