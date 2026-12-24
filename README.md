@@ -1493,10 +1493,12 @@ with `charts/web` declared, the chart `web` is pushed by
 helm push web-1.0.0.tgz oci://vauban.example/charts
 ```
 
-Where the repository enforces a policy that wants its components known, as the default one does, push
-it, attach its SBOM, sign the SBOM as a signer the repository trusts, then push the chart again. The
-first push is refused, and names the chart's digest; `oras attach` answers the SBOM's; and the last push
-goes through once Vauban has verified the signature, a few seconds later:
+Where the repository enforces a policy that wants the chart's components known, as the default one does,
+an SBOM of the chart is needed. The repository first trusts whoever signs it: declare the signer or
+the key ([Naming whom a repository trusts](#naming-whom-a-repository-trusts)). The rule takes a signed
+SBOM without any other setting, unless a licence rule applies there. Then push the chart, attach the
+SBOM to the chart's digest, which `helm push` prints, sign the SBOM by the digest `oras attach` prints,
+and push the chart again a few seconds later, once Vauban has verified the signature:
 
 ```sh
 helm push web-1.0.0.tgz oci://vauban.example/charts
