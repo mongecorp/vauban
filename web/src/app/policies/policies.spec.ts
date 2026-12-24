@@ -257,7 +257,21 @@ describe('Policies', () => {
       }),
     );
 
-    expect(dialog()).toContain('3 in 2 repositories you may not read');
+    expect(dialog()).toContain('3 refused in 2 repositories you may not read');
+  });
+
+  it('counts one refused in one repository its reader may not read, in the singular', async () => {
+    const fixture = await opened();
+
+    await drafted(
+      fixture,
+      impact({
+        refusedByRepository: [],
+        refusedElsewhere: { repositories: 1, artefacts: 1 },
+      }),
+    );
+
+    expect(dialog()).toContain('1 refused in 1 repository you may not read');
   });
 
   it('shows the draft’s rules as the server reads them', async () => {
