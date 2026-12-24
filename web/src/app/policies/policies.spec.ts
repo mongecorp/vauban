@@ -310,11 +310,11 @@ describe('Policies', () => {
     );
   });
 
-  it('says changing the policy needs the set-policy permission when it may not be set', async () => {
+  it('says only the install’s administrator can change the policy when it may not be set', async () => {
     const fixture = await opened(policy({ affordances: {} }));
 
     expect(page(fixture)).toContain(
-      'Read-only: changing the policy needs the set-policy permission.',
+      'Read-only: only the install’s administrator can change the policy.',
     );
   });
 

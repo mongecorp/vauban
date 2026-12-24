@@ -36,7 +36,7 @@ import { PolicyDraft } from './policy-draft';
       @if (policy.inForce()) {
         @if (!policy.canSave()) {
           <p class="bg-muted rounded-md px-3 py-2 text-sm" i18n>
-            Read-only: changing the policy needs the <strong>set-policy</strong> permission.
+            Read-only: only the install’s administrator can change the policy.
           </p>
         }
         <div class="grid gap-6 lg:grid-cols-2">

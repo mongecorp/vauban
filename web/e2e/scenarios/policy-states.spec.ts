@@ -115,7 +115,7 @@ test('a person who may not set policy reads it, and is told why it is read-only'
   await page.goto('/supply/policies');
 
   await expect(
-    page.getByText('Read-only: changing the policy needs the set-policy permission.'),
+    page.getByText('Read-only: only the install’s administrator can change the policy.'),
   ).toBeVisible();
   await expectAccessible(page, 'Policies, read-only');
 });
