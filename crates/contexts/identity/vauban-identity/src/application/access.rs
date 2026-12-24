@@ -2,14 +2,14 @@ use std::time::SystemTime;
 
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditEvent, Authorisation, AuthorisationError, Decision, Outcome,
-    PrincipalId, Resource,
+    PrincipalId, Reach, Resource,
 };
 
 use super::{
     FreshProofRequired, HeldSession, IdentityStoreError, IssuedReset, Passwords, PasswordsBusy,
-    PersonAccess, fresh_session::refuse_unless_fresh,
+    PersonAccess, RepositoryDirectory, fresh_session::refuse_unless_fresh,
 };
-use crate::domain::{Password, PrincipalName, ResetSecret};
+use crate::domain::{Password, PrincipalName, ResetSecret, SessionLifetime};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AccessError {
@@ -45,6 +45,59 @@ pub struct RestoredAccess {
     pub principal: PrincipalId,
     /// None for a person who signs in through the provider.
     pub reset_expires_at: Option<SystemTime>,
+}
+
+/// The live sessions and tokens a person's access holds, and how they sign in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeldAccess {
+    pub principal: PrincipalId,
+    pub sessions: u64,
+    pub tokens: u64,
+    /// With a password here, not through the provider.
+    pub signs_in_with_a_password: bool,
+}
+
+/// What ending a person's access would stop, and the repositories they administer, by name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccessAtStake {
+    pub sessions: u64,
+    pub tokens: u64,
+    pub administered_repositories: Vec<String>,
+    pub signs_in_with_a_password: bool,
+}
+
+/// What ending the named person's access would stop; only an install administrator may ask.
+pub async fn access_at_stake(
+    access: &impl PersonAccess,
+    directory: &impl RepositoryDirectory,
+    authorisation: &(impl Authorisation + Reach),
+    caller: PrincipalId,
+    lifetime: SessionLifetime,
+    name: &str,
+) -> Result<AccessAtStake, AccessError> {
+    administering(authorisation, caller).await?;
+    let name: PrincipalName = name.parse().map_err(|_| AccessError::NoSuchPerson)?;
+    let held = access
+        .held_by(&name, lifetime)
+        .await?
+        .ok_or(AccessError::NoSuchPerson)?;
+    let administered = authorisation
+        .reached(held.principal, Action::Administer)
+        .await?;
+    let mut administered_repositories: Vec<String> = directory
+        .declared()
+        .await?
+        .into_iter()
+        .filter(|repository| administered.contains(&repository.id))
+        .map(|repository| repository.name)
+        .collect();
+    administered_repositories.sort_unstable();
+    Ok(AccessAtStake {
+        sessions: held.sessions,
+        tokens: held.tokens,
+        administered_repositories,
+        signs_in_with_a_password: held.signs_in_with_a_password,
+    })
 }
 
 /// Ends the named person's access: their sessions end, their tokens are revoked, and they can no
@@ -102,17 +155,21 @@ async fn administering_afresh(
     audit: &impl Audit,
     session: &HeldSession,
 ) -> Result<Decision, AccessError> {
+    let decision = administering(authorisation, session.principal.id).await?;
+    refuse_unless_fresh(session, &decision, audit).await?;
+    Ok(decision)
+}
+
+async fn administering(
+    authorisation: &impl Authorisation,
+    caller: PrincipalId,
+) -> Result<Decision, AccessError> {
     let decision = authorisation
-        .check(
-            session.principal.id,
-            Action::Administer,
-            Resource::install(),
-        )
+        .check(caller, Action::Administer, Resource::install())
         .await?;
     if decision.outcome() != Outcome::Permitted {
         return Err(AccessError::NotAdministrator);
     }
-    refuse_unless_fresh(session, &decision, audit).await?;
     Ok(decision)
 }
 

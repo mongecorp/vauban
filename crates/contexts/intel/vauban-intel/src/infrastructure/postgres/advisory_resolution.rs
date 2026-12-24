@@ -1,10 +1,14 @@
 //! The advisories an id names, as PostgreSQL keeps them.
 
+use std::collections::HashMap;
+
 use sqlx::PgPool;
 
-use crate::application::port::{AdvisoryReference, AdvisoryResolution, ResolvedAdvisory};
+use crate::application::port::{
+    AdvisoryReference, AdvisoryResolution, CveOfAdvisories, ResolvedAdvisory,
+};
 use crate::contract::{AdvisoryRecords, FindingsUnavailable, NamedRecord};
-use crate::domain::spelled_as_feeds_do;
+use crate::domain::{spelled_as_feeds_do, the_one_cve};
 
 pub struct PostgresAdvisoryResolution {
     pool: PgPool,
@@ -26,6 +30,9 @@ impl AdvisoryResolution for PostgresAdvisoryResolution {
                UNION
                SELECT feed, id, document->>'withdrawn' IS NOT NULL, unlisted_in_set IS NOT NULL
                  FROM advisory WHERE aliases @> ARRAY[$1]
+               UNION
+               SELECT feed, id, document->>'withdrawn' IS NOT NULL, unlisted_in_set IS NOT NULL
+                 FROM advisory WHERE document->'upstream' @> to_jsonb($1::text)
                ORDER BY 1, 2"#,
             id,
         )
@@ -41,6 +48,43 @@ impl AdvisoryResolution for PostgresAdvisoryResolution {
                 },
                 is_withdrawn: row.is_withdrawn,
                 is_no_longer_listed: row.is_no_longer_listed,
+            })
+            .collect())
+    }
+}
+
+impl CveOfAdvisories for PostgresAdvisoryResolution {
+    async fn cve_of(
+        &self,
+        advisories: &[AdvisoryReference],
+    ) -> Result<HashMap<AdvisoryReference, String>, FindingsUnavailable> {
+        let (feeds, ids): (Vec<String>, Vec<String>) = advisories
+            .iter()
+            .map(|advisory| (advisory.feed.clone(), advisory.id.clone()))
+            .unzip();
+        let rows = sqlx::query!(
+            r#"SELECT feed, id,
+                      aliases || CASE jsonb_typeof(document->'upstream')
+                                   WHEN 'array' THEN array(
+                                     SELECT jsonb_array_elements_text(document->'upstream'))
+                                   ELSE '{}' END AS "named!"
+                 FROM advisory
+                 JOIN unnest($1::text[], $2::text[]) AS asked (feed, id) USING (feed, id)"#,
+            &feeds,
+            &ids,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| FindingsUnavailable(Box::new(error)))?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                let cve = the_one_cve(&row.named)?.clone();
+                let advisory = AdvisoryReference {
+                    feed: row.feed,
+                    id: row.id,
+                };
+                Some((advisory, cve))
             })
             .collect())
     }

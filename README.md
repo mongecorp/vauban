@@ -654,8 +654,11 @@ renew it, or stop naming it, when a release brings a newer one.
 
 The policy is one TOML text, under **Policy as text** on the Policies screen, or through
 `/api/policy`. Each rule is a `[[rules]]` table: an `id` of your choosing, the `rule` itself, and
-`disabled_for`, the repositories that do not inherit it, if any. `author` and `modified_at` must be
-there, but are not taken from the text: whoever saves a changed rule becomes its author, then.
+`disabled_for`, the repositories that do not inherit it, if any. Name a repository as it is declared:
+nothing reached under it inherits the rule either, so `hub` covers `hub/library/nginx`, while
+`hub/library/nginx` covers that image alone. What a virtual repository serves is still judged where a
+member enforces policy, unless the rule is disabled for that member too. `author` and `modified_at`
+must be there, but are not taken from the text: whoever saves a changed rule becomes its author, then.
 Paste a rule below those in the text and choose **Save…**: what the draft would refuse is shown
 before it is in force.
 
@@ -753,7 +756,10 @@ stand in for a composition Vauban could not read: one its publisher pushed as a 
 artefact and signed, by a signer or a key the artefact's repository trusts. The artefact is judged
 on what the first such SBOM claims, and the verdict, like any refusal, names that SBOM and its
 signer. A component it claims that Vauban compares with no advisory counts as read only in part,
-which `refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing. A
+which `refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
+For a Debian, Ubuntu or Alpine package, the purl's `upstream=` names the source package its
+advisories are filed under; one that leaves it out is not compared, so an SBOM of such packages that
+all leave it out counts for nothing. A
 repository where a licence rule is in force judges no artefact on an SBOM, which names no licence.
 Turn it on once every `serve` runs this release, which
 `kubectl -n vauban rollout status deployment/vauban-serve` reports as rolled out; until then, an
@@ -777,10 +783,11 @@ printf 'Code: '; read -r CODE
 curl --fail-with-body --cookie session --cookie-jar session -H "Origin: $VAUBAN" \
   --json "{\"code\": \"$CODE\"}" "$VAUBAN/api/session/totp"
 
-curl --fail-with-body --cookie session -D headers "$VAUBAN/api/policy" | jq -r .text > policy.toml
+curl --fail-with-body --cookie session -o policy.json -w '%header{etag}' "$VAUBAN/api/policy" > etag
+jq -r .text policy.json > policy.toml
 # Edit policy.toml, then:
 curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" -H 'Content-Type: text/plain' \
-  -H "If-Match: $(sed -n 's/^etag: *//ip' headers | tr -d '\r')" \
+  -H "If-Match: $(cat etag)" \
   --data-binary @policy.toml "$VAUBAN/api/policy"
 ```
 
@@ -828,11 +835,12 @@ all it holds. No screen declares it: whoever may set the repository's policy doe
 Saved as `trust.json`, it is declared over the version read, here for `released`:
 
 ```sh
-curl --fail-with-body --cookie session -D headers "$VAUBAN/api/repository-trust/released"
+curl --fail-with-body --cookie session -o trusted.json -w '%header{etag}' \
+  "$VAUBAN/api/repository-trust/released" > etag
 curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" \
-  -H "If-Match: $(sed -n 's/^etag: *//ip' headers | tr -d '\r')" \
+  -H "If-Match: $(cat etag)" \
   --json @trust.json "$VAUBAN/api/repository-trust/released"
-rm session headers
+rm session etag trusted.json
 ```
 
 Beside `signers` and `keys`, `algorithms` names the only signature algorithms the repository accepts:
@@ -1226,6 +1234,24 @@ grant to a name nobody holds yet is skipped, and a token's scope names declared 
 The last answer holds the token in `secret`, shown this once, and what is known of it in `token`.
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.
+
+### When someone leaves
+
+Under Settings, Principals, an install administrator ends a person's access with "End access…" in
+their row, after proving who they are again. The question says how many sessions and tokens stop and
+which repositories the person administers. Their sessions end and their tokens are revoked at once;
+a registry client is refused from its next request, two seconds later at most. They can no longer
+sign in, by password or through the identity provider, and the reset links and invitations they
+issued do not work until it is restored. Nobody ends their own access.
+
+Their name stays taken, and the audit record keeps what they did under it. "Show: Access ended"
+lists them, and "Restore access…" lets them back in: with a new password, chosen through a link
+shown once to hand over, or through the identity provider. The tokens revoked stay revoked. The
+grants a repository declares for them are kept, and count again once their access is restored; take
+their name out of the declaration when they leave for good.
+
+The tokens of service accounts are not theirs and keep working: revoke any they could have
+copied, and issue new ones. A service account itself has no access to end.
 
 ### Connecting npm, pnpm and Yarn
 

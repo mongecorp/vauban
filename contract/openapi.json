@@ -3078,6 +3078,15 @@
         "operationId": "list_principals",
         "parameters": [
           {
+            "name": "accessEnded",
+            "in": "query",
+            "description": "Only the people whose access has ended, when `true`.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "after",
             "in": "query",
             "description": "The page to answer, as a previous answer's `next` names it.",
@@ -3142,6 +3151,76 @@
       }
     },
     "/api/principals/{name}/access": {
+      "get": {
+        "tags": [
+          "principals"
+        ],
+        "summary": "What ending a person's access would stop, and the repositories they administer.",
+        "operationId": "read_held_access",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The person whose access is read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What their access holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeldAccessView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No person of that name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "tags": [
           "principals"
@@ -8373,6 +8452,7 @@
         "description": "The groups are counted by reads moments apart, so they may for a moment not add up to every\nheld artefact.",
         "required": [
           "advisories",
+          "moreAdvisories",
           "affected",
           "undetermined",
           "unaffected"
@@ -8383,7 +8463,7 @@
             "items": {
               "$ref": "#/components/schemas/ResolvedAdvisoryView"
             },
-            "description": "The records the id names, in each feed that keeps one; none for an id no feed knows."
+            "description": "The records the id names, in each feed that keeps one; none for an id no feed knows. Every\none found in what the caller may read, then others up to ten."
           },
           "affected": {
             "$ref": "#/components/schemas/AffectedGroupView"
@@ -8392,6 +8472,13 @@
             "type": "integer",
             "format": "int64",
             "description": "How many of the undetermined were judged on the SBOM their publisher signed, which is not\nsearched here; absent when none was.",
+            "minimum": 0
+          },
+          "moreAdvisories": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many more it names, none found in what the caller may read.",
+            "example": 0,
             "minimum": 0
           },
           "unaffected": {
@@ -9663,6 +9750,13 @@
             ],
             "description": "Whether the source of the finding states its severity; one it does not is counted as\ncritical. Absent for a refusal naming no finding, or one kept before it was recorded."
           },
+          "isVersionCompared": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the version of the component could be compared with the advisory's range; where it\ncould not, the advisory may affect it. Absent for a refusal naming no finding, or one kept\nbefore it was recorded."
+          },
           "kind": {
             "type": "string",
             "description": "The kind of rule that refused: `finding`, `licence`, `composition`, `age`,\n`advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind\nwas recorded whose kind nothing it holds tells.",
@@ -9964,6 +10058,14 @@
             "type": "string",
             "example": "pkg:npm/rxjs@7.8.1"
           },
+          "cve": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The CVE its advisory is about; absent when it is about several, or its feed names none.",
+            "example": "CVE-2023-42363"
+          },
           "feed": {
             "type": "string",
             "example": "GHSA"
@@ -9976,6 +10078,13 @@
             "description": "The first version that fixes it; absent when none is published.",
             "example": "7.8.2"
           },
+          "isScoreStated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether its advisory states a score; absent until the score is read."
+          },
           "isVersionCompared": {
             "type": "boolean",
             "description": "False where the component's version or the advisory's bounds could not be ordered: the\nadvisory may affect it."
@@ -9983,6 +10092,15 @@
           "path": {
             "type": "string",
             "example": "app/node_modules/rxjs/package.json"
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The highest CVSS base score its advisory states, as policy judges by; absent when none is.",
+            "example": 7.5
           },
           "severity": {
             "type": [
@@ -10297,6 +10415,41 @@
           "version": {
             "type": "string",
             "example": "0.1.0"
+          }
+        }
+      },
+      "HeldAccessView": {
+        "type": "object",
+        "description": "What ending a person's access would stop, for an administrator to read before ending it.",
+        "required": [
+          "sessions",
+          "tokens",
+          "administeredRepositories",
+          "signsInWithAPassword"
+        ],
+        "properties": {
+          "administeredRepositories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The declared repositories they administer, by name."
+          },
+          "sessions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their live sessions, which end.",
+            "minimum": 0
+          },
+          "signsInWithAPassword": {
+            "type": "boolean",
+            "description": "Whether they sign in here with a password, rather than through the identity provider."
+          },
+          "tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their live tokens, which are revoked.",
+            "minimum": 0
           }
         }
       },
@@ -11856,6 +12009,17 @@
               }
             ]
           },
+          "heldAccess": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What a person's access holds, where it may be ended or restored."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "issueResetLink": {
             "oneOf": [
               {
@@ -12477,7 +12641,8 @@
           "repository",
           "actions",
           "ecosystem",
-          "kind"
+          "kind",
+          "canPublish"
         ],
         "properties": {
           "actions": {
@@ -12485,6 +12650,10 @@
             "items": {
               "$ref": "#/components/schemas/ScopeAction"
             }
+          },
+          "canPublish": {
+            "type": "boolean",
+            "description": "A local repository in service the token may read and write, where its clients publish."
           },
           "clientUrl": {
             "type": [
@@ -12577,6 +12746,13 @@
             "type": "boolean",
             "description": "A version that fixes it is published for a component the caller may read of."
           },
+          "isScoreStated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it states a score; absent until the score is read."
+          },
           "links": {
             "$ref": "#/components/schemas/RegisteredAdvisoryLinks"
           },
@@ -12586,6 +12762,15 @@
             "description": "Of those, the holdings in a repository declared immutable.",
             "example": 3,
             "minimum": 0
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The highest CVSS base score it states; absent when it states none, or until it is scored.",
+            "example": 7.5
           },
           "severity": {
             "type": [

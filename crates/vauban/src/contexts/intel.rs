@@ -193,6 +193,7 @@ pub fn screens(screens: &Screens) -> Router {
             screens.placements_through(reads),
             PostgresFindings::new(reads.clone()),
             component_comparison(reads),
+            PostgresAdvisoryResolution::new(reads.clone()),
             screens.caller(),
         ),
     ))

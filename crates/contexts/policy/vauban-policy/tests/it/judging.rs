@@ -110,6 +110,7 @@ fn finding(component: &str, severity: Severity) -> Finding {
         path: "/var/lib/dpkg/status".to_owned(),
         severity,
         is_severity_stated: true,
+        is_version_compared: true,
         scoring: Scoring::read(BaseScore::new(7.5)),
         fixed_version: None,
     }
@@ -236,6 +237,20 @@ fn is_severity_stated(verdict: Verdict) -> Option<bool> {
         Verdict::NonCompliant { denial, .. } => denial.is_severity_stated,
         _ => None,
     }
+}
+
+#[test]
+fn a_refusal_by_any_rule_on_findings_says_the_version_could_not_be_compared() {
+    let facts = with_finding(Finding {
+        is_version_compared: false,
+        ..finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical)
+    });
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.5 }).judge(key(), &facts, NOW);
+    let is_version_compared = match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.is_version_compared,
+        _ => None,
+    };
+    assert_eq!(is_version_compared, Some(false));
 }
 
 fn unstated(component: &str) -> Finding {
@@ -1912,6 +1927,63 @@ fn a_refusal_whose_signed_sbom_states_no_licence_says_so_in_words() {
         explanation.contains(SBOM) && explanation.contains("states no licences"),
         "{explanation}"
     );
+}
+
+#[test]
+fn a_refusal_by_another_rule_is_not_explained_as_a_signed_sbom_stating_no_licence() {
+    let policy = policy_of(vec![
+        authored(
+            "fresh-advisories",
+            Rule::AdvisoryDataStaleness {
+                maximum_age_hours: 48,
+            },
+        ),
+        authored(
+            "known-composition",
+            Rule::CompositionQuality {
+                refuses_partial: false,
+                accepts_signed_supply: true,
+            },
+        ),
+    ]);
+    let facts = ArtefactFacts {
+        advisories_refreshed_at: NOW - Duration::days(30),
+        ..supplied_without_licences()
+    };
+    let Verdict::NonCompliant { denial, .. } = policy.judge(key(), &facts, NOW) else {
+        panic!("refused");
+    };
+    assert_eq!(denial.explanation(), None);
+}
+
+#[test]
+fn a_refusal_of_a_claimed_component_names_no_path_within_the_artefact() {
+    let facts = ArtefactFacts {
+        findings: vec![Finding {
+            path: String::new(),
+            ..finding("pkg:deb/debian/zlib1g@1.2.13", Severity::Critical)
+        }],
+        ..supplied(3, 0)
+    };
+    let policy = policy_of(vec![
+        authored(
+            "known-composition",
+            Rule::CompositionQuality {
+                refuses_partial: false,
+                accepts_signed_supply: true,
+            },
+        ),
+        authored(
+            "no-critical",
+            Rule::SeverityThreshold {
+                minimum: Severity::Critical,
+            },
+        ),
+    ]);
+    let Verdict::NonCompliant { denial, .. } = policy.judge(key(), &facts, NOW) else {
+        panic!("refused");
+    };
+    assert_eq!(denial.path, None);
 }
 
 #[test]

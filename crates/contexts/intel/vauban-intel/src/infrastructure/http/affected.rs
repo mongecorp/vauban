@@ -39,9 +39,14 @@ impl<Q, S> AffectedApi<Q, S> {
 /// The groups are counted by reads moments apart, so they may for a moment not add up to every
 /// held artefact.
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct AffectedView {
-    /// The records the id names, in each feed that keeps one; none for an id no feed knows.
+    /// The records the id names, in each feed that keeps one; none for an id no feed knows. Every
+    /// one found in what the caller may read, then others up to ten.
     advisories: Vec<ResolvedAdvisoryView>,
+    /// How many more it names, none found in what the caller may read.
+    #[schema(example = 0)]
+    more_advisories: u64,
     affected: AffectedGroupView,
     undetermined: UndeterminedGroupView,
     unaffected: UnaffectedView,
@@ -321,6 +326,7 @@ fn next_link(id: &str, list: &str, next: Option<PageCursor>) -> PageLinks {
 fn nothing_known() -> AffectedAnswer {
     AffectedAnswer {
         advisories: Vec::new(),
+        more_advisories: 0,
         affected: AffectedGroup {
             count: 0,
             artefacts: Vec::new(),
@@ -342,6 +348,7 @@ fn view_of(id: &str, answer: AffectedAnswer) -> AffectedView {
     let placements = &answer.placements;
     AffectedView {
         advisories: answer.advisories.into_iter().map(Into::into).collect(),
+        more_advisories: answer.more_advisories,
         affected: AffectedGroupView {
             count: answer.affected.count,
             artefacts: answer

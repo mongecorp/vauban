@@ -78,7 +78,13 @@ async function untilRowSays(
   await expect(async () => {
     await page.goto('/supply/findings');
     await expect(cells).toHaveText(
-      ['Not stated', counts.held, counts.released, 'None published', counts.waived],
+      [
+        'No severity stated No CVSS base score stated',
+        counts.held,
+        counts.released,
+        'None published',
+        counts.waived,
+      ],
       { timeout: 2_000 },
     );
   }).toPass({ timeout: 60_000 });

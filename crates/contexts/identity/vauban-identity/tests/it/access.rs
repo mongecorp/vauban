@@ -12,12 +12,13 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::{
-    AccessError, Invitations, LocalAuthorisation, PasswordResets, PendingSessions, PersonAccess,
-    Principals, Sessions, Tokens, appoint_install_administrator, bootstrap_principal,
+    AccessError, DeclaredRepository, Grants, IdentityStoreError, Invitations, LocalAuthorisation,
+    PasswordResets, PendingSessions, PersonAccess, Principals, RepositoryDirectory, Sessions,
+    Tokens, appoint_install_administrator, bootstrap_principal,
 };
 use vauban_identity::domain::{
-    InvitationSecret, Password, ResetSecret, SessionLifetime, SessionSecret, TokenKind, TokenScope,
-    TokenSecret, TokenTerms,
+    ClientEcosystem, Grant, InvitationSecret, Password, RepositoryShape, ResetSecret,
+    SessionLifetime, SessionSecret, TokenKind, TokenScope, TokenSecret, TokenTerms,
 };
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{
@@ -50,7 +51,27 @@ async fn connect(variable: &str, default: &str) -> PgPool {
         .expect("the migrated database `just up` starts")
 }
 
+/// A directory declaring one repository, of the test's own.
+#[derive(Clone)]
+struct Declared(DeclaredRepository);
+
+impl RepositoryDirectory for Declared {
+    async fn id_of(&self, _: &str) -> Result<Option<uuid::Uuid>, IdentityStoreError> {
+        Ok(Some(self.0.id))
+    }
+
+    async fn name_of(&self, _: uuid::Uuid) -> Result<Option<String>, IdentityStoreError> {
+        Ok(Some(self.0.name.clone()))
+    }
+
+    async fn declared(&self) -> Result<Vec<DeclaredRepository>, IdentityStoreError> {
+        Ok(vec![self.0.clone()])
+    }
+}
+
 struct Install {
+    /// The one repository declared.
+    repository: Resource,
     app: Router,
     pool: PgPool,
     audit: PgPool,
@@ -98,6 +119,14 @@ async fn install() -> Install {
         PostgresAudit::new(audit.clone()),
         TrustedProxies::default(),
     );
+    let declared = DeclaredRepository {
+        id: uuid::Uuid::now_v7(),
+        name: "team-a/api".to_owned(),
+        ecosystem: ClientEcosystem::Oci,
+        shape: RepositoryShape::Local,
+        members: Vec::new(),
+        is_in_service: true,
+    };
     let access = AccessApi::new(
         sessions(),
         SessionLifetime::default(),
@@ -105,9 +134,11 @@ async fn install() -> Install {
         Argon2Passwords::new(4),
         authorisation(),
         PostgresAudit::new(audit.clone()),
+        Declared(declared.clone()),
     )
     .linking_at("https://vauban.example/");
     Install {
+        repository: Resource::repository(declared.id),
         app: crate::as_assembled(
             http::router(session)
                 .merge(http::principals_router(principals))
@@ -238,6 +269,23 @@ impl Install {
     async fn restore(&self, by: &Someone, name: &str) -> Answer {
         let path = format!("/api/principals/{name}/access");
         self.send(Method::PUT, &path, &by.cookie, None).await
+    }
+
+    async fn held(&self, by: &Someone, name: &str) -> Answer {
+        let path = format!("/api/principals/{name}/access");
+        self.send(Method::GET, &path, &by.cookie, None).await
+    }
+
+    /// The names of the principals listed after `prefix` whose access has ended.
+    async fn ended_after(&self, by: &Someone, prefix: &str) -> Vec<String> {
+        let path = format!("/api/principals?accessEnded=true&after={prefix}");
+        let page = self.send(Method::GET, &path, &by.cookie, None).await;
+        serde_json::from_value::<Vec<Value>>(page.body["principals"].clone())
+            .unwrap()
+            .iter()
+            .map(|principal| principal["name"].as_str().unwrap().to_owned())
+            .filter(|name| name.starts_with(prefix))
+            .collect()
     }
 
     /// A person whose access an administrator has ended, and that administrator.
@@ -948,4 +996,170 @@ async fn a_person_whose_access_ended_stays_listed_with_the_offer_to_restore_it()
     );
     assert_eq!(listed["affordances"].get("endAccess"), None);
     assert_eq!(listed["affordances"].get("issueResetLink"), None);
+}
+
+#[tokio::test]
+async fn an_administrator_reads_what_ending_a_person_s_access_would_stop() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let person = install.someone().await;
+    install.sign_in(&person.name, PASSWORD).await;
+    install.token_of(person.id).await;
+    let administers = Grant::new(person.id, Action::Administer, install.repository).unwrap();
+    PostgresGrants::new(install.pool.clone())
+        .give(&administers)
+        .await
+        .unwrap();
+
+    let held = install.held(&administrator, &person.name).await;
+
+    assert_eq!(held.status, StatusCode::OK, "{}", held.body);
+    assert_eq!(
+        held.body,
+        json!({ "sessions": 2, "tokens": 1, "administeredRepositories": ["team-a/api"],
+                "signsInWithAPassword": true })
+    );
+}
+
+#[tokio::test]
+async fn a_session_past_its_lifetime_and_a_revoked_token_are_not_counted_as_stopping() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let person = install.someone().await;
+    let (_, token) = install.token_of(person.id).await;
+    PostgresTokens::new(install.pool.clone())
+        .revoke(person.id, token)
+        .await
+        .unwrap();
+    let owner = connect("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
+    sqlx::query(
+        "UPDATE session SET last_seen_at = now() - interval '9 hours' WHERE principal_id = $1",
+    )
+    .bind(person.id.as_uuid())
+    .execute(&owner)
+    .await
+    .unwrap();
+
+    let held = install.held(&administrator, &person.name).await;
+
+    assert_eq!(
+        held.body,
+        json!({ "sessions": 0, "tokens": 0, "administeredRepositories": [],
+                "signsInWithAPassword": true })
+    );
+}
+
+#[tokio::test]
+async fn only_an_install_administrator_reads_what_a_person_s_access_holds() {
+    let install = install().await;
+    let (someone, person) = (install.someone().await, install.someone().await);
+
+    let refused = install.held(&someone, &person.name).await;
+
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_name_nobody_has_holds_no_access_to_read() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+
+    let missing = install.held(&administrator, "nobody-of-that-name").await;
+
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_row_offering_to_end_access_leads_to_what_that_would_stop() {
+    let install = install().await;
+    let prefix = a_prefix();
+    let administrator = install.administrator().await;
+    let person = install.someone_named(format!("{prefix}a")).await;
+
+    let listed = install.first_listed(&administrator, &prefix).await;
+
+    assert_eq!(
+        listed["affordances"]["heldAccess"],
+        json!({ "method": "GET", "href": format!("/api/principals/{}/access", person.name) })
+    );
+}
+
+#[tokio::test]
+async fn the_principals_whose_access_ended_are_listed_alone() {
+    let install = install().await;
+    let prefix = a_prefix();
+    let administrator = install.administrator().await;
+    install.someone_named(format!("{prefix}a")).await;
+    let ended = install.someone_named(format!("{prefix}b")).await;
+    install.end(&administrator, &ended.name).await;
+
+    let listed = install.ended_after(&administrator, &prefix).await;
+
+    assert_eq!(listed, [ended.name]);
+}
+
+#[tokio::test]
+async fn an_administrator_reads_that_a_person_signs_in_through_a_provider() {
+    let install = install().await;
+    let (person, administrator) = install.ended().await;
+    sqlx::query(
+        "INSERT INTO provider_identity (principal_id, issuer, subject)
+         VALUES ($1, 'https://provider.example', $2)",
+    )
+    .bind(person.id.as_uuid())
+    .bind(&person.name)
+    .execute(&install.pool)
+    .await
+    .unwrap();
+
+    let held = install.held(&administrator, &person.name).await;
+
+    assert_eq!(held.body["signsInWithAPassword"], json!(false));
+}
+
+#[tokio::test]
+async fn a_row_offering_to_restore_access_leads_to_how_the_person_signs_in() {
+    let install = install().await;
+    let prefix = a_prefix();
+    let administrator = install.administrator().await;
+    let person = install.someone_named(format!("{prefix}a")).await;
+    install.end(&administrator, &person.name).await;
+
+    let listed = install.first_listed(&administrator, &prefix).await;
+
+    assert_eq!(
+        listed["affordances"]["heldAccess"],
+        json!({ "method": "GET", "href": format!("/api/principals/{}/access", person.name) })
+    );
+}
+
+#[tokio::test]
+async fn the_next_page_of_those_whose_access_ended_lists_them_alone_too() {
+    let install = install().await;
+    let prefix = a_prefix();
+    let administrator = install.administrator().await;
+    sqlx::query(
+        "INSERT INTO principal (id, name, state)
+         SELECT gen_random_uuid(), $1 || lpad(at::text, 3, '0'),
+                CASE WHEN at = 101 THEN 'active' ELSE 'ended' END
+         FROM generate_series(1, 102) AS at",
+    )
+    .bind(&prefix)
+    .execute(&install.pool)
+    .await
+    .unwrap();
+    let first = format!("/api/principals?accessEnded=true&after={prefix}");
+    let first = install
+        .send(Method::GET, &first, &administrator.cookie, None)
+        .await;
+
+    let next = first.body["next"]["href"].as_str().expect("a next page");
+    let next = install
+        .send(Method::GET, next, &administrator.cookie, None)
+        .await;
+
+    assert_eq!(
+        next.body["principals"][0]["name"],
+        json!(format!("{prefix}102"))
+    );
 }

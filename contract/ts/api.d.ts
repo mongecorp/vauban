@@ -692,7 +692,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** What ending a person's access would stop, and the repositories they administer. */
+        get: operations["read_held_access"];
         /**
          * Gives a person access again; the tokens revoked when it ended stay revoked. A person who signs
          *     in with a password chooses a new one through the link answered, shown this once.
@@ -1622,7 +1623,10 @@ export interface components {
          *     held artefact.
          */
         AffectedView: {
-            /** @description The records the id names, in each feed that keeps one; none for an id no feed knows. */
+            /**
+             * @description The records the id names, in each feed that keeps one; none for an id no feed knows. Every
+             *     one found in what the caller may read, then others up to ten.
+             */
             advisories: components["schemas"]["ResolvedAdvisoryView"][];
             affected: components["schemas"]["AffectedGroupView"];
             /**
@@ -1631,6 +1635,12 @@ export interface components {
              *     searched here; absent when none was.
              */
             judgedOnSupplied?: number;
+            /**
+             * Format: int64
+             * @description How many more it names, none found in what the caller may read.
+             * @example 0
+             */
+            moreAdvisories: number;
             unaffected: components["schemas"]["UnaffectedView"];
             undetermined: components["schemas"]["UndeterminedGroupView"];
         };
@@ -2086,6 +2096,12 @@ export interface components {
              */
             isSeverityStated?: boolean | null;
             /**
+             * @description Whether the version of the component could be compared with the advisory's range; where it
+             *     could not, the advisory may affect it. Absent for a refusal naming no finding, or one kept
+             *     before it was recorded.
+             */
+            isVersionCompared?: boolean | null;
+            /**
              * @description The kind of rule that refused: `finding`, `licence`, `composition`, `age`,
              *     `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind
              *     was recorded whose kind nothing it holds tells.
@@ -2219,6 +2235,11 @@ export interface components {
             advisory: string;
             /** @example pkg:npm/rxjs@7.8.1 */
             component: string;
+            /**
+             * @description The CVE its advisory is about; absent when it is about several, or its feed names none.
+             * @example CVE-2023-42363
+             */
+            cve?: string | null;
             /** @example GHSA */
             feed: string;
             /**
@@ -2226,6 +2247,8 @@ export interface components {
              * @example 7.8.2
              */
             fixedVersion?: string | null;
+            /** @description Whether its advisory states a score; absent until the score is read. */
+            isScoreStated?: boolean | null;
             /**
              * @description False where the component's version or the advisory's bounds could not be ordered: the
              *     advisory may affect it.
@@ -2233,6 +2256,12 @@ export interface components {
             isVersionCompared: boolean;
             /** @example app/node_modules/rxjs/package.json */
             path: string;
+            /**
+             * Format: double
+             * @description The highest CVSS base score its advisory states, as policy judges by; absent when none is.
+             * @example 7.5
+             */
+            score?: number | null;
             /**
              * @description As the feed states it; absent when it states none.
              * @example HIGH
@@ -2379,6 +2408,23 @@ export interface components {
             status: string;
             /** @example 0.1.0 */
             version: string;
+        };
+        /** @description What ending a person's access would stop, for an administrator to read before ending it. */
+        HeldAccessView: {
+            /** @description The declared repositories they administer, by name. */
+            administeredRepositories: string[];
+            /**
+             * Format: int64
+             * @description Their live sessions, which end.
+             */
+            sessions: number;
+            /** @description Whether they sign in here with a password, rather than through the identity provider. */
+            signsInWithAPassword: boolean;
+            /**
+             * Format: int64
+             * @description Their live tokens, which are revoked.
+             */
+            tokens: number;
         };
         /** @description A package's version, as its ecosystem names it. */
         HeldPackageView: {
@@ -2888,6 +2934,7 @@ export interface components {
         };
         PrincipalAffordances: {
             endAccess?: components["schemas"]["Affordance"] | null;
+            heldAccess?: components["schemas"]["Affordance"] | null;
             issueResetLink?: components["schemas"]["Affordance"] | null;
             resetFactors?: components["schemas"]["Affordance"] | null;
             restoreAccess?: components["schemas"]["Affordance"] | null;
@@ -3089,6 +3136,8 @@ export interface components {
         };
         ReachableView: {
             actions: components["schemas"]["ScopeAction"][];
+            /** @description A local repository in service the token may read and write, where its clients publish. */
+            canPublish: boolean;
             /**
              * @description Where this ecosystem's client is pointed at for the repository, from the install's public
              *     URL; null for OCI, whose clients log in to `registry`, or when the install names none.
@@ -3129,6 +3178,8 @@ export interface components {
             firstFoundIn?: number | null;
             /** @description A version that fixes it is published for a component the caller may read of. */
             isFixAvailable: boolean;
+            /** @description Whether it states a score; absent until the score is read. */
+            isScoreStated?: boolean | null;
             links: components["schemas"]["RegisteredAdvisoryLinks"];
             /**
              * Format: int64
@@ -3136,6 +3187,12 @@ export interface components {
              * @example 3
              */
             released: number;
+            /**
+             * Format: double
+             * @description The highest CVSS base score it states; absent when it states none, or until it is scored.
+             * @example 7.5
+             */
+            score?: number | null;
             /**
              * @description As the feed states it; absent when it states none.
              * @example HIGH
@@ -6310,6 +6367,8 @@ export interface operations {
     list_principals: {
         parameters: {
             query?: {
+                /** @description Only the people whose access has ended, when `true`. */
+                accessEnded?: boolean;
                 /** @description The page to answer, as a previous answer's `next` names it. */
                 after?: string;
             };
@@ -6357,6 +6416,65 @@ export interface operations {
             };
             /** @description Principals cannot be read for now */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_held_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person whose access is read */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What their access holds */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeldAccessView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No person of that name */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

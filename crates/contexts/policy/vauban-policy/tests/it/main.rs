@@ -29,6 +29,7 @@ mod no_indexes;
 mod nothing_verified;
 mod page_verdicts;
 mod pending_asked_for;
+mod policies_under_names;
 mod policy_api;
 mod policy_previews_api;
 mod policy_previews_store;

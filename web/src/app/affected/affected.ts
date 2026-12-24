@@ -1,3 +1,4 @@
+import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, effect, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { DegradedBanners } from '@shared/degraded-banners';
@@ -13,6 +14,7 @@ import { HeldAs } from './components/held-as';
   selector: 'vb-affected',
   imports: [
     AdvisoryQuestion,
+    DecimalPipe,
     DegradedBanners,
     HeldAs,
     HlmButtonImports,
@@ -59,11 +61,22 @@ import { HeldAs } from './components/held-as';
                 }
               </li>
             }
+            @if (answer.moreAdvisories > 0) {
+              <li class="text-muted-foreground" i18n="@@affected.moreAdvisories">
+                {answer.moreAdvisories, plural,
+                  =1 {and 1 more advisory, none found in an artefact you read}
+                  other {
+                    and {{ answer.moreAdvisories | number }} more advisories, none found in an
+                    artefact you read
+                  }
+                }
+              </li>
+            }
           </ul>
           <section
             aria-label="What it affects"
             i18n-aria-label
-            class="grid grid-cols-3 rounded-md border"
+            class="grid rounded-md border sm:grid-cols-3"
           >
             <div class="flex flex-col gap-1 p-4">
               <p class="flex items-center gap-1 text-sm font-semibold">
@@ -85,7 +98,7 @@ import { HeldAs } from './components/held-as';
                 </p>
               }
             </div>
-            <div class="flex flex-col gap-1 border-l p-4">
+            <div class="flex flex-col gap-1 border-t p-4 sm:border-t-0 sm:border-l">
               <p class="flex items-center gap-1 text-sm font-semibold">
                 <span aria-hidden="true">⚠</span>
                 <ng-container i18n>Undetermined — cannot tell</ng-container>
@@ -102,7 +115,7 @@ import { HeldAs } from './components/held-as';
                 </ul>
               }
             </div>
-            <div class="flex flex-col gap-1 border-l p-4">
+            <div class="flex flex-col gap-1 border-t p-4 sm:border-t-0 sm:border-l">
               <p class="flex items-center gap-1 text-sm font-semibold">
                 <span aria-hidden="true">✓</span> <ng-container i18n>Unaffected</ng-container>
               </p>

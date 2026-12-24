@@ -1,6 +1,8 @@
 //! `/api/artefacts/{digest}/findings`: the advisories that affect what an artefact the caller may
 //! read is made of.
 
+use std::collections::HashMap;
+
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
@@ -8,9 +10,10 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_intel::application::port::{AdvisoryReference, CveOfAdvisories};
 use vauban_intel::contract::{
-    ArtefactFindings, ComparedComponents, Comparison, FindingsUnavailable, PublishedFinding,
-    Scoring,
+    ArtefactFindings, BaseScore, ComparedComponents, Comparison, FindingsUnavailable,
+    PublishedFinding, Scoring,
 };
 use vauban_intel::infrastructure::http::{ArtefactFindingsApi, artefact_findings_router};
 use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
@@ -104,6 +107,22 @@ impl ComparedComponents for Compared {
     }
 }
 
+/// The one CVE each advisory comes from, by its id, as the test says.
+struct About(Vec<(&'static str, &'static str)>);
+
+impl CveOfAdvisories for About {
+    async fn cve_of(
+        &self,
+        advisories: &[AdvisoryReference],
+    ) -> Result<HashMap<AdvisoryReference, String>, FindingsUnavailable> {
+        let named = advisories.iter().filter_map(|advisory| {
+            let (_, cve) = self.0.iter().find(|(id, _)| *id == advisory.id)?;
+            Some((advisory.clone(), (*cve).to_owned()))
+        });
+        Ok(named.collect())
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -127,10 +146,21 @@ async fn get_compared(
     comparison: Option<Comparison>,
     digest: &str,
 ) -> (StatusCode, Value) {
+    get_about(readable, kept, comparison, Vec::new(), digest).await
+}
+
+async fn get_about(
+    readable: Vec<Placement>,
+    kept: Vec<PublishedFinding>,
+    comparison: Option<Comparison>,
+    about: Vec<(&'static str, &'static str)>,
+    digest: &str,
+) -> (StatusCode, Value) {
     let router = artefact_findings_router(ArtefactFindingsApi::new(
         Readable(readable),
         Kept(kept),
         Compared(comparison),
+        About(about),
         Session,
     ));
     let request = Request::get(format!("/api/artefacts/{digest}/findings"))
@@ -174,6 +204,35 @@ async fn answers_each_advisory_affecting_a_component_at_its_path_with_what_fixes
 }
 
 #[tokio::test]
+async fn says_the_cve_a_finding_is_about_where_its_advisory_comes_from_one_alone() {
+    let alone = PublishedFinding {
+        advisory: "ALPINE-CVE-2023-42363".to_owned(),
+        ..finding(None, None)
+    };
+    let gathering = PublishedFinding {
+        advisory: "DSA-5000-1".to_owned(),
+        ..finding(None, None)
+    };
+
+    let (_, answer) = get_about(
+        vec![placement("released/app")],
+        vec![alone, gathering],
+        None,
+        vec![("ALPINE-CVE-2023-42363", "CVE-2023-42363")],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        [
+            answer["findings"][0].get("cve"),
+            answer["findings"][1].get("cve")
+        ],
+        [Some(&json!("CVE-2023-42363")), None]
+    );
+}
+
+#[tokio::test]
 async fn leaves_out_a_severity_the_feed_does_not_state_and_a_fix_nobody_published() {
     let (_, findings) = get(
         vec![placement("released/app")],
@@ -186,6 +245,60 @@ async fn leaves_out_a_severity_the_feed_does_not_state_and_a_fix_nobody_publishe
         (
             findings["findings"][0].get("severity"),
             findings["findings"][0].get("fixedVersion")
+        ),
+        (None, None)
+    );
+}
+
+#[tokio::test]
+async fn gives_the_score_its_advisory_states_beside_the_severity() {
+    let scored = PublishedFinding {
+        scoring: Scoring::Stated(BaseScore::new(9.8).expect("a base score")),
+        ..finding(Some("CRITICAL"), None)
+    };
+
+    let (_, findings) = get(vec![placement("released/app")], vec![scored], DIGEST).await;
+
+    assert_eq!(
+        (
+            findings["findings"][0]["score"].clone(),
+            findings["findings"][0]["isScoreStated"].clone()
+        ),
+        (json!(9.8), json!(true))
+    );
+}
+
+#[tokio::test]
+async fn says_its_advisory_states_no_score() {
+    let unscored = PublishedFinding {
+        scoring: Scoring::NoneStated,
+        ..finding(Some("HIGH"), None)
+    };
+
+    let (_, findings) = get(vec![placement("released/app")], vec![unscored], DIGEST).await;
+
+    assert_eq!(
+        (
+            findings["findings"][0].get("score"),
+            findings["findings"][0].get("isScoreStated")
+        ),
+        (None, Some(&json!(false)))
+    );
+}
+
+#[tokio::test]
+async fn claims_nothing_of_a_score_not_read_yet() {
+    let (_, findings) = get(
+        vec![placement("released/app")],
+        vec![finding(Some("HIGH"), None)],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        (
+            findings["findings"][0].get("score"),
+            findings["findings"][0].get("isScoreStated")
         ),
         (None, None)
     );

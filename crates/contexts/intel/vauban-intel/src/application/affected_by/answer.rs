@@ -1,7 +1,7 @@
 //! The answer to what an advisory affects: three groups, the affected and the undetermined listed
 //! a page at a time, released first.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use vauban_composition::contract::{CompositionQuality, UnknownReason};
 use vauban_registry::contract::Placement;
@@ -9,12 +9,17 @@ use vauban_registry::contract::Placement;
 use crate::application::port::{AdvisoryReference, ResolvedAdvisory};
 
 const PAGE: usize = 50;
+/// How many records are listed when fewer are found: a distribution writes one for each package.
+const RECORDS: usize = 10;
 
 /// How the held artefacts stand against an advisory: each counted in one group at most.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AffectedAnswer {
-    /// The records the id names, in each feed that knows it.
+    /// The records the id names, in each feed that knows it: every one found in what is held, and
+    /// others up to [`RECORDS`].
     pub advisories: Vec<ResolvedAdvisory>,
+    /// How many more it names, none found in what is held.
+    pub more_advisories: u64,
     pub affected: AffectedGroup,
     pub undetermined: UndeterminedGroup,
     pub unaffected: u64,
@@ -121,6 +126,25 @@ impl Listed for UndeterminedArtefact {
             digest: self.digest.clone(),
         }
     }
+}
+
+/// The `resolved` records found in one of `affected`, then others up to [`RECORDS`], and how many
+/// more there are.
+pub(super) fn records_listed(
+    resolved: Vec<ResolvedAdvisory>,
+    affected: &[AffectedArtefact],
+) -> (Vec<ResolvedAdvisory>, u64) {
+    let found: HashSet<&AdvisoryReference> = affected
+        .iter()
+        .flat_map(|artefact| &artefact.advisories)
+        .collect();
+    let (mut listed, others): (Vec<_>, Vec<_>) = resolved
+        .into_iter()
+        .partition(|record| found.contains(&record.advisory));
+    let room = RECORDS.saturating_sub(listed.len()).min(others.len());
+    let more = (others.len() - room) as u64;
+    listed.extend(others.into_iter().take(room));
+    (listed, more)
 }
 
 /// Released first, then by digest.

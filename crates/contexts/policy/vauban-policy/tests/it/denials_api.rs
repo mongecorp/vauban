@@ -334,6 +334,37 @@ async fn a_reader_gets_what_the_denial_was_judged_on_the_severity_and_the_fix() 
     );
 }
 
+async fn version_compared_read(is_version_compared: Option<bool>) -> Option<serde_json::Value> {
+    let denial = Denial {
+        is_version_compared,
+        ..judged()
+    };
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    body.get("isVersionCompared").cloned()
+}
+
+#[tokio::test]
+async fn a_reader_gets_that_the_version_could_not_be_compared_with_the_advisory() {
+    assert_eq!(
+        version_compared_read(Some(false)).await,
+        Some(serde_json::json!(false))
+    );
+}
+
+#[tokio::test]
+async fn a_reader_gets_that_the_version_was_compared_with_the_advisory() {
+    assert_eq!(
+        version_compared_read(Some(true)).await,
+        Some(serde_json::json!(true))
+    );
+}
+
+#[tokio::test]
+async fn a_denial_kept_before_it_said_whether_the_version_was_compared_claims_neither() {
+    assert_eq!(version_compared_read(None).await, None);
+}
+
 async fn severity_stated_read(is_severity_stated: Option<bool>) -> Option<serde_json::Value> {
     let denial = Denial {
         is_severity_stated,

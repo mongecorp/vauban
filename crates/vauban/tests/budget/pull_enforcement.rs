@@ -4,6 +4,7 @@
 #[path = "../../src/database_pool.rs"]
 mod database_pool;
 
+use crate::draft_preview::Declared;
 use crate::percentile::p95;
 use crate::round_trips::CountingRelay;
 
@@ -20,7 +21,7 @@ use vauban_policy::application::port::{
     ArtefactEvaluation, JudgeArtefact, VerdictCache, VerdictKeys,
 };
 use vauban_policy::application::{
-    ArtefactJudging, CurrentVerdictKeys, PullEnforcement, PullLimits,
+    ArtefactJudging, CurrentVerdictKeys, PoliciesUnderNames, PullEnforcement, PullLimits,
 };
 use vauban_policy::domain::{Denial, Verdict};
 use vauban_policy::infrastructure::NothingSupplied;
@@ -126,7 +127,10 @@ pub(crate) fn judging(pool: &PgPool) -> impl JudgeArtefact + ArtefactEvaluation 
         awaited: NoneAwaited,
         findings: PostgresFindings::new(pool.clone()),
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
-        policies: PostgresPolicies::new(pool.clone()),
+        policies: PoliciesUnderNames {
+            policies: PostgresPolicies::new(pool.clone()),
+            names: Declared(Vec::new()),
+        },
         waivers: PostgresWaivers::new(pool.clone()),
         provenance: NothingVerified,
         supply: NothingSupplied,

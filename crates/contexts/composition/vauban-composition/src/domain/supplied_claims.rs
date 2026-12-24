@@ -50,7 +50,7 @@ const TRIVY_SOURCE_INFO: &str = "built package from: ";
 fn claim_cyclonedx(components: &Value, purls: &mut BTreeSet<String>) {
     for component in components.as_array().into_iter().flatten() {
         if let Some(purl) = component["purl"].as_str() {
-            purls.insert(with_source(purl, trivy_source_name(component)));
+            purls.insert(with_source(&written(purl), trivy_source_name(component)));
         }
         claim_cyclonedx(&component["components"], purls);
     }
@@ -72,7 +72,7 @@ fn claim_spdx(packages: &Value, purls: &mut BTreeSet<String>) {
             if reference["referenceType"] == "purl"
                 && let Some(purl) = reference["referenceLocator"].as_str()
             {
-                purls.insert(with_source(purl, source));
+                purls.insert(with_source(&written(purl), source));
             }
         }
     }
@@ -83,6 +83,16 @@ fn trivy_source_info(package: &Value) -> Option<&str> {
         .as_str()?
         .strip_prefix(TRIVY_SOURCE_INFO)?;
     built_from.split(' ').next().filter(|name| !name.is_empty())
+}
+
+/// `purl` as Vauban writes one it read itself: every byte outside printable ASCII percent-encoded.
+fn written(purl: &str) -> String {
+    purl.bytes()
+        .map(|byte| match byte {
+            b'!'..=b'~' => char::from(byte).to_string(),
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
 }
 
 /// `purl` with `source` as its `upstream` qualifier, unless it names one already.
