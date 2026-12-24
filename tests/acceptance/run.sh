@@ -68,7 +68,8 @@ fail() { echo "acceptance: $*" >&2; exit 1; }
 
 # psql from the image of the PostgreSQL this build supports, so the runner needs no client.
 psql_as() {
-  docker run --rm --network host -i "${PSQL_IMAGE}" psql "$1" -v ON_ERROR_STOP=1 -qtA "${@:2}"
+  docker run --rm --network host -i -e PGSSLMODE -e PGSSLROOTCERT \
+    -v "${PGSSLROOTCERT}:${PGSSLROOTCERT}:ro" "${PSQL_IMAGE}" psql "$1" -v ON_ERROR_STOP=1 -qtA "${@:2}"
 }
 
 # Waits until work has composed the image $1, the delivery that reads it from the store, so the
