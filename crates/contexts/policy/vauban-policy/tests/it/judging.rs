@@ -301,6 +301,30 @@ fn a_refusal_by_a_score_rule_over_a_finding_whose_source_states_its_score_says_s
     assert_eq!(is_score_stated(verdict), Some(true));
 }
 
+fn kept_severity(verdict: Verdict) -> Option<Severity> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.severity,
+        _ => None,
+    }
+}
+
+#[test]
+fn a_refusal_by_a_score_rule_keeps_no_severity_its_source_does_not_state() {
+    let facts = with_finding(Finding {
+        is_severity_stated: false,
+        ..scored(Scoring::NoneStated)
+    });
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.5 }).judge(key(), &facts, NOW);
+    assert_eq!(kept_severity(verdict), None);
+}
+
+#[test]
+fn a_refusal_by_a_score_rule_keeps_the_severity_its_source_states() {
+    let facts = with_finding(scored(Scoring::NoneStated));
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.5 }).judge(key(), &facts, NOW);
+    assert_eq!(kept_severity(verdict), Some(Severity::Critical));
+}
+
 #[test]
 fn a_refusal_by_a_severity_rule_says_nothing_of_the_score() {
     let facts = with_finding(scored(Scoring::NoneStated));
