@@ -114,6 +114,10 @@ answering for `stopDelaySeconds` (5 s), so the ingress or gateway stops sending 
 yours notices a stopped pod later, raise `stopDelaySeconds`, or a client may see a request fail
 during a rollout.
 
+Back up first, as the repository's README shows under
+[Backing up and restoring](https://github.com/mongecorp/vauban#backing-up-and-restoring): a migration
+is never undone, so going back to the release before means restoring.
+
 Upgrade while no database backup is running. A migration that alters a table waits for the
 transactions open on it, 2 s at a time so that pulls go on, and the hook gives up within Helm's
 default five minutes. The migrate Job's log then names the migration: it changed nothing, so upgrade

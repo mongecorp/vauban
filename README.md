@@ -322,6 +322,59 @@ If a rebuild fills the disk all the same, the findings in use are kept, the unfi
 and the next `maintain` run starts the rebuild again. PostgreSQL itself stops if its write-ahead log is on
 that volume: grow the volume, and once it is back that next run completes the rebuild.
 
+### Backing up and restoring
+
+A backup is the database, the bucket, the Secrets and the chart's values. **Keep `vauban-totp-keys`
+with every backup: it cannot be replaced.** Under the chart guide's names, a restore without one of
+these Secrets means:
+
+| Secret lost | What it costs |
+| --- | --- |
+| `vauban-totp-keys` | every one-time code is refused, until its owner enrols a new one |
+| `vauban-token-signing` | nothing: create new keys, and clients fetch a new token by themselves |
+| `vauban-bootstrap` | nothing: the operator's password is in the database, so create it again with any |
+| the database's, the store's, an upstream's or the identity provider's | set the credential again where it is issued, then create the Secret |
+
+Vauban keeps serving while the backup is taken, pushes included: a file is in the bucket before the
+database names it, so a bucket copied after the dump holds everything the dump names. Only `maintain`
+must not run in between, since it deletes files:
+
+```sh
+kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":true}}'
+kubectl -n vauban get jobs   # wait for a maintain Job still running to end
+
+# As vauban_migration, which owns the schema, with a pg_dump no older than the server.
+pg_dump --schema=vauban --format=custom --file=vauban.dump "$VAUBAN_MIGRATION_DATABASE_URL"
+# With rclone, `store` being the S3 store the chart names, and only once the dump has ended.
+rclone sync store:vauban backup/bucket
+
+kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":false}}'
+```
+
+Keep each dump with the copy of the bucket taken after it: a later copy may lack files that dump names.
+What is pushed once the dump has started is not in the backup.
+
+If the database is run by an operator such as CloudNativePG, its own backup takes the place of the dump.
+The rest stays the same: `maintain` suspended, and the bucket copied after the moment you would restore
+the database to.
+
+To restore, start from an empty database, an empty bucket and no Vauban running. Create the roles and the
+schema as [above](#installing), and then:
+
+```sh
+pg_restore --schema=vauban --exit-on-error --dbname="$VAUBAN_MIGRATION_DATABASE_URL" vauban.dump
+psql "$VAUBAN_MIGRATION_DATABASE_URL" -c ANALYZE   # its warnings on system tables are expected
+rclone sync backup/bucket store:vauban
+```
+
+Create the Secrets again and install the same chart version with the same values; upgrade only after
+that. Sign-ins, tokens, policy, waivers, verdicts and the audit record are as they were. Passkeys are
+bound to the host name, so they need Vauban to answer at the same one.
+
+If a file is missing from the bucket all the same, pulling an image that needs it answers 404,
+`BLOB_UNKNOWN`. Push that image again under another tag: some clients send nothing for a tag already
+there.
+
 ### Signals and alerts
 
 `serve` (with the registry on) and `work` export Prometheus metrics at `/metrics`. Their only
@@ -412,6 +465,9 @@ applies. Left empty, the field is not sent, for a Gateway that refuses it: set t
 Envoy Gateway keeps an idle connection to a backend for an hour by default, longer than `serve`
 does: give the route to `serve` a `BackendTrafficPolicy` whose `timeout.http.connectionIdleTimeout`
 is below the stalled-connection limit, such as `60s`.
+
+An access proxy that asks for its own sign-in must let `/v2`, `/npm` and `/maven` through: Docker, npm,
+Maven and the like sign in to Vauban itself, and cannot answer another sign-in page.
 
 HAProxy built on OpenSSL 3.5 takes the same group list in `curves`; Envoy, Traefik and the
 others offer the hybrid exchange from their own versions.
