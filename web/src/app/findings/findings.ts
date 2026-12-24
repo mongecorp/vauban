@@ -96,7 +96,7 @@ import { FindingsRegister } from './findings-register';
               <thead vbTableHead>
                 <tr>
                   <th vbHeaderCell scope="col" i18n>Advisory</th>
-                  <th vbHeaderCell scope="col" class="w-36" i18n>Severity</th>
+                  <th vbHeaderCell scope="col" class="w-36" i18n>Severity and score</th>
                   <th vbHeaderCell scope="col" class="w-20 text-right" i18n>Held</th>
                   <th vbHeaderCell scope="col" class="w-28 text-right" i18n>Released</th>
                   <th vbHeaderCell scope="col" class="w-40" i18n>Fix</th>
@@ -141,10 +141,12 @@ import { FindingsRegister } from './findings-register';
                           severitySaid(row.severity)
                         }}</span>
                       } @else {
-                        <span class="text-muted-foreground" i18n>Not stated</span>
+                        <span class="text-muted-foreground" i18n>No severity stated</span>
                       }
                       @if (scoreSaid(row.score, row.isScoreStated, locale); as score) {
-                        <span class="text-muted-foreground mt-1 block text-xs">{{ score }}</span>
+                        &ngsp;<span class="text-muted-foreground mt-1 block text-xs">{{
+                          score
+                        }}</span>
                       }
                     </td>
                     <td vbCell class="text-right tabular-nums">{{ row.affectedHoldings }}</td>
