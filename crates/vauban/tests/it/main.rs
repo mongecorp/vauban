@@ -31,6 +31,7 @@ mod hybrid_key_exchange;
 mod idle_connections;
 mod idle_uploads;
 mod install_administration;
+mod kept_last_images;
 mod key_signatures_after_an_upgrade;
 mod lineage_reading;
 mod listed_as_on_its_page;

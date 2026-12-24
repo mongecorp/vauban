@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use vauban_storage::contract::Digest;
 
 use super::port::{AuditTrail, Manifests, ManifestsError, Repositories, RepositoriesError};
@@ -12,17 +14,19 @@ pub enum RetentionError {
 }
 
 /// Deletes from every repository in service the manifests its retention rules no longer keep,
-/// accounting for each one; answers what it deleted. A retired repository is kept as it is.
+/// accounting for each one; answers what it deleted. A retired repository is kept as it is, and a
+/// manifest pushed within `grace` that nothing lists or tags yet is kept as part of a push.
 pub async fn apply_retention(
     repositories: &impl Repositories,
     manifests: &impl Manifests,
     trail: &impl AuditTrail,
+    grace: Duration,
 ) -> Result<Vec<(RepositoryName, Digest)>, RetentionError> {
     let mut deleted = Vec::new();
     let retained = repositories.retained().await?;
     for repository in retained.iter().filter(|kept| !kept.is_retired()) {
         let held = manifests.held(repository.name()).await?;
-        for digest in expired(repository.rules(), held) {
+        for digest in expired(grace, repository.rules(), held) {
             if manifests.delete(repository.name(), &digest).await? {
                 trail.manifest_expired(repository, &digest).await;
                 deleted.push((repository.name().clone(), digest));
