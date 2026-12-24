@@ -920,6 +920,63 @@ describe('Artefact', () => {
     expect(link?.getAttribute('href')).toBe('/supply/affected/CVE-2023-42363');
   });
 
+  it('says the CVSS base score of each finding, or that its advisory states none', async () => {
+    const fixture = await read({ findings: FINDINGS }, [
+      [
+        FINDINGS.href,
+        {
+          findings: [
+            {
+              advisory: 'CVE-2026-1234',
+              severity: 'CRITICAL',
+              score: 10,
+              isScoreStated: true,
+              component: 'pkg:deb/debian/openssl@3.0.9-1',
+              path: 'var/lib/dpkg/status',
+              feed: 'osv',
+              isVersionCompared: true,
+            },
+            {
+              advisory: 'CVE-2026-5678',
+              severity: 'LOW',
+              isScoreStated: false,
+              component: 'pkg:deb/debian/zlib@1.2.13',
+              path: 'var/lib/dpkg/status',
+              feed: 'osv',
+              isVersionCompared: true,
+            },
+          ],
+        },
+      ],
+    ]);
+
+    expect(panel(fixture, 'Findings')).toMatch(
+      /CVE-2026-1234\s*Critical\s*CVSS base score 10\.0.*CVE-2026-5678\s*Low\s*No CVSS base score stated/,
+    );
+  });
+
+  it('claims no CVSS base score for a finding whose score is not read yet', async () => {
+    const fixture = await read({ findings: FINDINGS }, [
+      [
+        FINDINGS.href,
+        {
+          findings: [
+            {
+              advisory: 'CVE-2026-1234',
+              severity: 'HIGH',
+              component: 'pkg:deb/debian/openssl@3.0.9-1',
+              path: 'var/lib/dpkg/status',
+              feed: 'osv',
+              isVersionCompared: true,
+            },
+          ],
+        },
+      ],
+    ]);
+
+    expect(panel(fixture, 'Findings')).not.toContain('CVSS');
+  });
+
   it('says a finding may affect it when its version could not be compared', async () => {
     const fixture = await read({ findings: FINDINGS }, [
       [

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, input, LOCALE_ID } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
+import { scoreSaid } from '@shared/score';
 import { severitySaid } from '@shared/severity';
 import { isPartlyUncompared, noFindingSaid, uncomparedSaid } from '../comparison';
 
@@ -23,6 +24,9 @@ type FindingView = components['schemas']['FindingView'];
                 <span class="rounded border px-1.5 text-xs">{{
                   severitySaid(finding.severity)
                 }}</span>
+              }
+              @if (scoreSaid(finding.score, finding.isScoreStated, locale); as score) {
+                <span class="text-muted-foreground text-xs">{{ score }}</span>
               }
               @if (finding.cve) {
                 <span class="text-muted-foreground" i18n="@@finding.aboutCve"
@@ -76,6 +80,7 @@ export class ArtefactFindings {
   /** The advisory set the findings are read under, when the frame names it. */
   public readonly asOf = input<number>();
 
+  protected readonly scoreSaid = scoreSaid;
   protected readonly severitySaid = severitySaid;
   protected readonly noFindingSaid = noFindingSaid;
   protected readonly uncomparedSaid = uncomparedSaid;
