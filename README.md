@@ -843,6 +843,10 @@ composition was supplied, names that SBOM's signer or key, and leads to the SBOM
 repository's verdict it says whether that repository judged on it, and a denial names it too. A
 component it claims that Vauban compares with no advisory counts as read only in part, which
 `refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
+The same setting covers what Vauban reads no components of, a Helm chart or any other OCI artefact
+that is no image: where a signed SBOM stands in for it, the severity, score and fix rules judge it on
+what that SBOM claims, before anybody pulls it. It is judged again once the SBOM is signed or deleted,
+and once its repository trusts other signers.
 For a Debian, Ubuntu or Alpine package, the purl's `upstream=` names the source package its
 advisories are filed under; one that leaves it out is compared under its own name and counts as not
 compared, so an SBOM of such packages that all leave it out counts for nothing. A

@@ -20,7 +20,7 @@ use crate::contract::{
     CompositionRecorded, CompositionSource, CompositionUndetermined, CompositionsEnded,
     FactsVersions, IncompleteComposition, Licence, NamedComponent, Occurrence, PackageKind,
     PackageKinds, PackageName, PackageOccurrences, ReadModelError, RecordedCompositions,
-    SuppliedSbom, SuppliedSboms, UndeterminedCompositions,
+    SuppliedSbom, SuppliedSboms, UndeterminedCompositions, UnknownReason,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 use crate::infrastructure::artefact_ingested::COMPOSITION;
@@ -86,6 +86,10 @@ impl LearntComposability for PostgresCompositionRecords {
         media_type: &str,
         is_composable: bool,
     ) -> Result<(), RecordsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        if !is_composable {
+            lock_subject(&mut transaction, &digest.to_string()).await?;
+        }
         sqlx::query!(
             "INSERT INTO artefact_composability (artefact_digest, media_type, is_composable)
              VALUES ($1, $2, $3) ON CONFLICT (artefact_digest, media_type) DO NOTHING",
@@ -93,10 +97,10 @@ impl LearntComposability for PostgresCompositionRecords {
             media_type,
             is_composable,
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
-        Ok(())
+        transaction.commit().await.map_err(unavailable)
     }
 }
 
@@ -235,12 +239,13 @@ impl CompositionRecords for PostgresCompositionRecords {
         .fetch_optional(&mut *transaction)
         .await
         .map_err(unavailable)?;
-        if let Some(recorded) = recorded {
+        if recorded.is_some() {
             reconcile_supplied(&mut transaction, &subject).await?;
-            if supplied.rows_affected() == 1 && recorded.quality == "unknown" {
-                let quality =
-                    read_quality(&recorded.quality, recorded.reasons).map_err(unavailable)?;
-                undetermined_again(&mut transaction, Some(repository), &subject, quality).await?;
+        }
+        if supplied.rows_affected() == 1 {
+            let recorded = recorded.map(|recorded| (recorded.quality, recorded.reasons));
+            if let Some(unknown) = unknown_of(&mut transaction, &subject, recorded).await? {
+                undetermined_again(&mut transaction, Some(repository), &subject, unknown).await?;
             }
         }
         transaction.commit().await.map_err(unavailable)
@@ -390,29 +395,52 @@ async fn undetermined_again(
         .map_err(unavailable)
 }
 
-/// Moves the facts of each subject recorded unknown, and announces it undetermined again in the
-/// repository `held` names for it, where one does.
+/// Moves the facts of each subject whose components are unknown, and announces it undetermined again
+/// in the repository `held` names for it, where one does.
 async fn announce_unknown_held(
     transaction: &mut PgConnection,
     subjects: impl Iterator<Item = (String, Option<String>, Option<serde_json::Value>)>,
     held: &[(Digest, String)],
 ) -> Result<(), RecordsError> {
     for (subject, quality, reasons) in subjects {
-        let (Some("unknown"), Some(reasons)) = (quality.as_deref(), reasons) else {
+        let Some(unknown) = unknown_of(transaction, &subject, quality.zip(reasons)).await? else {
             continue;
         };
         let repository = held
             .iter()
             .find(|(held, _)| held.to_string() == subject)
             .map(|(_, repository)| repository.as_str());
-        let quality = read_quality("unknown", reasons).map_err(unavailable)?;
-        undetermined_again(transaction, repository, &subject, quality).await?;
+        undetermined_again(transaction, repository, &subject, unknown).await?;
     }
     Ok(())
 }
 
-/// Serialises the recording of an artefact's composition and of the SBOMs supplied for it, so the
-/// second to commit always sees the first.
+/// The unknown quality `digest` was `recorded` with, or has where nothing composes it; none where
+/// its composition is known, or still awaited.
+async fn unknown_of(
+    transaction: &mut PgConnection,
+    digest: &str,
+    recorded: Option<(String, serde_json::Value)>,
+) -> Result<Option<CompositionQuality>, RecordsError> {
+    if let Some((quality, reasons)) = recorded {
+        let quality = read_quality(&quality, reasons).map_err(unavailable)?;
+        return Ok(matches!(quality, CompositionQuality::Unknown { .. }).then_some(quality));
+    }
+    let is_never_composed = sqlx::query_scalar!(
+        r#"SELECT coalesce(bool_and(NOT is_composable), false) AS "is_never_composed!"
+             FROM artefact_composability WHERE artefact_digest = $1"#,
+        digest,
+    )
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(is_never_composed.then_some(CompositionQuality::Unknown {
+        reason: UnknownReason::NoPackageDatabase,
+    }))
+}
+
+/// Serialises the recording of an artefact's composition, or that nothing composes it, and of the
+/// SBOMs supplied for it, so the second to commit always sees the first.
 async fn lock_subject(transaction: &mut PgConnection, digest: &str) -> Result<(), RecordsError> {
     sqlx::query!(
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
