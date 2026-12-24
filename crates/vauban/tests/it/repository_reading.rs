@@ -3,7 +3,7 @@
 use sqlx::PgPool;
 use vauban_identity::application::{Grants, Holder, LocalAuthorisation, declare_repository_grants};
 use vauban_identity::domain::Grant;
-use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity_contract::{Action, Caller, PrincipalId, Resource};
 use vauban_registry::application::port::RepositoryReading;
 use vauban_registry::contract::ReadableAuthorities;
@@ -22,7 +22,6 @@ async fn pool() -> PgPool {
 async fn readable_by_anyone(pool: &PgPool) -> RepositoryId {
     let authority = uuid::Uuid::now_v7();
     declare_repository_grants(
-        &PostgresPrincipals::new(pool.clone()),
         &PostgresGrants::new(pool.clone()),
         Resource::repository(authority),
         &[(Action::Read, Holder::Anyone)],
