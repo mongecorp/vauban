@@ -359,6 +359,74 @@ describe('Repositories', () => {
     expect(text(fixture)).toContain('Showing repositories for npm.');
   });
 
+  const ECOSYSTEM_REFUSED = {
+    type: 'urn:vauban:problem:repository-filter-invalid',
+    detail:
+      'Filter by kind local, remote or virtual, ecosystem oci, npm or maven, and enforcement enabled or disabled.',
+    status: 400,
+    filters: ['ecosystem'],
+  };
+
+  /**
+   * What a screen reader is told by the list's sentence from now on, in order: what the live region
+   * announces while it is live, and what it reads where focus lands on it.
+   */
+  function listening(): string[] {
+    const heard: string[] = [];
+    const sentence = document.querySelector<HTMLElement>('vb-list-statement p')!;
+    const sentenceSaid = () => sentence.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    new MutationObserver(() => {
+      if (sentence.getAttribute('aria-live') === 'polite' && sentenceSaid()) {
+        heard.push(sentenceSaid());
+      }
+    }).observe(sentence, { childList: true, subtree: true, characterData: true });
+    sentence.addEventListener('focus', () => heard.push(sentenceSaid()));
+    return heard;
+  }
+
+  async function openedAtBogusEcosystem() {
+    await served({ repositories: LIST });
+    const fixture = TestBed.createComponent(Repositories);
+    fixture.componentRef.setInput('ecosystem', 'bogus');
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it('says only that the address asks for a filter the list does not have, on opening it', async () => {
+    const fixture = await openedAtBogusEcosystem();
+    const heard = listening();
+    const beforeTheAnswer = document.querySelector('vb-list-statement p')?.textContent?.trim();
+
+    server.expectOne((request) => request.url === LIST.href).flush(ECOSYSTEM_REFUSED, BAD_REQUEST);
+    await settled(fixture);
+
+    expect([beforeTheAnswer, heard]).toEqual([
+      '',
+      ['This address asks for a filter the list doesn’t have: ecosystem “bogus”.'],
+    ]);
+  });
+
+  it('says every repository once after Clear ecosystem, with focus on what the list shows', async () => {
+    const fixture = await openedAtBogusEcosystem();
+    server.expectOne((request) => request.url === LIST.href).flush(ECOSYSTEM_REFUSED, BAD_REQUEST);
+    await settled(fixture);
+    const heard = listening();
+
+    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+      .find((candidate) => candidate.textContent?.trim() === 'Clear ecosystem')!
+      .click();
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === LIST.href)
+      .flush({ repositories: [DOCKER_HUB, RELEASED] }, OK);
+    await settled(fixture);
+
+    expect([heard, document.activeElement]).toEqual([
+      ['Showing every repository you may read.'],
+      document.querySelector('vb-list-statement p'),
+    ]);
+  });
+
   it('says the address asks for filters the list does not have, names them, and clears one alone', async () => {
     await served({ repositories: LIST });
     const fixture = TestBed.createComponent(Repositories);

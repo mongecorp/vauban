@@ -6,6 +6,7 @@ import {
   ElementRef,
   input,
   output,
+  signal,
   viewChild,
   viewChildren,
 } from '@angular/core';
@@ -56,7 +57,13 @@ function shortened(value: string): string {
   host: { class: 'flex flex-col gap-2' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <p #said class="text-sm" aria-live="polite" tabindex="-1">
+    <p
+      #said
+      class="text-sm"
+      [attr.aria-live]="isLive() ? 'polite' : 'off'"
+      tabindex="-1"
+      (blur)="isLive.set(true)"
+    >
       @if (refused().length > 0) {
         <ng-container i18n>
           {refused().length, plural,
@@ -92,6 +99,8 @@ export class ListStatement {
   private readonly clearings = viewChildren<ElementRef<HTMLButtonElement>>('clearing');
   /** The filters refused when a clear was asked, until the list answers with others. */
   private refusedWhenCleared: string | undefined;
+  /** Announces its changes; not while focus is on it, or moving to it, where it is read anyway. */
+  protected readonly isLive = signal(true);
 
   /** The filters in force, said in words. */
   public readonly statement = input.required<string>();
@@ -111,18 +120,31 @@ export class ListStatement {
         return;
       }
       this.refusedWhenCleared = undefined;
-      const next = this.clearings().at(0) ?? this.said();
-      next.nativeElement.focus();
+      const next = this.clearings().at(0);
+      if (next) {
+        next.nativeElement.focus();
+      } else {
+        this.focus();
+      }
     });
   }
 
-  /** Moves focus to what the list says it shows. */
+  /** Stops announcing what the list says, until focus has moved to it and left it. */
+  public hush() {
+    this.isLive.set(false);
+  }
+
+  /** Moves focus to what the list says it shows, which reads it there. */
   public focus() {
+    this.isLive.set(false);
     this.said().nativeElement.focus();
   }
 
   protected cleared(filter: string) {
     this.refusedWhenCleared = this.refusedNames();
+    if (this.refused().length === 1) {
+      this.hush();
+    }
     this.clear.emit(filter);
   }
 
