@@ -140,6 +140,22 @@ describe('Denial', () => {
     );
   });
 
+  it('says a score rule counted a finding whose source states no CVSS base score as 10.0', async () => {
+    const fixture = await opened(denial({ isScoreStated: false }));
+
+    expect(fact(fixture, 'Finding')).toBe(
+      'CVE-2026-1234 (Critical, no CVSS base score stated; counted as 10.0)',
+    );
+  });
+
+  it('says a score rule counted as 10.0 a finding that states neither a severity nor a score', async () => {
+    const fixture = await opened(denial({ severity: null, isScoreStated: false }));
+
+    expect(fact(fixture, 'Finding')).toBe(
+      'CVE-2026-1234 (no CVSS base score stated; counted as 10.0)',
+    );
+  });
+
   it('claims neither for a finding kept before it said whether its severity was stated', async () => {
     const fixture = await opened(denial({ isSeverityStated: undefined }));
 

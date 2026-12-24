@@ -114,15 +114,15 @@ pub fn screens(screens: &Screens) -> Router {
     ))
     .merge(provenance_http::artefact_provenance_router(
         provenance_http::ArtefactProvenanceApi::new(
-            screens.placements(),
-            PostgresProvenance::new(screens.pool.clone()),
+            screens.placements_through(&screens.reads),
+            PostgresProvenance::new(screens.reads.clone()),
             screens.caller(),
         ),
     ))
     .merge(artefact_signatures_router(ArtefactSignaturesApi::new(
-        screens.placements(),
-        PostgresProvenance::new(screens.pool.clone()),
-        PostgresTrustPolicies::new(screens.pool.clone()),
+        screens.placements_through(&screens.reads),
+        PostgresProvenance::new(screens.reads.clone()),
+        PostgresTrustPolicies::new(screens.reads.clone()),
         screens.caller(),
     )))
 }
