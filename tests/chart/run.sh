@@ -96,6 +96,10 @@ expect "maintain purges sessions by the lifetime serve ends them by" \
   "$(env "$maintain" VAUBAN_SESSION_IDLE_SECONDS) | .value" 3600
 expect "serve ends sessions by the same lifetime" \
   "$(env "$serve" VAUBAN_SESSION_IDLE_SECONDS) | .value" 3600
+expect "serve starts with an operator whose Secret holds no password" \
+  "$(env "$serve" VAUBAN_BOOTSTRAP_PASSWORD) | .valueFrom.secretKeyRef.optional" true
+expect "serve needs the operator's Secret to hold a name" \
+  "$(env "$serve" VAUBAN_BOOTSTRAP_PRINCIPAL) | .valueFrom.secretKeyRef.optional" null
 expect "serve closes a stalled connection after the limit it is given" \
   "$(env "$serve" VAUBAN_STALLED_CONNECTION_SECONDS) | .value" 120
 expect "serve keeps its own stall limit when none is given" \

@@ -259,7 +259,8 @@ Every TLS connection Vauban opens offers the hybrid post-quantum key exchange X2
 first, which a PostgreSQL built on OpenSSL 3.5 or later accepts.
 
 Each Secret holds the role's URL under the key `uri`, the chart's default. The operator's
-principal is a second Secret, named in `serve.bootstrapSecret`, with keys `name` and `password`:
+principal is a second Secret, named in `serve.bootstrapSecret`, with keys `name` and `password`;
+leave `password` out for a person who has signed in through the identity provider:
 
 ```sh
 kubectl -n vauban create secret generic vauban-bootstrap \

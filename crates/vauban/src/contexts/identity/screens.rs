@@ -3,7 +3,7 @@
 use axum::Router;
 use sqlx::PgPool;
 use vauban_identity::application::{
-    PersonAccess, appoint_install_administrator, bootstrap_principal,
+    PersonAccess, Principals, appoint_install_administrator, bootstrap_principal,
     require_second_factors_from_install,
 };
 use vauban_identity::domain::{
@@ -101,6 +101,13 @@ impl SignIn {
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "VAUBAN_BOOTSTRAP_PRINCIPAL names `{0}`, an account nobody holds: this person signs in first, \
+     with the setting left out until then, or VAUBAN_BOOTSTRAP_PASSWORD creates the account"
+)]
+struct OperatorHeldByNobody(PrincipalName);
+
 /// Creates the operator's principal unless it exists or no password is given, and has it
 /// administer the install.
 async fn bootstrap(
@@ -127,6 +134,9 @@ async fn bootstrap(
             "vauban serve: the operator's principal `{name}` has had its access ended, left so"
         );
         return Ok(());
+    }
+    if principals.named(&name).await?.is_none() {
+        return Err(OperatorHeldByNobody(name).into());
     }
     let outcome = if created {
         "created"

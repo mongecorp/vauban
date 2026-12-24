@@ -1,6 +1,5 @@
 //! An install whose operator signs in through the identity provider alone, and holds no password.
 
-use std::io::Read;
 use std::process::{Command, Stdio};
 
 use sqlx::PgPool;
@@ -58,24 +57,23 @@ async fn serve_starts_and_has_an_operator_holding_no_password_administer_the_ins
 }
 
 #[tokio::test]
-async fn serve_stops_saying_nobody_holds_the_operator_s_name_when_no_password_creates_it() {
+async fn serve_stops_naming_the_setting_when_nobody_holds_the_operator_s_name() {
     let (database, _) = database().await;
     let name = format!("nobody-{}", uuid::Uuid::now_v7().simple());
 
-    let mut serve = serve_naming(&database, &name)
-        .spawn()
+    let ended = serve_naming(&database, &name)
+        .output()
         .expect("the vauban binary cargo built for this test runs");
-    let status = serve.wait().expect("serve ends");
-    let mut printed = String::new();
-    serve
-        .stderr
-        .take()
-        .expect("stderr is piped")
-        .read_to_string(&mut printed)
-        .expect("stderr reads");
 
-    assert!(
-        !status.success() && printed.contains(&format!("no principal is named `{name}`")),
-        "{status}: {printed}"
+    assert!(!ended.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&ended.stderr).trim_end(),
+        format!(
+            "Error: VAUBAN_BOOTSTRAP_PRINCIPAL names `{name}`, an account nobody holds: this person \
+             signs in first, with the setting left out until then, or VAUBAN_BOOTSTRAP_PASSWORD \
+             creates the account"
+        )
     );
+    let printed = String::from_utf8_lossy(&ended.stdout);
+    assert!(!printed.contains(&name), "{printed}");
 }
