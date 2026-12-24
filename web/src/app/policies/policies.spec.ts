@@ -113,6 +113,14 @@ describe('Policies', () => {
     );
   }
 
+  /** What the page announces of a save: its status beside the version in force. */
+  function status(fixture: ComponentFixture<Policies>): string {
+    const header = (fixture.nativeElement as HTMLElement).querySelector('header');
+    return (header?.querySelector('[role="status"]')?.textContent ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   function dialog(): string {
     return (document.querySelector('[role="dialog"]')?.textContent ?? '').replace(/\s+/g, ' ');
   }
@@ -263,6 +271,59 @@ describe('Policies', () => {
     expect(saved.request.body).toBe(DRAFT);
     expect(saved.request.headers.get('If-Match')).toBe('"3"');
     expect(textPane(fixture).value).toBe(DRAFT);
+  });
+
+  it('announces once that the policy is saved, with the version now in force', async () => {
+    const fixture = await opened();
+    expect(status(fixture)).toBe('');
+    await drafted(fixture);
+
+    button('Save policy')?.click();
+    server
+      .expectOne({ method: 'PUT', url: SAVE.href })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: POLICY.href })
+      .flush(policy({ version: 4, rules: [SIGNED], text: DRAFT }), OK);
+    await settled(fixture);
+
+    expect(status(fixture)).toBe('Policy saved: version 4 in force.');
+  });
+
+  it('says the policy is saved without naming a version when it cannot be read again', async () => {
+    const fixture = await opened();
+    await drafted(fixture);
+
+    button('Save policy')?.click();
+    server
+      .expectOne({ method: 'PUT', url: SAVE.href })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: POLICY.href })
+      .flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect(status(fixture)).toBe('Policy saved.');
+  });
+
+  it('says nothing of a save once another draft is asked about', async () => {
+    const fixture = await opened();
+    await drafted(fixture);
+    button('Save policy')?.click();
+    server
+      .expectOne({ method: 'PUT', url: SAVE.href })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: POLICY.href })
+      .flush(policy({ version: 4, rules: [SIGNED], text: DRAFT }), OK);
+    await settled(fixture);
+
+    await drafted(fixture);
+
+    expect(status(fixture)).toBe('');
   });
 
   it('says so when the policy changed since the draft was read', async () => {

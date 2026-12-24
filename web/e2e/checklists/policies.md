@@ -36,5 +36,6 @@ does yet.
 | The draft text area is labelled, and keyboard users can leave it (Tab is not trapped)                    |        |      |
 | The preview's counts are read as one sentence, and a refinement is announced politely, not on every read |        |      |
 | The save dialog takes focus, says what would change, and gives focus back on close                       |        |      |
+| A save is announced once, "Policy saved: version N in force.", with the focus back on Save…              |        |      |
 
 **Notes**
