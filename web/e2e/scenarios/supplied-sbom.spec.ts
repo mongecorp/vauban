@@ -18,8 +18,11 @@ const COSIGN = execFileSync('just', ['image', 'cosign-2']).toString().trim();
  * no severity, so it counts as critical. */
 const VULNERABLE =
   'pkg:deb/debian/scenarios-supplied-lib@1.0?distro=debian-12&upstream=scenarios-supplied-lib';
-/** The rule that refuses what the SBOM claims, beside the install's own. */
-const CRITICAL = `supplied-critical-${Date.now()}`;
+/** The rule refusing what has a critical finding, as the policy's text holds it. */
+const CRITICAL_FINDINGS_REFUSED = `[rules.rule]
+kind = "severity_threshold"
+minimum = "critical"
+`;
 const UNREAD_COMPOSITION_RULE = 'kind = "composition_quality"\nrefuses_partial = false\n';
 
 /** docker's and cosign's logins and cosign's keys, apart from the machine's own. */
@@ -111,18 +114,21 @@ test.beforeAll(async ({ browser }) => {
 
   found = ((await (await page.request.get('/api/policy')).json()) as { text: string }).text;
   expect(found, 'the composition rule the install starts with').toContain(UNREAD_COMPOSITION_RULE);
+  const accepting = found.replace(
+    UNREAD_COMPOSITION_RULE,
+    `${UNREAD_COMPOSITION_RULE}accepts_signed_supply = true\n`,
+  );
   await saved(
     page.request,
-    `${found.replace(UNREAD_COMPOSITION_RULE, `${UNREAD_COMPOSITION_RULE}accepts_signed_supply = true\n`)}
+    accepting.includes(CRITICAL_FINDINGS_REFUSED)
+      ? accepting
+      : `${accepting}
 [[rules]]
-id = "${CRITICAL}"
+id = "supplied-critical-${Date.now()}"
 author = "${OPERATOR}"
 modified_at = "2026-12-24T00:00:00Z"
 
-[rules.rule]
-kind = "severity_threshold"
-minimum = "critical"
-`,
+${CRITICAL_FINDINGS_REFUSED}`,
   );
   const enforced = await page.request.put(`/api/repository-enforcement/${REPOSITORY}`, {
     headers: SAME_ORIGIN,
@@ -167,7 +173,8 @@ test('an image Vauban could not read, judged on the SBOM its publisher signed wi
   let refusal = '';
   await expect
     .poll(() => (refusal = pulled(`@${image}`).said), { timeout: 150_000, intervals: [2_000] })
-    .toMatch(new RegExp(`refused by policy: rule \`${CRITICAL}\``));
+    .toMatch(`Its source states no severity, and ${REPOSITORY}'s policy counts it as critical.`);
+  expect(refusal).toContain('refused by policy');
 
   await page.goto(`/supply/artefacts/${image}`);
   const main = page.getByRole('main');
