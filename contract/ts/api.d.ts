@@ -1625,6 +1625,12 @@ export interface components {
             /** @description The records the id names, in each feed that keeps one; none for an id no feed knows. */
             advisories: components["schemas"]["ResolvedAdvisoryView"][];
             affected: components["schemas"]["AffectedGroupView"];
+            /**
+             * Format: int64
+             * @description How many of the undetermined were judged on the SBOM their publisher signed, which is not
+             *     searched here; absent when none was.
+             */
+            judgedOnSupplied?: number;
             unaffected: components["schemas"]["UnaffectedView"];
             undetermined: components["schemas"]["UndeterminedGroupView"];
         };

@@ -45,6 +45,14 @@ pub struct AffectedView {
     affected: AffectedGroupView,
     undetermined: UndeterminedGroupView,
     unaffected: UnaffectedView,
+    /// How many of the undetermined were judged on the SBOM their publisher signed, which is not
+    /// searched here; absent when none was.
+    #[serde(rename = "judgedOnSupplied", skip_serializing_if = "is_none_judged")]
+    judged_on_supplied: u64,
+}
+
+fn is_none_judged(count: &u64) -> bool {
+    *count == 0
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -325,6 +333,7 @@ fn nothing_known() -> AffectedAnswer {
             next: None,
         },
         unaffected: 0,
+        judged_on_supplied: 0,
         placements: HashMap::new(),
     }
 }
@@ -362,6 +371,7 @@ fn view_of(id: &str, answer: AffectedAnswer) -> AffectedView {
         unaffected: UnaffectedView {
             count: answer.unaffected,
         },
+        judged_on_supplied: answer.judged_on_supplied,
     }
 }
 

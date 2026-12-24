@@ -19,6 +19,7 @@ use vauban_intel::application::{
     UndeterminedArtefact, UndeterminedCause,
 };
 use vauban_intel::contract::FindingsUnavailable;
+use vauban_policy_contract::{ArtefactsJudgedOnClaims, JudgedOnClaims, JudgedOnClaimsUnavailable};
 use vauban_registry::contract::{
     HeldArtefact, HeldArtefactsUnavailable, HeldUnder, Placement, PlacementsAmong, PlacementsError,
     ReadableAuthorities, ReadableAuthoritiesUnavailable,
@@ -56,6 +57,7 @@ pub struct Install {
     found: Vec<String>,
     attachments: Vec<String>,
     incomplete: Vec<IncompleteComposition>,
+    judged_on_claims: Vec<(String, &'static str)>,
 }
 
 impl Install {
@@ -69,6 +71,7 @@ impl Install {
             found: Vec::new(),
             attachments: Vec::new(),
             incomplete: Vec::new(),
+            judged_on_claims: Vec::new(),
         }
     }
 
@@ -129,6 +132,12 @@ impl Install {
                 reason: UnknownReason::NoPackageDatabase,
             },
         });
+        self
+    }
+
+    /// Its latest verdict in `repository` judged on the SBOM its publisher signed.
+    pub fn judged_on_a_supplied_sbom(mut self, name: &str, repository: &'static str) -> Self {
+        self.judged_on_claims.push((digest(name), repository));
         self
     }
 
@@ -234,6 +243,19 @@ impl CompleteCompositions for &Install {
     }
 }
 
+impl ArtefactsJudgedOnClaims for &Install {
+    async fn judged_on_claims(&self) -> Result<Vec<JudgedOnClaims>, JudgedOnClaimsUnavailable> {
+        Ok(self
+            .judged_on_claims
+            .iter()
+            .map(|(digest, repository)| JudgedOnClaims {
+                repository: (*repository).to_owned(),
+                digest: digest.clone(),
+            })
+            .collect())
+    }
+}
+
 /// Every artefact is an image under the tag `1.0`.
 impl PlacementsAmong for &Install {
     async fn placements_among(
@@ -262,7 +284,7 @@ impl PlacementsAmong for &Install {
 
 async fn asked_of(install: &Install, pages: Pages) -> Option<AffectedAnswer> {
     AffectedBy::new(
-        install, install, install, install, install, install, install,
+        install, install, install, install, install, install, install, install,
     )
     .answer(&administrator(), CVE, pages)
     .await
@@ -711,4 +733,59 @@ async fn the_next_page_lists_the_undetermined_artefacts_after_the_last_one_liste
         ),
         (50, vec![digest("build-50")], None)
     );
+}
+
+#[tokio::test]
+async fn counts_an_undetermined_artefact_judged_on_a_supplied_sbom() {
+    let install = Install::knowing_the_advisory()
+        .held("supplied", "team/app")
+        .held("unknown", "team/app")
+        .without_package_database("supplied")
+        .without_package_database("unknown")
+        .judged_on_a_supplied_sbom("supplied", "team/app");
+
+    assert_eq!(answer(&install).await.judged_on_supplied, 1);
+}
+
+#[tokio::test]
+async fn counts_none_judged_on_a_supplied_sbom_where_no_verdict_was() {
+    let install = Install::knowing_the_advisory()
+        .held("unknown", "team/app")
+        .without_package_database("unknown");
+
+    assert_eq!(answer(&install).await.judged_on_supplied, 0);
+}
+
+#[tokio::test]
+async fn counts_an_artefact_judged_on_a_supplied_sbom_in_two_repositories_once() {
+    let install = Install::knowing_the_advisory()
+        .held("supplied", "team/app")
+        .held("supplied", "team/mirror")
+        .without_package_database("supplied")
+        .judged_on_a_supplied_sbom("supplied", "team/app")
+        .judged_on_a_supplied_sbom("supplied", "team/mirror");
+
+    assert_eq!(answer(&install).await.judged_on_supplied, 1);
+}
+
+#[tokio::test]
+async fn never_counts_for_a_reader_an_artefact_judged_on_a_supplied_sbom_only_where_they_may_not_read()
+ {
+    let install = Install::knowing_the_advisory()
+        .read_by_a_reader_of(&["team/app"])
+        .held("supplied", "team/app")
+        .held("supplied", "other/app")
+        .without_package_database("supplied")
+        .judged_on_a_supplied_sbom("supplied", "other/app");
+
+    assert_eq!(answer(&install).await.judged_on_supplied, 0);
+}
+
+#[tokio::test]
+async fn never_counts_an_artefact_no_repository_holds_as_judged_on_a_supplied_sbom() {
+    let install = Install::knowing_the_advisory()
+        .without_package_database("supplied")
+        .judged_on_a_supplied_sbom("supplied", "team/app");
+
+    assert_eq!(answer(&install).await.judged_on_supplied, 0);
 }

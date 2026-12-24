@@ -18,6 +18,9 @@ pub struct AffectedAnswer {
     pub affected: AffectedGroup,
     pub undetermined: UndeterminedGroup,
     pub unaffected: u64,
+    /// How many of the undetermined were judged on the SBOM their publisher signed, which is not
+    /// searched here.
+    pub judged_on_supplied: u64,
     /// Where each artefact listed is held, by digest, as far as the caller may read.
     pub placements: HashMap<String, Vec<Placement>>,
 }

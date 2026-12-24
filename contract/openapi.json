@@ -8388,6 +8388,12 @@
           "affected": {
             "$ref": "#/components/schemas/AffectedGroupView"
           },
+          "judgedOnSupplied": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of the undetermined were judged on the SBOM their publisher signed, which is not\nsearched here; absent when none was.",
+            "minimum": 0
+          },
           "unaffected": {
             "$ref": "#/components/schemas/UnaffectedView"
           },

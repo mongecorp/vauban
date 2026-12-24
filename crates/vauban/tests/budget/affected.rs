@@ -13,6 +13,7 @@ use vauban_intel::domain::Advisory;
 use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryResolution, PostgresAdvisorySets, PostgresFindings,
 };
+use vauban_policy::infrastructure::postgres::PostgresJudgedOnClaims;
 use vauban_registry::contract::{ReadableAuthorities, ReadableAuthoritiesUnavailable};
 use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPlacements};
 
@@ -60,9 +61,9 @@ async fn the_advisory(app: &PgPool) {
 /// [`HELD`] artefacts in one repository, one in [`RELEASED_ONE_IN`] also in a repository declared
 /// immutable; one in [`SIGNED_ONE_IN`] with a signature held beside it under cosign's tag; one in
 /// [`INCOMPLETE_ONE_IN`] of partial or unknown composition, for one of three causes, and as many
-/// not yet analysed, the rest of complete composition; the advisory found in two components of
-/// each of the first [`WIDELY_AFFECTED`]. Kept once, and kept again after a findings rebuild drops
-/// its findings.
+/// not yet analysed, the rest of complete composition, each of unknown composition judged on a
+/// supplied SBOM; the advisory found in two components of each of the first [`WIDELY_AFFECTED`].
+/// Kept once, and kept again after a findings rebuild drops its findings.
 async fn a_widely_found_advisory() {
     let migration = connected("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
     let (has_record, has_findings): (bool, bool) = sqlx::query_as(
@@ -133,6 +134,13 @@ async fn a_widely_found_advisory() {
                FROM artefact WHERE digest LIKE 'sha256:af95%') AS held
          WHERE n % $4 <> 0 AND n % $4 <> $4 / 2
          ON CONFLICT DO NOTHING",
+        "INSERT INTO verdict (repository, artefact_digest, artefact_facts_version,
+                              matched_facts_version, provenance_revision, policy_version,
+                              waiver_set_version, advisory_set_version, state, is_judged_on_claims)
+         SELECT 'budget/affected-team', artefact_digest, 1, 1, 0, 1, 1, 1, 'compliant', true
+         FROM artefact_composition
+         WHERE artefact_digest LIKE 'sha256:af95%' AND quality = 'unknown'
+         ON CONFLICT DO NOTHING",
         "INSERT INTO finding (artefact_digest, component_purl, path, feed, advisory_id, severity,
                               fixed_version)
          SELECT format('sha256:af95%s', lpad(to_hex(n), 60, '0')), component, '/app/' || component,
@@ -154,10 +162,12 @@ async fn a_widely_found_advisory() {
         .commit()
         .await
         .expect("the widely found advisory is kept");
-    sqlx::query("ANALYZE artefact, manifest, tag, finding, artefact_composition, advisory")
-        .execute(&migration)
-        .await
-        .expect("the planner learns the new rows");
+    sqlx::query(
+        "ANALYZE artefact, manifest, tag, finding, artefact_composition, advisory, verdict",
+    )
+    .execute(&migration)
+    .await
+    .expect("the planner learns the new rows");
 }
 
 /// Who asks: an administrator, or a reader of the team's repository alone.
@@ -189,7 +199,8 @@ async fn p95_of_answers_to(is_administrator: bool) -> (Duration, bool) {
         PostgresFindings::new(app.clone()),
         PostgresCompositionRecords::new(app.clone()),
         PostgresArtefactHoldings::new(app.clone()),
-        PostgresPlacements::new(app),
+        PostgresPlacements::new(app.clone()),
+        PostgresJudgedOnClaims::new(app),
     );
     let caller = Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)));
     let mut took = Vec::new();

@@ -103,6 +103,7 @@ fn one_of_each() -> Option<AffectedAnswer> {
             }),
         },
         unaffected: 1,
+        judged_on_supplied: 0,
         placements: HashMap::from([
             (
                 RELEASED.to_owned(),
@@ -336,6 +337,18 @@ async fn refuses_a_page_after_a_cursor_it_never_offered() {
 
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["type"], "urn:vauban:problem:cursor-malformed");
+}
+
+#[tokio::test]
+async fn says_how_many_undetermined_artefacts_were_judged_on_a_supplied_sbom() {
+    let answer = one_of_each().map(|answer| AffectedAnswer {
+        judged_on_supplied: 1,
+        ..answer
+    });
+
+    let (_, body) = get(Answering::with(answer)).await;
+
+    assert_eq!(body["judgedOnSupplied"], json!(1));
 }
 
 #[tokio::test]
