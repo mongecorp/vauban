@@ -268,8 +268,8 @@ kubectl -n vauban create secret generic vauban-totp-keys \
   --from-literal=keys="$(date +%Y-%m)=$(openssl rand -base64 32)"
 ```
 
-A principal may enrol a passkey once the ingress names its host: `serve` is then told its public
-URL, `https://<ingress.host>`, which passkeys are bound to.
+A principal may enrol a passkey once the gateway or the ingress names its host: `serve` is then told its
+public URL, `https://<host>`, which passkeys are bound to.
 
 Invitations and reset links need the audit writer's URL, in `registry.auditDatabaseSecret`.
 The registry — `/v2` for images, `/npm` and `/maven` — is off until `registry.enabled`, and needs it too, with two more Secrets: the keys
@@ -318,8 +318,8 @@ serve. `work` runs once `serve.databaseSecret` is named; `work.autoscaling` scal
 `vauban_outbox_depth` and `vauban_outbox_oldest_age_seconds`, which the cluster's external
 metrics API must serve.
 
-Layers are pushed in a single request as large as the layer: the ingress in front of `serve` must
-let one through, `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on ingress-nginx.
+Layers are pushed in a single request as large as the layer: the edge in front of `serve` must let one
+through.
 
 ### How much disk PostgreSQL needs
 
@@ -458,7 +458,7 @@ that only show, 13 for everything else the screens do, and one for announcements
 ### Routing
 
 One edge sends `serve.pathPrefixes` (`/api`, `/v2`, `/npm`, `/maven`) to `serve` and every other path to the SPA:
-the Ingress (`ingress.*`) or, in its place, the Gateway API (`gateway.*`). With `gateway.className`
+the Gateway API (`gateway.*`) or, on a cluster without it, an Ingress (`ingress.*`). With `gateway.className`
 the chart brings its own Gateway, terminating TLS with `gateway.tlsSecret`; with
 `gateway.parentRef` it attaches an HTTPRoute to an existing Gateway instead, a shared
 one, whose listener then owns TLS. Either edge meets
@@ -468,29 +468,52 @@ one, whose listener then owns TLS. Either edge meets
 blob is cached on every replica. An edge that hashes on the request path can send each
 blob to one replica, and the fleet's cache becomes the sum of theirs: hash
 `/v2/<name>/blobs/sha256:<digest>` consistently across the `serve` endpoints, with whatever
-consistent-hash load balancing the edge offers on the request path — on ingress-nginx, a second
-Ingress for `/v2` with `nginx.ingress.kubernetes.io/upstream-hash-by: "$request_uri"`. Vauban
-neither needs nor detects it: without it, every replica caches what it serves.
+consistent-hash load balancing the edge offers on the request path. Vauban neither needs nor
+detects it: without it, every replica caches what it serves.
 
 ### The edge in front of Vauban
 
-TLS ends at the ingress, not in Vauban, so six things are the ingress's to provide:
+TLS ends at the Gateway or the ingress, not in Vauban, so six things are the edge's to provide. With
+[Envoy Gateway](https://gateway.envoyproxy.io), which the chart was tried behind:
 
-| Prerequisite | Why | On ingress-nginx |
+| Prerequisite | Why | On Envoy Gateway |
 | --- | --- | --- |
-| TLS 1.3, offering the hybrid post-quantum key exchange X25519MLKEM768 | traffic recorded today stays unreadable once classical key exchange falls | an image built on OpenSSL 3.5 or later, and `ssl-ecdh-curve: X25519MLKEM768:X25519` in the controller's ConfigMap |
-| `Strict-Transport-Security` on every response | the web server behind it cannot know the install is served over TLS | `hsts: "true"`, its default; `hsts-include-subdomains` is on by default too, turn it off if a subdomain is not served over TLS |
+| TLS 1.3, offering the hybrid post-quantum key exchange X25519MLKEM768 | traffic recorded today stays unreadable once classical key exchange falls | the exchange is offered as installed; `tls.minVersion: "1.3"` in the `ClientTrafficPolicy` below refuses anything older |
+| `Strict-Transport-Security` on every response | the web server behind it cannot know the install is served over TLS | not sent as installed: `headers.lateResponseHeaders` in the same policy |
 | The responses' own security headers, passed through | the content security policy is the web image's, written for what it serves | nothing to set: do not add a `Content-Security-Policy` of your own |
-| No limit on a request's whole duration, and one on silence longer than a pull may wait for its verdict | a large layer takes minutes to download, and a waiting pull sends nothing until it is answered | nothing to set: `proxy-read-timeout`, 60 seconds by default, limits only the silence between two reads |
-| HTTP/1.1 to `serve` | `serve` speaks HTTP/1.1 only, not cleartext HTTP/2 | the default backend protocol, `HTTP`; do not set `backend-protocol: GRPC` |
-| A keep-alive to `serve` shorter than its stalled-connection limit | `serve` closes a connection idle past that limit, so an edge keeping it longer can reuse it just as it closes | `upstream-keepalive-timeout` stays at its default of 60 s, below `serve`'s 120 |
+| No limit on a request's whole duration, and one on silence longer than a pull may wait for its verdict | a large layer takes minutes to download, and a waiting pull sends nothing until it is answered | nothing to set: the chart's route states `gateway.requestTimeout`, `0s` for none, in place of Envoy's 15 seconds |
+| HTTP/1.1 to `serve` | `serve` speaks HTTP/1.1 only, not cleartext HTTP/2 | nothing to set |
+| A keep-alive to `serve` shorter than its stalled-connection limit | `serve` closes a connection idle past that limit, so an edge keeping it longer can reuse it just as it closes | an hour as installed, longer than `serve`'s 120 seconds: `connectionIdleTimeout` in the `BackendTrafficPolicy` below |
 
-Behind a Gateway, the limit on the whole duration is `gateway.requestTimeout`, `0s` for none. A
-route that states no limit gets the Gateway's own, which is 15 seconds where Envoy's default
-applies. Left empty, the field is not sent, for a Gateway that refuses it: set the limit there.
-Envoy Gateway keeps an idle connection to a backend for an hour by default, longer than `serve`
-does: give the route to `serve` a `BackendTrafficPolicy` whose `timeout.http.connectionIdleTimeout`
-is below the stalled-connection limit, such as `60s`.
+```yaml
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata: { name: vauban, namespace: vauban }
+spec:
+  # The Gateway: the release's name for the chart's own, else gateway.parentRef.name.
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: Gateway, name: vauban }]
+  tls: { minVersion: "1.3" }
+  headers:
+    lateResponseHeaders:
+      set: [{ name: Strict-Transport-Security, value: max-age=31536000 }]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata: { name: vauban, namespace: vauban }
+spec:
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: HTTPRoute, name: vauban }]
+  timeout: { http: { connectionIdleTimeout: 60s } }
+```
+
+Another Gateway has settings of its own for these. One that refuses the route's timeout needs
+`gateway.requestTimeout` empty, and its limit set in its own way.
+
+**With an Ingress instead,** the same six hold. Do not start on ingress-nginx: its own
+[README](https://github.com/kubernetes/ingress-nginx) announces best-effort maintenance until March 2026,
+then "no updates to resolve any security vulnerabilities that may be discovered". An install still behind it needs OpenSSL 3.5 or later and
+`ssl-ecdh-curve: X25519MLKEM768:X25519` in the controller's ConfigMap for the hybrid exchange, and
+`nginx.ingress.kubernetes.io/proxy-body-size: "0"` on the Ingress for large layers; its other defaults
+meet the table.
 
 An access proxy that asks for its own sign-in must let `/v2`, `/npm` and `/maven` through: Docker, npm,
 Maven and the like sign in to Vauban itself, and cannot answer another sign-in page. The same goes for
@@ -502,7 +525,7 @@ others offer the hybrid exchange from their own versions.
 Each can be checked from outside the cluster, with OpenSSL 3.5 or later and curl:
 
 ```sh
-# Completes only if the ingress negotiates the hybrid exchange.
+# Completes only if the edge negotiates the hybrid exchange.
 openssl s_client -connect vauban.example.com:443 -servername vauban.example.com \
   -tls1_3 -groups X25519MLKEM768 </dev/null 2>&1 | grep -E 'Negotiated TLS1.3 group|alert'
 

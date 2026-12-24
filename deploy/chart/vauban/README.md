@@ -14,12 +14,13 @@ path. This chart installs one release of it:
 The chart ships no database and no object store. It needs:
 
 - Kubernetes serving `apps/v1`, `batch/v1`, `autoscaling/v2`, `policy/v1` and `networking.k8s.io/v1`
-  (1.23 or later); the Gateway API (`gateway.networking.k8s.io/v1`) only with `gateway.enabled`;
-  the Prometheus Operator's CRDs only with `monitoring.*`.
+  (1.23 or later); the Gateway API (`gateway.networking.k8s.io/v1`) with `gateway.enabled`; the
+  Prometheus Operator's CRDs only with `monitoring.*`.
 - PostgreSQL 14 or later, prepared once with three roles and a schema.
 - An S3-compatible store and its bucket, for the registry. It must be read-after-write consistent,
   as Garage and S3 are: an object just written is read back.
-- An ingress controller or a Gateway that terminates TLS in front of it.
+- A Gateway API controller, or an ingress controller on a cluster without one, that terminates TLS in
+  front of it.
 
 ## Versions
 
@@ -30,7 +31,10 @@ names the images it installs: install a chart version, never an image tag of you
 ## Installing
 
 `examples/first-install.yaml` is a complete first install: the web interface, sign-in and the
-registry behind ingress-nginx. The steps below create everything it names.
+registry behind a Gateway of the chart's own. The steps below create everything it names, but the
+GatewayClass, which the cluster's Gateway controller brings: name yours in `gateway.className`. To use a
+Gateway you already run, name it in `gateway.parentRef` instead; on a cluster without the Gateway API,
+replace `gateway` by `ingress`, with the same `className`, `host` and `tlsSecret`.
 
 **1. Prepare PostgreSQL.** Create the three roles and the schema, as the repository's README
 shows under [Installing](https://github.com/mongecorp/vauban#installing). The migrate hook's
@@ -63,7 +67,7 @@ kubectl -n vauban create secret generic vauban-token-signing \
 kubectl -n vauban create secret generic vauban-s3 \
   --from-literal=access-key-id=… --from-literal=secret-access-key=…
 
-# The certificate the Ingress presents, unless cert-manager issues it.
+# The certificate the Gateway presents, unless a cert-manager Certificate writes this Secret.
 kubectl -n vauban create secret tls vauban-tls --cert=tls.crt --key=tls.key
 ```
 
@@ -102,7 +106,7 @@ helm upgrade --install vauban oci://ghcr.io/mongecorp/charts/vauban --version <v
 
 The migrate hook runs first; if the preflight finds a gap, the install stops and its log says
 what is missing (`kubectl -n vauban logs job/vauban-migrate`): mend it, and run the same command
-again. Once the pods are ready, sign in at `https://<ingress.host>` as the operator's principal.
+again. Once the pods are ready, sign in at `https://<gateway.host>` as the operator's principal.
 
 ## Advisory feeds
 
@@ -173,6 +177,24 @@ time, and Argo CD sees the ConfigMap change, starts a sync if the application sy
 runs the Job once the new list is in place. Sync the whole application: Argo CD runs no hook when
 only some of its resources are synced. If the Job fails, the ConfigMap already matches Git, so
 correct the list, or sync again once the cause is gone.
+
+## Moving from an Ingress to a Gateway
+
+The chart routes through one of the two at a time, so keep the second beside it while you switch:
+
+1. Create a Gateway of your own in Vauban's namespace, with an HTTPS listener for the host and the
+   certificate's Secret, and an HTTPRoute to it: `serve.pathPrefixes` to `<release>-serve`, with
+   `timeouts.request: 0s`, and `/` to `<release>-web`, both on port 80. Give the Gateway what
+   [the edge](https://github.com/mongecorp/vauban#the-edge-in-front-of-vauban) must provide, and check
+   the host through its address while everyone still goes through the Ingress.
+2. Send the traffic to the Gateway's address.
+3. Upgrade with `ingress.enabled: false`, `gateway.enabled: true`, the same `gateway.host`, and your
+   Gateway in `gateway.parentRef.name`. Then delete the HTTPRoute of step 1.
+
+Until step 3, sending the traffic back is enough to return. A certificate that an annotation on the
+Ingress asked cert-manager for goes unrenewed once the Ingress is gone: have a Certificate of its own
+write the Secret before step 3. If the proxies in `serve.trustedProxies` change with the edge, name both
+the old and the new while you switch.
 
 ## Pulling Vauban through Vauban
 
