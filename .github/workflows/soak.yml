@@ -1,6 +1,6 @@
 name: soak
 
-# The read cache under four hours of push and pull on a real install, failing on any evicted or
+# The read cache under four hours of push and pull on a real install, failing on any ended or
 # restarted serve pod. Skipped unless the repository variable VAUBAN_SOAK_ENABLED is true: a job's
 # `if` reads neither secrets nor its environment. The soak environment, which only main may deploy
 # to, holds everything that names the install as a secret, so this public log never shows it: a

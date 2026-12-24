@@ -328,7 +328,7 @@ release-test:
 s3-compat implementation:
     ./tests/s3-compat/run.sh {{ implementation }}
 
-# The read cache under sustained push and pull; given a namespace, no serve pod evicted.
+# The read cache under sustained push and pull; given a namespace, no serve pod evicted, ended or restarted.
 soak url seconds namespace="":
     @./tests/soak/run.sh {{ quote(url) }} {{ seconds }} {{ quote(namespace) }}
 
