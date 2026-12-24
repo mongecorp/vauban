@@ -765,6 +765,62 @@ describe('GetSetUp', () => {
     expect(reach).not.toContain('write');
   });
 
+  /** What the section on reach says aloud as it changes, and nothing it only shows. */
+  function announced() {
+    const reach = document.querySelector('[aria-labelledby="reach"]');
+    return Array.from(
+      reach?.querySelectorAll('[aria-live]:not([aria-live="off"]), [role="status"]') ?? [],
+      (region) => (region.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    ).filter((said) => said !== '');
+  }
+
+  it('announces nothing of what the token will reach when the page opens', async () => {
+    await opened(tokens({ affordances: { mint: MINT, previewReach: PREVIEW_REACH } }));
+
+    expect(announced()).toEqual([]);
+  });
+
+  it('says in one sentence what the token will reach once narrowing changes it', async () => {
+    const fixture = await opened(
+      tokens({ affordances: { mint: MINT, previewReach: PREVIEW_REACH } }),
+    );
+    field('read on team-a/api').click();
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: PREVIEW_REACH.href }).flush(
+      {
+        reachable: [
+          { repository: 'team-a/api', actions: ['read', 'write'] },
+          { repository: 'npm', actions: ['read'] },
+        ],
+      },
+      OK,
+    );
+    await settled(fixture);
+
+    expect(announced()).toEqual([
+      'This token will reach team-a/api (read and write) and npm (read).',
+    ]);
+  });
+
+  it('says a narrowed token will reach no repository when the server answers none', async () => {
+    const fixture = await opened(
+      tokens({ affordances: { mint: MINT, previewReach: PREVIEW_REACH } }),
+    );
+    field('read on team-a/api').click();
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: PREVIEW_REACH.href }).flush({ reachable: [] }, OK);
+    await settled(fixture);
+
+    expect(announced()).toEqual(['This token will reach no repository.']);
+  });
+
+  it('pauses between a repository and what the token may do there', async () => {
+    await opened();
+
+    const row = document.querySelector('[aria-labelledby="reach"] li')?.textContent ?? '';
+    expect(row.replace(/\s+/g, ' ').trim()).toBe('team-a/api: read write');
+  });
+
   it('asks again with no scope once the last tick is cleared', async () => {
     const fixture = await opened(
       tokens({ affordances: { mint: MINT, previewReach: PREVIEW_REACH } }),
@@ -787,12 +843,11 @@ describe('GetSetUp', () => {
     expect(reach).toContain('write');
   });
 
-  it('names the reach as the token’s, announced politely as it changes', async () => {
+  it('names the reach as the token’s', async () => {
     await opened();
 
     const reach = document.querySelector('[aria-labelledby="reach"]');
     expect(reach?.querySelector('h2')?.textContent?.trim()).toBe('3 · What this token will reach');
-    expect(reach?.querySelector('[aria-live="polite"]')?.querySelector('ul')).toBeTruthy();
   });
 
   it('keeps the reach of the latest ticks when an earlier answer arrives last', async () => {
