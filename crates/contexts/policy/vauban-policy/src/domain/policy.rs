@@ -54,10 +54,28 @@ pub enum InvalidPolicy {
     DuplicateRule(String),
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Serialize)]
 struct PolicyText {
     rules: Vec<AuthoredRule>,
+}
+
+/// A policy's text as read: who wrote each rule, and when, if it says.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenPolicy {
+    rules: Vec<WrittenRule>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenRule {
+    id: String,
+    author: Option<String>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    modified_at: Option<OffsetDateTime>,
+    #[serde(default)]
+    disabled_for: Vec<String>,
+    rule: Rule,
 }
 
 impl Policy {
@@ -147,7 +165,11 @@ impl Policy {
 
     /// A policy this install kept, authors included.
     pub fn from_kept_text(text: &str) -> Result<Self, InvalidPolicy> {
-        Self::new(rules_of(text)?)
+        let rules = rules_of(text)?
+            .into_iter()
+            .map(kept)
+            .collect::<Result<_, _>>()?;
+        Self::new(rules)
     }
 
     /// The text's rules, in its order; a rule the text changes is signed by `importer`.
@@ -159,31 +181,49 @@ impl Policy {
     ) -> Result<Self, InvalidPolicy> {
         let rules = rules_of(text)?
             .into_iter()
-            .map(|imported| self.authored(imported, importer, at))
+            .map(|written| self.authored(written, importer, at))
             .collect();
         Self::new(rules)
     }
 
-    fn authored(&self, imported: AuthoredRule, importer: &str, at: OffsetDateTime) -> AuthoredRule {
-        match self.rules.iter().find(|rule| rule.id == imported.id) {
+    fn authored(&self, written: WrittenRule, importer: &str, at: OffsetDateTime) -> AuthoredRule {
+        match self.rules.iter().find(|rule| rule.id == written.id) {
             Some(current)
-                if current.rule == imported.rule
-                    && current.disabled_for == imported.disabled_for =>
+                if current.rule == written.rule && current.disabled_for == written.disabled_for =>
             {
                 current.clone()
             }
             _ => AuthoredRule {
+                id: written.id,
                 author: importer.to_owned(),
                 modified_at: at,
-                ..imported
+                disabled_for: written.disabled_for,
+                rule: written.rule,
             },
         }
     }
 }
 
-fn rules_of(text: &str) -> Result<Vec<AuthoredRule>, InvalidPolicy> {
-    let read: PolicyText = toml::from_str(text).map_err(|error| unreadable(text, &error))?;
+fn rules_of(text: &str) -> Result<Vec<WrittenRule>, InvalidPolicy> {
+    let read: WrittenPolicy = toml::from_str(text).map_err(|error| unreadable(text, &error))?;
     Ok(read.rules)
+}
+
+/// A rule this install kept, which always names who last changed it and when.
+fn kept(written: WrittenRule) -> Result<AuthoredRule, InvalidPolicy> {
+    let (Some(author), Some(modified_at)) = (written.author, written.modified_at) else {
+        return Err(InvalidPolicy::Unreadable(format!(
+            "the kept rule `{}` names no author or date",
+            written.id
+        )));
+    };
+    Ok(AuthoredRule {
+        id: written.id,
+        author,
+        modified_at,
+        disabled_for: written.disabled_for,
+        rule: written.rule,
+    })
 }
 
 fn unreadable(text: &str, error: &toml::de::Error) -> InvalidPolicy {

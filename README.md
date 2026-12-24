@@ -759,10 +759,9 @@ nothing reached under it inherits the rule either, so `hub` covers `hub/library/
 member enforces policy, unless the rule is disabled for that member too. A name no repository is
 declared as changes nothing, and saving accepts it, since the repository may be declared later: the
 preview and the Policies screen name each one to whoever may change the policy, but a mistake below
-a remote's name can't be told from an image not pulled yet. `author` and `modified_at` must be
-there, but are not taken from the text: whoever saves a changed rule becomes its author, then. Paste
-a rule below those in the text and choose **Save…**: what the draft would refuse is shown before it
-is in force.
+a remote's name can't be told from an image not pulled yet. Whoever saves a changed rule becomes its
+author, then; an `author` or `modified_at` written in the text is ignored. Paste a rule below those
+in the text and choose **Save…**: what the draft would refuse is shown before it is in force.
 
 A finding of severity `high` or above refuses the artefact. The severities are `low`, `medium`,
 `high` and `critical`, and an advisory that states none counts as `critical`:
@@ -770,8 +769,6 @@ A finding of severity `high` or above refuses the artefact. The severities are `
 ```toml
 [[rules]]
 id = "no-high-advisories"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "severity_threshold", minimum = "high" }
 ```
 
@@ -781,58 +778,42 @@ Every other kind of rule, each saying in its comment what it refuses:
 # A finding scored 9 or above; one whose advisory states no CVSS score counts as 10 once scored.
 [[rules]]
 id = "no-high-scores"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "score_threshold", minimum = 9.0 }
 
 # A finding of severity medium or above whose advisory names a version that fixes it.
 [[rules]]
 id = "fixed-upstream"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "fix_available", minimum = "medium" }
 
 # A component whose licence cannot be met by the SPDX licences listed alone.
 [[rules]]
 id = "permissive-only"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "licence_allow", licences = ["MIT", "Apache-2.0", "BSD-3-Clause"] }
 
 # A component whose licence cannot be met without one of the SPDX licences listed.
 [[rules]]
 id = "no-agpl"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "licence_deny", licences = ["AGPL-3.0-only", "AGPL-3.0-or-later"] }
 
 # A component whose licence cannot be read.
 [[rules]]
 id = "known-licences"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "undetermined_licence" }
 
 # An artefact whose composition is unknown, and, with refuses_partial, one read only in part.
 [[rules]]
 id = "complete-composition"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "composition_quality", refuses_partial = true }
 
 # An artefact no signer or key its repository trusts has signed.
 [[rules]]
 id = "signed"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 disabled_for = ["sandbox"]
 rule = { kind = "signature_required" }
 
 # An image with no trusted SLSA provenance naming this builder and this source; either may go.
 [[rules]]
 id = "built-by-ci"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 [rules.rule]
 kind = "provenance_required"
 builder = "https://github.com/actions/runner/github-hosted"
@@ -841,15 +822,11 @@ source = "git+https://github.com/acme/app@refs/heads/main"
 # An artefact older than 365 days.
 [[rules]]
 id = "fresh-artefacts"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "artefact_staleness", maximum_age_days = 365 }
 
 # Every artefact, while the advisories were last refreshed more than 48 hours ago.
 [[rules]]
 id = "fresh-advisories"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "advisory_data_staleness", maximum_age_hours = 48 }
 ```
 
@@ -915,8 +892,9 @@ Trusting a workflow trusts whoever can have it run for a version tag, so on GitH
   may push such a tag may sign as the workflow.
 
 A repository that names nobody trusts nobody, so a rule requiring a signature or a provenance refuses
-all it holds. No screen declares it: whoever may set the repository's policy does, through
-`/api/repository-trust/<repository>`, with a session signed in as
+all it holds. The repository's page shows whom it trusts, but no screen declares it: whoever may set
+the repository's policy does, through `/api/repository-trust/<repository>`, with a session signed in
+as
 [for the policy](#writing-a-policy). A declaration replaces the one before, whole:
 
 ```json

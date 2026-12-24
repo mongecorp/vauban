@@ -666,3 +666,47 @@ async fn answers_a_name_no_repository_holds_as_it_would_any_other() {
         (StatusCode::OK, Some("worst-findings"))
     );
 }
+
+const RULE_WITHOUT_AUTHOR_OR_DATE: &str = "[[rules]]
+id = \"signed\"
+
+[rules.rule]
+kind = \"signature_required\"
+";
+
+#[tokio::test]
+async fn puts_in_force_a_draft_whose_rule_names_no_author_and_no_date() {
+    let install = Install::new(true);
+
+    let (status, _, _) = install
+        .save(Some("\"3\""), RULE_WITHOUT_AUTHOR_OR_DATE.to_owned())
+        .await;
+
+    assert_eq!(
+        (status, install.kept.version()),
+        (StatusCode::NO_CONTENT, 4)
+    );
+}
+
+#[tokio::test]
+async fn signs_a_rule_saved_without_an_author_or_a_date_by_who_saved_it_and_when() {
+    let install = Install::new(true);
+    install
+        .save(Some("\"3\""), RULE_WITHOUT_AUTHOR_OR_DATE.to_owned())
+        .await;
+
+    let (_, _, policy) = install.read().await;
+
+    assert_eq!(
+        (
+            policy["rules"][0]["id"].clone(),
+            policy["rules"][0]["authorName"].clone()
+        ),
+        (json!("signed"), json!("alice"))
+    );
+    let text = policy["text"].as_str().expect("the policy's text");
+    assert!(
+        text.contains("author = \"alice\"") && text.contains("modified_at = "),
+        "{text}"
+    );
+}
