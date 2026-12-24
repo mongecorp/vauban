@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use vauban_identity_contract::{Action, Caller};
 
 use super::port::{
-    Access, KeptPackument, PackageUpstream, PackageVersions, Repositories, RepositoryAccess,
-    UpstreamPackuments,
+    Access, KeptPackument, PackageUpstream, PackageUpstreamError, PackageVersions, Repositories,
+    RepositoryAccess, UpstreamPackuments,
 };
 use super::{PackagePullThrough, PullThroughFailed};
 use vauban_ecosystem::contract::Ecosystem;
@@ -29,12 +30,19 @@ pub enum PackageReadingUnavailable {
     /// The upstream a remote repository pulls through from failed it.
     #[error("the upstream failed: {0}")]
     UpstreamFailed(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The upstream a remote repository pulls through from limits its requests, asking for a
+    /// wait where it gave one.
+    #[error("the upstream limits requests")]
+    UpstreamLimited { retry_after: Option<Duration> },
 }
 
 impl From<PullThroughFailed> for PackageReadingUnavailable {
     fn from(failed: PullThroughFailed) -> Self {
         match failed {
             PullThroughFailed::Kept(error) => Self::Unavailable(error),
+            PullThroughFailed::Upstream(PackageUpstreamError::Limited { retry_after }) => {
+                Self::UpstreamLimited { retry_after }
+            }
             upstream => Self::UpstreamFailed(Box::new(upstream)),
         }
     }

@@ -173,6 +173,42 @@ async fn the_packument_is_unavailable_while_the_packages_are() {
     assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
 }
 
+#[tokio::test]
+async fn the_packument_is_unavailable_with_the_upstream_s_wait_while_it_limits_requests() {
+    let answer = get(
+        npm(Packages::answering(Answering::UpstreamLimiting(Some(42)))),
+        "/npm/team/js/left-pad",
+        "application/json",
+    )
+    .await;
+
+    assert_eq!(
+        (
+            answer.status,
+            answer
+                .headers
+                .get("retry-after")
+                .and_then(|value| value.to_str().ok())
+        ),
+        (StatusCode::SERVICE_UNAVAILABLE, Some("42"))
+    );
+}
+
+#[tokio::test]
+async fn the_packument_says_the_upstream_limits_requests() {
+    let answer = get(
+        npm(Packages::answering(Answering::UpstreamLimiting(None))),
+        "/npm/team/js/left-pad",
+        "application/json",
+    )
+    .await;
+
+    assert_eq!(
+        answer.body,
+        json!({ "error": "the upstream limits requests; retry later" })
+    );
+}
+
 /// `@team/left-pad@1.0.0` and the legacy `JSONStream@1.0.0`, kept in `team/js`.
 fn holding_scoped_and_legacy() -> Packages {
     let packages = Packages::answering(Answering::Kept);

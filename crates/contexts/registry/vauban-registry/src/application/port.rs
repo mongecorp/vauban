@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
+use std::time::Duration;
 
 use time::OffsetDateTime;
 use vauban_ecosystem::contract::Ecosystem;
@@ -865,6 +866,9 @@ pub enum PackageUpstreamError {
     Unreachable(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("the upstream refused with status {0}")]
     Refused(u16),
+    /// The upstream limits requests, asking for a wait where it gave one.
+    #[error("the upstream limits requests")]
+    Limited { retry_after: Option<Duration> },
     #[error("the upstream answered more than this registry reads")]
     TooLarge,
     #[error("the upstream names a tarball on another origin")]
@@ -882,8 +886,13 @@ pub trait MavenUpstream: Send + Sync {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the upstream failed: {0}")]
-pub struct MavenUpstreamError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+pub enum MavenUpstreamError {
+    /// The upstream limits requests, asking for a wait where it gave one.
+    #[error("the upstream limits requests")]
+    Limited { retry_after: Option<Duration> },
+    #[error("the upstream failed: {0}")]
+    Failed(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
 
 /// The package documents a remote repository keeps from its upstream.
 pub trait UpstreamPackuments: Send + Sync {

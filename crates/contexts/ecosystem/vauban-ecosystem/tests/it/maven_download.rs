@@ -252,6 +252,47 @@ async fn answers_bad_gateway_when_a_remote_s_upstream_fails_it() {
 }
 
 #[tokio::test]
+async fn answers_unavailable_with_the_upstream_s_wait_when_it_limits_requests() {
+    let download = get(Holding::UpstreamLimiting(Some(42)), "app-1.0.jar").await;
+
+    assert_eq!(
+        (download.status, download.header(header::RETRY_AFTER)),
+        (StatusCode::SERVICE_UNAVAILABLE, Some("42"))
+    );
+}
+
+#[tokio::test]
+async fn answers_unavailable_with_no_wait_when_a_limiting_upstream_asks_for_none() {
+    let download = get(Holding::UpstreamLimiting(None), "app-1.0.jar").await;
+
+    assert_eq!(
+        (download.status, download.header(header::RETRY_AFTER)),
+        (StatusCode::SERVICE_UNAVAILABLE, None)
+    );
+}
+
+#[tokio::test]
+async fn says_the_upstream_limits_requests() {
+    let download = get(Holding::UpstreamLimiting(Some(42)), "app-1.0.jar").await;
+
+    assert!(
+        download.text().contains("upstream limits requests"),
+        "{}",
+        download.text()
+    );
+}
+
+#[tokio::test]
+async fn answers_unavailable_with_the_upstream_s_wait_when_it_limits_reading_versions() {
+    let download = get_metadata(Holding::UpstreamLimiting(Some(42)), "maven-metadata.xml").await;
+
+    assert_eq!(
+        (download.status, download.header(header::RETRY_AFTER)),
+        (StatusCode::SERVICE_UNAVAILABLE, Some("42"))
+    );
+}
+
+#[tokio::test]
 async fn answers_a_head_with_the_file_s_type_and_length_and_no_bytes() {
     let download = send(Holding::Served, Method::HEAD, "app-1.0.jar").await;
 

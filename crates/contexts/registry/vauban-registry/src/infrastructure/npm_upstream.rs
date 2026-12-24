@@ -69,7 +69,9 @@ impl HttpPackageUpstream {
             let upstream = response.url().origin().ascii_serialization();
             let retry_after = retry_after_seconds(response.headers());
             tracing::warn!(%upstream, %status, retry_after_seconds = ?retry_after, "an upstream is limiting requests");
-            return Err(PackageUpstreamError::Refused(status.as_u16()));
+            return Err(PackageUpstreamError::Limited {
+                retry_after: retry_after.map(std::time::Duration::from_secs),
+            });
         }
         match status {
             StatusCode::NOT_FOUND => Ok(None),

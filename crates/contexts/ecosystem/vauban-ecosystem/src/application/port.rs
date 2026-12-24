@@ -204,6 +204,10 @@ pub enum MavenDownloadsUnavailable {
     /// The upstream a remote repository pulls through from failed it.
     #[error("the upstream failed: {0}")]
     UpstreamFailed(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The upstream a remote repository pulls through from limits its requests, asking for a
+    /// wait where it gave one.
+    #[error("the upstream limits requests")]
+    UpstreamLimited { retry_after: Option<Duration> },
 }
 
 /// The declared npm repositories, and whether a caller may read each.
@@ -381,6 +385,10 @@ pub enum NpmPackagesUnavailable {
     /// The upstream a remote repository pulls through from failed it.
     #[error("the upstream failed: {0}")]
     UpstreamFailed(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The upstream a remote repository pulls through from limits its requests, asking for a
+    /// wait where it gave one.
+    #[error("the upstream limits requests")]
+    UpstreamLimited { retry_after: Option<Duration> },
 }
 
 #[derive(Debug, thiserror::Error)]

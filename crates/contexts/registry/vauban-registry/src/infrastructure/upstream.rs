@@ -559,7 +559,14 @@ impl MavenUpstream for HttpUpstream {
     ) -> Result<Option<Blob>, MavenUpstreamError> {
         self.maven_file(upstream, path)
             .await
-            .map_err(|error| MavenUpstreamError(Box::new(error)))
+            .map_err(|error| match error {
+                UpstreamError::RateLimited { retry_after } => MavenUpstreamError::Limited {
+                    retry_after: retry_after
+                        .and_then(|seconds| seconds.parse().ok())
+                        .map(Duration::from_secs),
+                },
+                failed => MavenUpstreamError::Failed(Box::new(failed)),
+            })
     }
 }
 

@@ -136,7 +136,7 @@ async fn stands_as_serving_from_what_it_holds_once_its_upstream_failed() {
 }
 
 #[tokio::test]
-async fn answers_its_upstream_s_failure_when_the_upstream_limits_requests() {
+async fn answers_that_its_upstream_limits_requests_with_the_wait_it_asks_for() {
     let upstream = an_upstream().await;
     upstream.serve(Serving::Limiting);
     let registry = mirroring(&upstream).await;
@@ -147,6 +147,7 @@ async fn answers_its_upstream_s_failure_when_the_upstream_limits_requests() {
 
     assert!(matches!(
         downloaded,
-        Err(PackageReadingUnavailable::UpstreamFailed(_))
+        Err(PackageReadingUnavailable::UpstreamLimited { retry_after })
+            if retry_after == Some(std::time::Duration::from_secs(80698))
     ));
 }

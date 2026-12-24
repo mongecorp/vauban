@@ -628,10 +628,14 @@ pub(super) fn unavailable() -> Response {
     error(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable")
 }
 
-/// A bad gateway where a remote's upstream failed the read, unavailable where Vauban did.
+/// A bad gateway where a remote's upstream failed the read, unavailable with its wait where it
+/// limits requests, and unavailable where Vauban failed.
 fn packages_failed(failed: &NpmPackagesUnavailable) -> Response {
     match failed {
         NpmPackagesUnavailable::UpstreamFailed(_) => error(StatusCode::BAD_GATEWAY, "Bad gateway"),
+        NpmPackagesUnavailable::UpstreamLimited { retry_after } => {
+            undecided("the upstream limits requests; retry later", *retry_after)
+        }
         NpmPackagesUnavailable::Unavailable(_) => unavailable(),
     }
 }
@@ -645,5 +649,12 @@ mod tests {
         let refused = undecided("the version could not be evaluated", None);
 
         assert!(refused.extensions().get::<RefusedOnPurpose>().is_some());
+    }
+
+    #[test]
+    fn an_upstream_limiting_requests_is_a_meant_answer_even_with_no_wait() {
+        let limited =
+            packages_failed(&NpmPackagesUnavailable::UpstreamLimited { retry_after: None });
+        assert!(limited.extensions().get::<RefusedOnPurpose>().is_some());
     }
 }
