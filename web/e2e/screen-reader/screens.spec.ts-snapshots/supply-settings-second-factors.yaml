@@ -57,11 +57,13 @@
     - list:
       - listitem: No authenticator app enrolled.
     - button "Add an authenticator app"
+    - status
   - region "Passkeys":
     - heading "Passkeys" [level=2]
     - list:
       - listitem: No passkey enrolled.
     - button "Add a passkey"
+    - status
   - region "Recovery codes":
     - heading "Recovery codes" [level=2]
     - paragraph: <n> of <n> left
