@@ -125,7 +125,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, nothing passed that the binary does not read; and when `maintain`'s alerts fire and stop, on series played to `promtool` |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `web-licence-check` · `crate-rules` | the EUPL boundary for the crates and for `web/`, and the dependency table below |
-| `conformance` · `npm-clients` · `gradle-clients` · `maven-clients` · `enforcement` · `airgap-test` | the OCI suite; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; Gradle publishing and resolving through its module metadata; mvn and Gradle deploying and resolving through a virtual repository unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
+| `conformance` · `oci-clients` · `npm-clients` · `gradle-clients` · `maven-clients` · `enforcement` · `airgap-test` | the OCI suite; podman and Helm pushing and pulling unmodified, and podman refused an unsigned image; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; Gradle publishing and resolving through its module metadata; mvn and Gradle deploying and resolving through a virtual repository unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
 | `acceptance` | what a team meets, with crane and docker against `serve` and `work`: a released image an advisory flips, its next promotion refused, and none of it read again from the store; a pull refused, answered 503 while it cannot be judged, then served once waived. It serves this checkout on the `just up` database, as `ci-system` runs it; it does not run against an install |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, and asks the cluster for nothing but that namespace's pods. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
@@ -700,7 +700,8 @@ public authorities; `SSL_CERT_DIR` keeps those of the image.
 
 Every image and chart that `main` or a version tag publishes is signed keyless by this
 repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as OCI referrers.
-Each verifies with egress blocked, as `just release-verify` checks after every publish:
+Each verifies with egress blocked, as `just release-verify` checks after every publish. Use cosign 3.1.7
+or later, which that check runs:
 
 ```sh
 cosign verify --trusted-root tests/release/trusted_root.json \
@@ -1412,6 +1413,15 @@ their name out of the declaration when they leave for good.
 The tokens of service accounts are not theirs and keep working: revoke any they could have
 copied, and issue new ones. A service account itself has no access to end.
 
+### Pushing a chart with Helm
+
+Helm adds the chart's name to the address it pushes to, so declare a repository whose name ends in it:
+with `charts/web` declared, the chart `web` is pushed by
+
+```sh
+helm push web-1.0.0.tgz oci://vauban.example/charts
+```
+
 ### Connecting npm, pnpm and Yarn
 
 An npm repository is at `/npm/<repository>/`. With `packages;ecosystem=npm` for what you publish,
@@ -1574,6 +1584,7 @@ tests/
 ├─ gradle-clients/run.sh Gradle publishing a library of two variants and resolving the one its module metadata names
 ├─ maven-clients/run.sh  mvn and Gradle deploying and resolving through a virtual repository, unmodified
 ├─ npm-clients/run.sh    npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified
+├─ oci-clients/run.sh    podman and Helm pushing and pulling unmodified, and podman refused an unsigned image
 └─ support/serve.sh      serves the binary for the suites that drive it from outside
 deploy/
 ├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
@@ -1627,6 +1638,7 @@ decay into a convention:
 | `api-check` | `contract/` is stale against the handlers, or the diff against the last released spec is breaking |
 | `airgap-test` | Anything reaches the network with egress blocked — a font, an icon, a telemetry call |
 | `conformance` | An OCI distribution conformance assertion regresses |
+| `oci-clients` | podman or Helm cannot sign in with a token, push to Vauban or pull back what it pushed, or podman pulls an unsigned image where a signature is required, or does not print the reason and the page to open |
 | `npm-clients` | npm, pnpm, yarn classic or yarn berry cannot publish a package to Vauban, install it back or audit it, with its own commands and configuration |
 | `gradle-clients` | Gradle cannot publish a library of two variants to Vauban, or resolve the variant only its module metadata names |
 | `maven-clients` | mvn cannot deploy a release or a SNAPSHOT build to Vauban, or mvn or Gradle cannot resolve them, their plugins or a plugin's prefix through a virtual repository, with the README's settings |
