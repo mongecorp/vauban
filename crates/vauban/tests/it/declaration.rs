@@ -145,6 +145,30 @@ async fn maintain_fails_visibly_when_the_declaration_turns_a_kept_repository_int
 }
 
 #[tokio::test]
+async fn maintain_says_which_repository_a_declaration_turns_into_another_kind_and_from_what() {
+    let pool = pool().await;
+    let kept = a_kept_repository(&pool).await;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_vauban"))
+        .args(["maintain", "--apply-declaration"])
+        .env("DATABASE_URL", database_url())
+        .env(
+            "VAUBAN_REPOSITORIES",
+            format!("{kept}=https://registry.example"),
+        )
+        .output()
+        .expect("vauban maintain runs");
+
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.trim_end().ends_with(&format!(
+            "Error: `{kept}` is kept as a local repository and declared as a remote one"
+        )),
+        "{said}"
+    );
+}
+
+#[tokio::test]
 async fn maintain_repeats_no_credentials_when_part_of_them_reads_as_a_grant() {
     let pool = pool().await;
     let remote = unique("remote");

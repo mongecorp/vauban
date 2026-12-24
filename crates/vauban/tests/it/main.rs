@@ -43,12 +43,14 @@ mod maven_findings_register;
 mod maven_judged;
 mod migration_timings;
 mod migrations_beside_transactions;
+mod migrations_of_a_later_release;
 mod multi_arch_promotion;
 mod npm_findings;
 mod npm_findings_register;
 mod npm_judged;
 mod npm_protocol;
 mod operator_access_ended;
+mod operator_through_the_identity_provider;
 mod operator_trusted_root;
 mod own_database;
 #[allow(dead_code)]

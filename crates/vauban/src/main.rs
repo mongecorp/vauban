@@ -1,5 +1,8 @@
 //! The `vauban` binary: its command line, handed to the entry point each command names.
 
+use std::error::Error;
+use std::process::ExitCode;
+
 use clap::Parser;
 
 mod contexts;
@@ -39,8 +42,17 @@ enum Cmd {
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let command = Cmd::parse();
+async fn main() -> ExitCode {
+    match run(Cmd::parse()).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{}", failure(error.as_ref()));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(command: Cmd) -> Result<(), Box<dyn Error>> {
     let _telemetry = match service_of(&command) {
         Some(service) => Some(vauban_telemetry::install(service)?),
         None => None,
@@ -52,6 +64,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Cmd::Migrate(settings) => migrate::migrate(settings).await,
         Cmd::DumpOpenapi => openapi::dump_openapi(),
     }
+}
+
+/// How a command that failed ends: the error's sentence, then each cause on a line of its own.
+fn failure(error: &dyn Error) -> String {
+    let mut said = format!("Error: {error}");
+    let mut cause = error.source();
+    while let Some(source) = cause {
+        said.push_str(&format!("\n  Caused by: {source}"));
+        cause = source.source();
+    }
+    said
 }
 
 /// The name a process's spans are exported under; none for a command whose stdout is its answer.

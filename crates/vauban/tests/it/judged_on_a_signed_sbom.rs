@@ -147,12 +147,19 @@ fn unreadable_image(registry: &ServedRegistry, marked: &str) -> String {
 
 /// Pushes into [`APP`] an SBOM claiming zlib, as a referrer of `subject`, and answers its digest.
 fn sbom_about(registry: &ServedRegistry, subject: &str) -> String {
-    let document = json!({
-        "bomFormat": "CycloneDX", "specVersion": "1.6",
-        "components": [{ "type": "library", "name": "zlib1g", "version": "1.2.13", "purl": ZLIB }],
-    })
-    .to_string()
-    .into_bytes();
+    sbom_claiming(registry, subject, &[ZLIB])
+}
+
+/// An SBOM about `subject` claiming `purls`, pushed to [`APP`] as a referrer, and its digest.
+fn sbom_claiming(registry: &ServedRegistry, subject: &str, purls: &[&str]) -> String {
+    let components: Vec<_> = purls
+        .iter()
+        .map(|purl| json!({ "type": "library", "name": "claimed", "purl": purl }))
+        .collect();
+    let document =
+        json!({ "bomFormat": "CycloneDX", "specVersion": "1.6", "components": components })
+            .to_string()
+            .into_bytes();
     let manifest = manifest_of(
         registry,
         &[(CYCLONEDX, document)],
@@ -353,4 +360,27 @@ async fn what_an_advisory_affects_counts_an_image_judged_on_its_signed_sbom_as_n
         .json();
 
     assert_eq!(affected["judgedOnSupplied"], json!(1), "{affected}");
+}
+
+#[tokio::test]
+async fn an_image_vauban_could_not_read_stands_on_an_sbom_syft_signed_where_partial_is_refused() {
+    let supplying = app_enforcing(Rule::CompositionQuality {
+        refuses_partial: true,
+        accepts_signed_supply: true,
+    })
+    .await;
+    let image = unreadable_image(&supplying.registry, &Uuid::now_v7().to_string());
+    let sbom = sbom_claiming(
+        &supplying.registry,
+        &image,
+        &[
+            "pkg:deb/debian/zlib1g@1%3A1.2.13.dfsg-1%2Bdeb12u1?arch=amd64&distro=debian-12.15&upstream=zlib",
+            "pkg:deb/debian/adduser@3.134?arch=all&distro=debian-12.15",
+        ],
+    );
+    signed(&supplying, &sbom).await;
+
+    let answer = pulled_once_not(&supplying.registry, &image, 403);
+
+    assert_eq!(answer.status, 200, "{}", answer.body);
 }

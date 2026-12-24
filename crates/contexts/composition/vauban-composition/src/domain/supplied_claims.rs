@@ -26,7 +26,9 @@ impl SuppliedClaims {
                 "neither bomFormat nor spdxVersion".to_owned(),
             ));
         }
-        Ok(Self { purls })
+        Ok(Self {
+            purls: own_sources_where_others_name_theirs(purls),
+        })
     }
 
     /// Claims recorded earlier, read back.
@@ -39,6 +41,72 @@ impl SuppliedClaims {
     pub fn purls(&self) -> impl Iterator<Item = &str> {
         self.purls.iter().map(String::as_str)
     }
+}
+
+/// The kinds of package whose advisories are filed under their source package.
+const BUILT_FROM_A_SOURCE: [&str; 2] = ["pkg:deb/", "pkg:apk/"];
+
+/// Where some claims of a kind name their source package, as syft does where it differs, each
+/// of that kind naming none is its own.
+fn own_sources_where_others_name_theirs(purls: BTreeSet<String>) -> BTreeSet<String> {
+    let names_theirs: Vec<&str> = BUILT_FROM_A_SOURCE
+        .into_iter()
+        .filter(|kind| {
+            purls
+                .iter()
+                .any(|purl| purl.starts_with(kind) && names_its_source(purl))
+        })
+        .collect();
+    purls
+        .into_iter()
+        .map(|purl| {
+            let is_its_own =
+                names_theirs.iter().any(|kind| purl.starts_with(kind)) && !names_its_source(&purl);
+            match package_name(&purl).filter(|_| is_its_own) {
+                Some(name) => with_source(&purl, Some(&name)),
+                None => purl,
+            }
+        })
+        .collect()
+}
+
+fn names_its_source(purl: &str) -> bool {
+    purl.split_once('?').is_some_and(|(_, qualifiers)| {
+        qualifiers
+            .split('&')
+            .any(|qualifier| qualifier.starts_with("upstream="))
+    })
+}
+
+/// The name a purl gives its package, decoded.
+fn package_name(purl: &str) -> Option<String> {
+    let identity = purl.split(['?', '#']).next()?;
+    let (path, _) = identity.rsplit_once('@')?;
+    let name = path.rsplit('/').next()?;
+    Some(decoded(name))
+}
+
+fn decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let escaped = (bytes[at] == b'%')
+            .then(|| text.get(at + 1..at + 3))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match escaped {
+            Some(byte) => {
+                decoded.push(byte);
+                at += 3;
+            }
+            None => {
+                decoded.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
 }
 
 /// The property in which Trivy states a component's source package.
