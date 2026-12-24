@@ -1,10 +1,13 @@
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
   inject,
   LOCALE_ID,
   OnInit,
+  viewChild,
 } from '@angular/core';
 import { components } from '@contract';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
@@ -62,7 +65,9 @@ type TokenView = components['schemas']['TokenView'];
               class="flex flex-col gap-2 rounded-md border p-4"
               [vbKeepsSecret]="leavingQuestion()"
             >
-              <p class="font-medium" i18n>{{ minted.token.name }} — shown once, here, now</p>
+              <p #mintedStatement tabindex="-1" class="font-medium" i18n>
+                {{ minted.token.name }} — shown once, here, now
+              </p>
               <vb-snippet [text]="minted.secret" [names]="shownSecret()!" />
               <p class="text-muted-foreground text-sm" i18n>
                 Leaving this page loses it, and the page asks before you leave.
@@ -172,6 +177,8 @@ type TokenView = components['schemas']['TokenView'];
   `,
 })
 export class GetSetUp implements OnInit, ShowsASecret {
+  private readonly mintedStatement = viewChild<ElementRef<HTMLElement>>('mintedStatement');
+
   protected readonly own = inject(OwnTokens);
   private readonly locale = inject(LOCALE_ID);
 
@@ -229,6 +236,14 @@ export class GetSetUp implements OnInit, ShowsASecret {
 
   private listed(items: string[]): string {
     return new Intl.ListFormat(this.locale, { type: 'conjunction' }).format(items);
+  }
+
+  constructor() {
+    afterRenderEffect(() => {
+      if (this.own.minted()) {
+        this.mintedStatement()?.nativeElement.focus();
+      }
+    });
   }
 
   ngOnInit(): Promise<void> {
