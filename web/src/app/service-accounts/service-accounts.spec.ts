@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ApiHome } from '@core/api-home/api-home';
 import { ServiceAccounts } from './service-accounts';
+import { expectFocusedAndBusy } from '@shared/sending.testing';
 
 const ACCOUNTS = { method: 'GET', href: '/offered/service-accounts' };
 const CREATE = { method: 'POST', href: '/offered/service-accounts/new' };
@@ -183,6 +184,21 @@ describe('ServiceAccounts', () => {
     expect(field('Name (required)').value).toBe('');
   });
 
+  it('keeps the focus on a busy button while creating an account, and sends nothing more when pressed again', async () => {
+    const fixture = await opened({});
+    type('Name (required)', 'scanner');
+    const sending = control('Create service account')!;
+    sending.focus();
+
+    sending.click();
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne({ method: CREATE.method, url: CREATE.href });
+    expectFocusedAndBusy(sending);
+  });
+
   it('keeps a refused name as typed, with the server’s words as its description', async () => {
     const fixture = await opened({});
 
@@ -253,6 +269,23 @@ describe('ServiceAccounts', () => {
     expect(text(fixture)).toContain(ISSUED.secret);
     expect(control('Copy the token deploys')).toBeDefined();
     expect(control('Issue token')).toBeUndefined();
+  });
+
+  it('keeps the focus on a busy button while issuing a token, and sends nothing more when pressed again', async () => {
+    const fixture = await opened({ 'ci-releases': HELD });
+    await press(fixture, 'Issue a token to ci-releases');
+    type('Token name (required)', 'deploys');
+    const sending = control('Issue token')!;
+    sending.focus();
+
+    sending.click();
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    const { method, href } = account('ci-releases').affordances.mintToken;
+    server.expectOne({ method, url: href });
+    expectFocusedAndBusy(sending);
   });
 
   it('asks before leaving while an issued token is on screen', async () => {

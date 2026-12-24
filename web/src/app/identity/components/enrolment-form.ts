@@ -3,6 +3,7 @@ import { form, FormRoot, pattern, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { FirstCodeField } from '@shared/first-code-field';
 import { RecoveryCodes } from '@shared/recovery-codes';
+import { Sending } from '@shared/sending';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { Enrolment } from '../enrolment.service';
@@ -14,7 +15,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
 
 @Component({
   selector: 'vb-enrolment-form',
-  imports: [FirstCodeField, FormRoot, HlmFieldImports, HlmButtonImports, RecoveryCodes],
+  imports: [FirstCodeField, FormRoot, HlmFieldImports, HlmButtonImports, RecoveryCodes, Sending],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (enrolled(); as enrolled) {
@@ -56,7 +57,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
               [refusal]="codeRefusal()"
             />
             <hlm-field class="mt-4">
-              <button hlmBtn type="submit" [disabled]="codeForm().submitting()">
+              <button hlmBtn type="submit" [vbSending]="codeForm().submitting()">
                 @if (codeForm().submitting()) {
                   <ng-container i18n>Confirming…</ng-container>
                 } @else {
@@ -70,7 +71,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
             <button
               hlmBtn
               type="button"
-              [disabled]="isWaiting()"
+              [vbSending]="isWaiting()"
               (click)="beginTotp(due.affordances.enrolTotp)"
               i18n
             >
@@ -82,7 +83,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
               hlmBtn
               variant="outline"
               type="button"
-              [disabled]="isWaiting()"
+              [vbSending]="isWaiting()"
               (click)="enrolPasskey(due.affordances.enrolPasskey)"
             >
               @if (isWaiting()) {
@@ -137,6 +138,9 @@ export class EnrolmentForm {
   );
 
   protected async beginTotp(offered: Affordance) {
+    if (this.isWaiting()) {
+      return;
+    }
     this.isWaiting.set(true);
     const step = await this.enrolment.beginTotp(offered);
     this.isWaiting.set(false);
@@ -148,6 +152,9 @@ export class EnrolmentForm {
   }
 
   protected async enrolPasskey(offered: Affordance) {
+    if (this.isWaiting()) {
+      return;
+    }
     this.isWaiting.set(true);
     this.refusal.set(this.enrolledBy(await this.enrolment.enrolPasskey(offered)));
     this.isWaiting.set(false);
