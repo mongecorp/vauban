@@ -70,7 +70,10 @@ describe('landsOnGetStartedWhileIncomplete', () => {
     await landing;
   }
 
-  afterEach(() => server.verify());
+  afterEach(() => {
+    vi.useRealTimers();
+    server.verify();
+  });
 
   it('lands on Get started, never showing the overview, while Get started is incomplete', async () => {
     await served({ frame: FRAME });
@@ -108,6 +111,20 @@ describe('landsOnGetStartedWhileIncomplete', () => {
     server.expectOne(FRAME.href).flush(null, { status: 503, statusText: 'Unavailable' });
     await landing;
 
+    expect(router.url).toBe('/supply');
+  });
+
+  it('shows the overview when the frame does not answer in time', async () => {
+    await served({ frame: FRAME });
+    vi.useFakeTimers();
+
+    const landing = harness.navigateByUrl('/supply');
+    await vi.advanceTimersByTimeAsync(0);
+    const unanswered = server.expectOne(FRAME.href);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await landing;
+
+    expect(unanswered.cancelled).toBe(true);
     expect(router.url).toBe('/supply');
   });
 
