@@ -1423,7 +1423,8 @@ out of use: its tokens are refused and its rights gone. Listed again, it needs n
 `service-accounts` out of the file leaves every account as it is, while an empty `{}` takes all those
 listed before out of use. An account created by hand is left alone until it is listed: it then keeps
 its tokens, and belongs to the list from there on, so taking it off puts it out of use too. A name a
-person holds refuses the whole declaration.
+person holds refuses the whole declaration. **Settings › Service accounts** says which accounts are
+listed, and which are out of use.
 
 The list and the file are read whole before anything is written, and nothing is applied when
 either is wrong: a key the file does not know or names twice, rights on a repository the list does

@@ -3617,6 +3617,8 @@ export interface components {
         };
         ServiceAccountView: {
             affordances: components["schemas"]["ServiceAccountAffordances"];
+            /** @description Whether the access declaration lists it, which taken off the list goes out of use. */
+            isDeclared: boolean;
             name: string;
         };
         ServiceAccountsAffordances: {
@@ -3624,6 +3626,8 @@ export interface components {
         };
         ServiceAccountsView: {
             affordances: components["schemas"]["ServiceAccountsAffordances"];
+            /** @description The names the access declaration no longer lists, whose tokens are refused. */
+            outOfUse: string[];
             serviceAccounts: components["schemas"]["ServiceAccountView"][];
         };
         SessionAffordances: {
