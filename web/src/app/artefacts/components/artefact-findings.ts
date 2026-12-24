@@ -24,6 +24,14 @@ type FindingView = components['schemas']['FindingView'];
                   severitySaid(finding.severity)
                 }}</span>
               }
+              @if (finding.cve) {
+                <span class="text-muted-foreground" i18n="@@finding.aboutCve"
+                  >about
+                  <a class="underline" [routerLink]="['/supply/affected', finding.cve]">{{
+                    finding.cve
+                  }}</a></span
+                >
+              }
             </div>
             <p class="font-mono text-xs break-all">{{ finding.component }}</p>
             @if (!finding.isVersionCompared) {

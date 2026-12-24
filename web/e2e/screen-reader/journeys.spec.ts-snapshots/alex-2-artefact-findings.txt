@@ -51,6 +51,8 @@ tabpanel, Findings <n>
 list
 listitem, level 1, position 1, set size 1
 JOURNEYS-ROBIN-<n>
+about
+link, CVE-<n>-<n>
 paragraph
 pkg:deb/debian/journeys-robin-lib@<n>.<n>?distro=debian-<n>
 end of paragraph
