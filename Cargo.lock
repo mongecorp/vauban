@@ -6024,6 +6024,7 @@ dependencies = [
  "vauban-identity-contract",
  "vauban-long-reads",
  "vauban-outbox",
+ "vauban-provenance",
  "vauban-registry",
  "vauban-storage",
  "vauban-telemetry",

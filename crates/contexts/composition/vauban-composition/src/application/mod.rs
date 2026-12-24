@@ -1,8 +1,10 @@
+mod announce_signed_sbom;
 mod artefact_composition;
 mod lineage;
 pub mod port;
 mod settle_supplied_sbom;
 
+pub use announce_signed_sbom::{AnnounceError, announce_signed_sbom};
 pub use artefact_composition::{
     ArtefactComposition, ArtefactCompositionError, artefact_composition,
 };
