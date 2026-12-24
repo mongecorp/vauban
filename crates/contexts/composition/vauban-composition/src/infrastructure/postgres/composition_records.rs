@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use vauban_outbox::Settlement;
-use vauban_registry::contract::ARTEFACT_INGESTED;
+use vauban_registry::contract::{ARTEFACT_INGESTED, OCI_INDEX_TYPES};
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{
@@ -87,19 +87,13 @@ impl LearntComposability for PostgresCompositionRecords {
         is_composable: bool,
     ) -> Result<(), RecordsError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
-        if !is_composable {
-            lock_subject(&mut transaction, &digest.to_string()).await?;
-        }
-        sqlx::query!(
-            "INSERT INTO artefact_composability (artefact_digest, media_type, is_composable)
-             VALUES ($1, $2, $3) ON CONFLICT (artefact_digest, media_type) DO NOTHING",
-            digest.to_string(),
+        learn_in(
+            &mut transaction,
+            &digest.to_string(),
             media_type,
             is_composable,
         )
-        .execute(&mut *transaction)
-        .await
-        .map_err(unavailable)?;
+        .await?;
         transaction.commit().await.map_err(unavailable)
     }
 }
@@ -204,6 +198,24 @@ impl CompositionRecords for PostgresCompositionRecords {
             add_if_absent(&mut transaction, repository, media_type, &digest, held_as).await?;
         transaction.commit().await.map_err(unavailable)?;
         Ok(is_recorded)
+    }
+
+    async fn record_never_composed(
+        &self,
+        repository: &str,
+        media_type: &str,
+        digest: &Digest,
+    ) -> Result<(), RecordsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let digest = digest.to_string();
+        let is_first_learnt = learn_in(&mut transaction, &digest, media_type, false).await?;
+        if is_first_learnt
+            && has_supply(&mut transaction, &digest).await?
+            && let Some(unknown) = unknown_of(&mut transaction, &digest, None).await?
+        {
+            undetermined_again(&mut transaction, Some(repository), &digest, unknown).await?;
+        }
+        transaction.commit().await.map_err(unavailable)
     }
 
     async fn record_supplied(
@@ -372,6 +384,40 @@ impl SupplySettling for PostgresSupplySettling {
     }
 }
 
+/// Keeps whether anything composes `digest` held as `media_type`; false when already learnt.
+async fn learn_in(
+    transaction: &mut PgConnection,
+    digest: &str,
+    media_type: &str,
+    is_composable: bool,
+) -> Result<bool, RecordsError> {
+    if !is_composable {
+        lock_subject(transaction, digest).await?;
+    }
+    let learnt = sqlx::query!(
+        "INSERT INTO artefact_composability (artefact_digest, media_type, is_composable)
+         VALUES ($1, $2, $3) ON CONFLICT (artefact_digest, media_type) DO NOTHING",
+        digest,
+        media_type,
+        is_composable,
+    )
+    .execute(transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(learnt.rows_affected() == 1)
+}
+
+async fn has_supply(transaction: &mut PgConnection, digest: &str) -> Result<bool, RecordsError> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM supplied_sbom
+                           WHERE artefact_digest = $1 AND deleted_at IS NULL) AS "has_supply!""#,
+        digest,
+    )
+    .fetch_one(transaction)
+    .await
+    .map_err(unavailable)
+}
+
 /// Moves the facts of `digest`, recorded `quality`, and announces it undetermined in `repository`
 /// where one holds it, so it is judged again.
 async fn undetermined_again(
@@ -416,7 +462,7 @@ async fn announce_unknown_held(
 }
 
 /// The unknown quality `digest` was `recorded` with, or has where nothing composes it; none where
-/// its composition is known, or still awaited.
+/// its composition is known, or still awaited, and for an image index, judged by its images.
 async fn unknown_of(
     transaction: &mut PgConnection,
     digest: &str,
@@ -427,9 +473,11 @@ async fn unknown_of(
         return Ok(matches!(quality, CompositionQuality::Unknown { .. }).then_some(quality));
     }
     let is_never_composed = sqlx::query_scalar!(
-        r#"SELECT coalesce(bool_and(NOT is_composable), false) AS "is_never_composed!"
+        r#"SELECT coalesce(bool_and(NOT is_composable AND media_type <> ALL($2)), false)
+                      AS "is_never_composed!"
              FROM artefact_composability WHERE artefact_digest = $1"#,
         digest,
+        &OCI_INDEX_TYPES.map(str::to_owned),
     )
     .fetch_one(&mut *transaction)
     .await
