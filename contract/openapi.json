@@ -11805,6 +11805,7 @@
           "neither",
           "refusedByRepository",
           "rules",
+          "undeclaredRepositories",
           "isComplete",
           "isSuperseded",
           "isStalled",
@@ -11884,6 +11885,13 @@
             "format": "int64",
             "description": "Served without a verdict, as a pull fails open.",
             "minimum": 0
+          },
+          "undeclaredRepositories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names the draft's rules are disabled for that match no declared repository, so change\nnothing yet."
           }
         }
       },
@@ -11955,6 +11963,16 @@
           "text": {
             "type": "string",
             "description": "The policy as text, as an export gives it and a save takes it."
+          },
+          "undeclaredRepositories": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The names rules are disabled for that match no declared repository, so change nothing yet; left\nout for a caller who may not change the policy."
           },
           "version": {
             "type": "integer",
