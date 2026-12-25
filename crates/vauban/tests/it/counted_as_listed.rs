@@ -25,6 +25,8 @@ const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 const IN_TOTO: &str = "application/vnd.in-toto+json";
 const SPDX: &str = "application/spdx+json";
 const EMPTY: &str = "application/vnd.oci.empty.v1+json";
+/// An artifact type nothing reads as a signature, an attestation or an SBOM.
+const NOTES: &str = "application/vnd.example.release-notes";
 
 /// Pushes a manifest whose one layer holds `content`, with its `extra` fields, and answers how an
 /// index lists it.
@@ -165,5 +167,62 @@ async fn a_policy_s_preview_counts_the_artefacts_the_list_shows() {
     assert_eq!(
         (counted.judged, counted.refused, counted.served_unevaluated),
         (2, 1, 1)
+    );
+}
+
+/// A repository holding an image, an attestation and a strict SBOM attached to it, and a referrer
+/// to it that is neither; its holder may set policy. Answers the image's and that referrer's
+/// digests.
+async fn with_a_referrer_of_its_own() -> (ServedRegistry, String, String) {
+    let registry = ServedRegistry::holding(&[APP]).await;
+    let layer = "application/vnd.oci.image.layer.v1.tar";
+    let image = pushed(&registry, layer, "no operating system", json!({}));
+    let attested = json!({ "artifactType": IN_TOTO, "subject": image });
+    pushed(&registry, IN_TOTO, &envelope_about(&image), attested);
+    let empty = json!({ "mediaType": EMPTY, "digest": registry.uploads(APP, b"{}"), "size": 2 });
+    let described = json!({ "artifactType": SPDX, "subject": image, "config": empty });
+    pushed(&registry, SPDX, r#"{"spdxVersion":"SPDX-2.3"}"#, described);
+    let noted = json!({ "artifactType": NOTES, "subject": image });
+    let notes = pushed(&registry, layer, "what changed", noted);
+    a_policy_setter(&registry).await;
+    registry.database.all_delivered().await;
+    let digest = |manifest: &Value| manifest["digest"].as_str().expect("a digest").to_owned();
+    let (image, notes) = (digest(&image), digest(&notes));
+    (registry, image, notes)
+}
+
+#[tokio::test]
+async fn the_list_shows_a_referrer_judged_on_its_own_beside_the_image_it_is_about() {
+    let (registry, image, notes) = with_a_referrer_of_its_own().await;
+
+    let listed = registry.reads_signed_in("/api/artefacts").json();
+
+    let mut digests: Vec<_> = listed["artefacts"]
+        .as_array()
+        .expect("artefacts")
+        .iter()
+        .map(|artefact| artefact["digest"].as_str().expect("a digest").to_owned())
+        .collect();
+    digests.sort();
+    let mut expected = vec![image, notes];
+    expected.sort();
+    assert_eq!(digests, expected);
+}
+
+#[tokio::test]
+async fn the_enforcement_dialog_counts_a_referrer_the_list_shows() {
+    let (registry, _, _) = with_a_referrer_of_its_own().await;
+
+    let listed = registry.reads_signed_in("/api/artefacts").json();
+    let dialog = registry
+        .reads_signed_in(&format!("/api/repository-enforcement/{APP}"))
+        .json();
+
+    assert_eq!(
+        (
+            listed["artefacts"].as_array().map(Vec::len),
+            &dialog["judged"]
+        ),
+        (Some(2), &json!(2))
     );
 }

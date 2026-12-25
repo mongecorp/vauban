@@ -22,8 +22,8 @@ use crate::domain::{RepositoryKind, RepositoryName, ResolutionOrder};
 /// How many placements a page of the artefacts list holds.
 pub const ARTEFACTS_PAGE: u32 = 50;
 
-/// How many pages of placements a list narrowed by verdict or composition reads before it
-/// answers.
+/// How many pages of placements a list reads before it answers, when what it leaves out, a
+/// referrer attached to its image or what a narrowing passes over, leaves a page short.
 pub const VERDICT_SCAN_PAGES: u32 = 4;
 
 /// What a list is narrowed to beyond its query: a verdict, artefacts of undetermined composition,
@@ -33,12 +33,6 @@ pub struct Narrowing {
     pub verdict: Option<VerdictState>,
     pub is_composition_undetermined: bool,
     pub is_signed: bool,
-}
-
-impl Narrowing {
-    fn is_narrowed(self) -> bool {
-        self.verdict.is_some() || self.is_composition_undetermined || self.is_signed
-    }
 }
 
 /// What the list asks of other contexts about each placement it reads.
@@ -238,8 +232,9 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
     }
 
     /// A page of what the repositories the caller may read hold, newest push first, each with
-    /// its verdict state; narrowed by `wanted`, only those it names, read across at most
-    /// [`VERDICT_SCAN_PAGES`] pages, so a page may hold fewer rows and still name a next.
+    /// its verdict state, a referrer attached to its image left with it; narrowed by `wanted`,
+    /// only those it names. Read across at most [`VERDICT_SCAN_PAGES`] pages, so a page may hold
+    /// fewer rows and still name a next.
     pub async fn list(
         &self,
         caller: &Caller,
@@ -277,15 +272,10 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
             .await?
             .into_iter()
             .collect();
-        let pages = if wanted.is_narrowed() {
-            VERDICT_SCAN_PAGES
-        } else {
-            1
-        };
         let mut kept = Vec::new();
         let mut pending_left_out = 0;
         let mut after = after.cloned();
-        for _ in 0..pages {
+        for _ in 0..VERDICT_SCAN_PAGES {
             let (read, has_more) = self.read_page(&readable, query, after.as_ref()).await?;
             let states = verdicts_of(&read, &facts.verdicts).await?;
             let undetermined = undetermined_of(&read, wanted, &facts.compositions).await?;
@@ -294,6 +284,9 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
             for (((listed, verdict), is_undetermined), is_signed) in
                 read.into_iter().zip(states).zip(undetermined).zip(signed)
             {
+                if listed.referred.is_some() && verdict == Some(VerdictState::Attached) {
+                    continue;
+                }
                 if (wanted.is_composition_undetermined && !is_undetermined)
                     || (wanted.is_signed && !is_signed)
                 {

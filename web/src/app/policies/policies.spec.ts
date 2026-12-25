@@ -58,6 +58,7 @@ function impact(overrides: object = {}) {
     isComplete: true,
     isSuperseded: false,
     isStalled: false,
+    holdsComments: false,
     links: { self: PREVIEWED },
     ...overrides,
   };
@@ -317,6 +318,36 @@ describe('Policies', () => {
     await settled(fixture);
 
     expect(status(fixture)).toBe('Policy saved: version 4 in force.');
+  });
+
+  it('says once that a draft changing nothing leaves the version in force, with focus on Save…', async () => {
+    const fixture = await opened();
+    await drafted(fixture);
+
+    button('Save policy')?.click();
+    server.expectOne({ method: 'PUT', url: SAVE.href }).flush({ version: 3 }, OK);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: POLICY.href }).flush(policy(), OK);
+    await settled(fixture);
+
+    expect(status(fixture)).toBe('Nothing to save: version 3 stays in force.');
+    expect(document.activeElement?.textContent?.trim()).toBe('Save…');
+  });
+
+  it('says in the save dialog that a draft’s comments are not kept', async () => {
+    const fixture = await opened();
+
+    await drafted(fixture, impact({ holdsComments: true }));
+
+    expect(dialog()).toContain('Comments are not kept: a saved policy holds its rules only.');
+  });
+
+  it('says nothing of comments in the save dialog when the draft holds none', async () => {
+    const fixture = await opened();
+
+    await drafted(fixture);
+
+    expect(dialog()).not.toContain('Comments are not kept');
   });
 
   it('says the policy is saved without naming a version when it cannot be read again', async () => {

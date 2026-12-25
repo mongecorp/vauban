@@ -434,16 +434,34 @@ async fn refuses_the_change_to_who_may_not_set_policy() {
 }
 
 #[tokio::test]
-async fn saving_the_text_in_force_keeps_its_version_and_accounts_for_nothing() {
+async fn saving_the_text_in_force_keeps_its_version_says_so_and_accounts_for_nothing() {
     let install = Install::new(true);
 
-    let (status, etag, _) = install.save(Some("\"3\""), in_force().to_text()).await;
+    let (status, etag, kept) = install.save(Some("\"3\""), in_force().to_text()).await;
 
     assert_eq!(
-        (status, etag.as_deref(), install.kept.version()),
-        (StatusCode::NO_CONTENT, Some("\"3\""), VERSION)
+        (status, etag.as_deref(), kept, install.kept.version()),
+        (
+            StatusCode::OK,
+            Some("\"3\""),
+            json!({ "version": VERSION }),
+            VERSION
+        )
     );
     assert!(install.recorded.codes().is_empty());
+}
+
+#[tokio::test]
+async fn a_draft_that_differs_only_by_a_comment_keeps_the_version_in_force() {
+    let install = Install::new(true);
+    let commented = format!("# kept for the audit\n{}", in_force().to_text());
+
+    let (status, _, kept) = install.save(Some("\"3\""), commented).await;
+
+    assert_eq!(
+        (status, kept, install.kept.version()),
+        (StatusCode::OK, json!({ "version": VERSION }), VERSION)
+    );
 }
 
 #[tokio::test]

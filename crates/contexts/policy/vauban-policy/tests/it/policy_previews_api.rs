@@ -85,6 +85,8 @@ enum Answer {
     Unavailable,
     /// Refusing in this many repositories, `team/app-0` onwards.
     RefusingIn(usize),
+    /// Of a draft that holds a comment.
+    Commented,
 }
 
 /// Answers as the test says, remembering each draft started and each preview read.
@@ -121,6 +123,11 @@ impl Previews {
                     .map(|at| (format!("team/app-{at}"), 1))
                     .collect();
                 Ok(Some(refusing))
+            }
+            Answer::Commented => {
+                let mut commented = impact();
+                commented.preview.draft = format!("# why the rule is here\n{DRAFT}");
+                Ok(Some(commented))
             }
         }
     }
@@ -347,8 +354,19 @@ fn representation() -> serde_json::Value {
         "isComplete": false,
         "isSuperseded": false,
         "isStalled": false,
+        "holdsComments": false,
         "links": { "self": { "method": "GET", "href": address() } },
     })
+}
+
+#[tokio::test]
+async fn a_preview_says_its_draft_holds_comments_the_policy_will_not_keep() {
+    let (status, body) = read(Answer::Commented).await;
+
+    assert_eq!(
+        (status, &body["holdsComments"]),
+        (StatusCode::OK, &serde_json::json!(true))
+    );
 }
 
 #[tokio::test]
