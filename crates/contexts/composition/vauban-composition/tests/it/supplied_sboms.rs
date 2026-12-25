@@ -238,6 +238,23 @@ async fn replaying_a_supplied_sbom_delivery_changes_nothing() {
 }
 
 #[tokio::test]
+async fn replaying_the_delivery_of_an_sbom_pulled_through_changes_nothing() {
+    let pool = pool().await;
+    let pushed = pushed(
+        &[layer(&[Entry::File(DPKG_STATUS, ZLIB_PACKAGE)])],
+        cyclonedx(&[ZLIB]),
+    );
+    pulled_through(&pushed, &pool, &pushed.image).await;
+    pulled_through(&pushed, &pool, &pushed.sbom).await;
+    pulled_through(&pushed, &pool, &pushed.sbom).await;
+    let supplied = records(&pool)
+        .supplied(&pushed.image.to_string())
+        .await
+        .expect("the read model is readable");
+    assert_eq!(supplied.len(), 1);
+}
+
+#[tokio::test]
 async fn an_sbom_vauban_attached_itself_is_not_a_supplied_one() {
     let pool = pool().await;
     let pushed = pushed(
