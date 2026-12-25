@@ -1,7 +1,7 @@
 # vauban-web
 
-The UI. Angular, **no SSR and no Node runtime**: the bundle is static bytes that
-`vauban serve` hands out.
+The UI. Angular, **no SSR and no Node runtime**: the bundle is static bytes that an unprivileged nginx
+hands out, in an image of its own (`Dockerfile`, `nginx.conf`).
 
 ```bash
 pnpm start          # ng serve on :4200
@@ -12,7 +12,7 @@ pnpm ui:add <name>  # vendor a spartan primitive into libs/ui
 
 | Command | What it does |
 | --- | --- |
-| `pnpm build` | the production bundle into `dist/` — what the image copies and `vauban serve` hands out |
+| `pnpm build` | the production bundle into `dist/` — what the image copies |
 | `pnpm watch` | a development build that rebuilds on change, without a server |
 | `pnpm test --no-watch` | one run and exit — what `just test` invokes. Bare `pnpm test` watches |
 | `pnpm e2e:a11y` | the AXE sweep alone — every route in `e2e/routes.ts` |
@@ -55,11 +55,10 @@ src/
 │  │                        AsOfLabel, CompositionQualityBadge, DigestDisplay … Domain-aware
 │  │                        and render-only — they take a payload and never fetch one.
 │  │                        A directory, not a library: no path alias, no package boundary
-│  └─ <feature>/            one per screen family — overview · artefacts · affected · denials ·
-│     │                     findings · policies · waivers · repositories · audit · settings
-│     ├─ <name>.routes.ts   the feature's own routes, lazily loaded
-│     ├─ pages/             the routed components. Render and delegate, and nothing else
-│     ├─ components/        parts this feature alone uses; it moves to shared/ on the second user
+│  └─ <feature>/            one per screen family — overview · artefacts · affected · findings ·
+│     │                     policies · waivers · repositories · audit · principals · settings …
+│     ├─ <name>.ts          the routed component. Renders and delegates, and nothing else
+│     ├─ components/        parts this feature alone uses; one moves to shared/ on the second user
 │     └─ <name>.service.ts  the feature's calls: typed payload out, no mapping, no rules,
 │                           no state. A screen needing state gets a second service beside it
 ├─ styles.css               the design tokens, light and dark. The only place they are defined
@@ -76,11 +75,16 @@ e2e/
 ├─ provider/                sign-in through a real OIDC provider: `just provider-journey`
 ├─ required/                required enrolment: a second factor required of every principal,
 │                           once the other journeys are done, and left to each again after
+├─ scenarios/               what a person does and what each state shows, against the images:
+│                           `just scenarios`
+├─ screen-reader/           what a screen reader is told on each screen: `just screen-reader`
+├─ served/                  what the web image itself serves: `just web-check`
 ├─ fixtures/                the non-happy states, seeded through the API rather than mocked
 └─ checklists/              the dated manual keyboard and screen-reader passes
 public/                     copied verbatim into the bundle — and nothing fetched from a CDN
 components.json             the spartan CLI config: primitives land in libs/ui
-playwright.config.ts        two viewports, desktop and narrow. VAUBAN_URL replaces the dev server
+playwright.config.ts        two viewports, desktop and narrow. VAUBAN_URL replaces the dev server. The
+                            suites above that need another set-up have a config of their own
 angular.json · tsconfig*    the build. No SSR target, and none is coming
 ```
 
@@ -93,9 +97,8 @@ not what the user came to ask, so a feature folder never takes a context's name 
 Facets of a subject are tabs, never folders: composition, provenance, findings, waivers and
 history live inside `artefacts/`, because there is no level below the subject.
 
-Only the root component exists today. The first screen creates its directory, its lazy route, its
-entry in `e2e/routes.ts` and a fixture for whatever non-happy state it has — four things, in
-one commit. Nothing above is pre-created.
+A new screen creates its directory, its lazy route, its entry in `e2e/routes.ts` and a fixture for
+whatever non-happy state it has — four things, in one commit.
 
 **Where a component belongs, in one question: how many things instantiate it?** Chrome that
 the app mounts once is `shell/` — the sidebar is there, not in `shared/`, and never in a
@@ -105,9 +108,7 @@ that feature until a second one asks for it.
 The generated client lives in `../contract/ts/api.d.ts`, outside this workspace: `web/`
 consumes it and never declares a payload type of its own. It is **types only** — `paths`,
 `components` and `operations`, erased at build — so a service calls through `HttpClient` and
-takes its request and response types from there. `tsconfig.app.json` covers `src/` and
-`libs/ui/` only, so the first service to import it adds the `@contract` path alias then, and
-not before.
+takes its request and response types from there, imported from `@contract`.
 
 ## The rules that are not preferences
 

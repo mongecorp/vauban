@@ -738,24 +738,19 @@ async fn refuses_an_algorithm_vauban_does_not_verify_naming_it() {
     );
 }
 
-const README: &str = include_str!("../../../../../../README.md");
-
-/// The README's one `json` block: the declaration it shows.
-fn readme_declaration() -> Value {
-    let block = README
-        .split("```json\n")
-        .nth(1)
-        .and_then(|rest| rest.split("```").next())
-        .unwrap_or_default();
-    serde_json::from_str(block).unwrap_or_default()
-}
+const EXAMPLE: &str =
+    include_str!("../../../../../../deploy/chart/vauban/examples/repository-trust.json");
 
 #[tokio::test]
-async fn keeps_the_signers_and_the_key_the_readme_declares() {
+async fn keeps_the_signers_and_the_key_the_example_declares() {
     let install = Install::granting(&[Action::Read, Action::SetPolicy]);
 
     let (status, _, _) = install
-        .declare(HERE, Some("\"0\""), readme_declaration())
+        .declare(
+            HERE,
+            Some("\"0\""),
+            serde_json::from_str(EXAMPLE).expect("the example is JSON"),
+        )
         .await;
 
     let declared = TrustPolicy {

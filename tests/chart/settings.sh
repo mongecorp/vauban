@@ -10,7 +10,7 @@ LEFT_TO_THE_DEFAULT=(
   VAUBAN_LISTEN                                # 0.0.0.0:8080, the port the chart's Services target
   VAUBAN_CACHE_DIRECTORY                       # /var/cache/vauban, where the chart mounts the disk cache
   VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER   # work's hard limits on reading a layer, documented in the
-  VAUBAN_EXTRACTION_INFLATED_BYTES_PER_IMAGE   # README and not offered as chart values
+  VAUBAN_EXTRACTION_INFLATED_BYTES_PER_IMAGE   # documentation and not offered as chart values
   VAUBAN_EXTRACTION_ENTRIES
   VAUBAN_EXTRACTION_PATH_DEPTH
   VAUBAN_EXTRACTION_PACKAGE_DATABASE_BYTES

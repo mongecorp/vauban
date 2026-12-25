@@ -162,7 +162,7 @@ fn counts_the_column_in_characters_as_an_editor_shows_it() {
     );
 }
 
-const README: &str = include_str!("../../../../../../README.md");
+const EXAMPLE: &str = include_str!("../../../../../../deploy/chart/vauban/examples/policy.toml");
 
 const EVERY_KIND: [&str; 12] = [
     "severity_threshold",
@@ -179,21 +179,6 @@ const EVERY_KIND: [&str; 12] = [
     "advisory_data_staleness",
 ];
 
-/// The README's `toml` blocks, one after the other, as a person pastes them into a policy.
-fn readme_examples() -> String {
-    let mut examples = String::new();
-    let mut is_inside = false;
-    for line in README.lines() {
-        match line {
-            "```toml" => is_inside = true,
-            "```" => is_inside = false,
-            _ if is_inside => examples.push_str(&format!("{line}\n")),
-            _ => {}
-        }
-    }
-    examples
-}
-
 fn kind_of(rule: &AuthoredRule) -> String {
     serde_json::to_value(&rule.rule).unwrap()["kind"]
         .as_str()
@@ -202,20 +187,20 @@ fn kind_of(rule: &AuthoredRule) -> String {
 }
 
 #[test]
-fn the_readme_s_policy_examples_read_as_one_policy() {
-    assert_eq!(imported_by_bob(&readme_examples()).map(|_| ()), Ok(()));
+fn the_example_policy_is_read() {
+    assert_eq!(imported_by_bob(EXAMPLE).map(|_| ()), Ok(()));
 }
 
 #[test]
-fn the_readme_shows_every_kind_of_rule() {
-    let imported = imported_by_bob(&readme_examples()).unwrap();
+fn the_example_policy_shows_every_kind_of_rule() {
+    let imported = imported_by_bob(EXAMPLE).unwrap();
     let shown: BTreeSet<String> = imported.rules().iter().map(kind_of).collect();
     assert_eq!(shown, BTreeSet::from(EVERY_KIND.map(str::to_owned)));
 }
 
 #[test]
-fn the_readme_s_first_policy_example_refuses_on_the_severity_of_an_advisory() {
-    let imported = imported_by_bob(&readme_examples()).unwrap();
+fn the_example_policy_starts_with_the_severity_of_an_advisory() {
+    let imported = imported_by_bob(EXAMPLE).unwrap();
     assert_eq!(kind_of(&imported.rules()[0]), "severity_threshold");
 }
 

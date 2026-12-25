@@ -213,7 +213,7 @@ async fn recorded_holding_left_pad(pool: &PgPool, version: &str) -> Digest {
     digest
 }
 
-/// Parks every delivery owed to matching, or releases them as the README says.
+/// Parks every delivery owed to matching, or releases them as the documentation says.
 async fn parked(pool: &PgPool, is_parked: bool) {
     sqlx::query(
         "INSERT INTO outbox_delivery (event_id, subscriber, topic, parked_at)

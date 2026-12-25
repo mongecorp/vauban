@@ -2,7 +2,7 @@
 # An unmodified mvn deploys a release and a SNAPSHOT build to a local Maven repository, and a
 # second build resolves both through a virtual repository over it and a remote, its plugins pulled
 # through the remote and one called by its prefix; Gradle resolves the release through the same
-# virtual repository. Both read Vauban with the settings the README gives, and mvn deploys with the
+# virtual repository. Both read Vauban with the settings the documentation gives, and mvn deploys with the
 # lines Get set up gives. The remote's upstream serves the Central files central.sha256 lists,
 # fetched once and checked against their digests, so the run never meets Central itself, and limits
 # the first plugin a build needs once. Maven is pinned to its content, and both run on the JDK the
@@ -116,7 +116,7 @@ echo "→ serving on 127.0.0.1:${PORT}"
 serve_vauban "${PORT}" "$(IFS=,; echo "${DECLARED[*]}")"
 VAUBAN_TOKEN="$(mint_token)"
 
-# The README's settings, with the run's principal and token; plain HTTP is this test's alone.
+# The documentation's settings, with the run's principal and token; plain HTTP is this test's alone.
 cat >"${WORK}/settings.xml" <<XML
 <settings>
   <localRepository>${WORK}/repository</localRepository>

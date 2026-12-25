@@ -43,7 +43,8 @@ serve:
   # The prefixes the ingress sends to the backend; every other path is the SPA's.
   pathPrefixes: [/api, /v2, /npm, /maven]
   # The application role's URL, `vauban_app`. Set, serve answers the web session at /api/session.
-  # The role must exist, with search_path = vauban and USAGE on the schema (README, Installing).
+  # The role must exist, with search_path = vauban and USAGE on the schema (this chart's
+  # README, Installing).
   databaseSecret:
     name: ""
     key: uri
@@ -88,14 +89,14 @@ serve:
     requiredAcr: ""
 
 # The OCI registry at /v2, off unless enabled. Requires serve.databaseSecret: every request is
-# decided as the principal its bearer token names (README, Configuration).
+# decided as the principal its bearer token names.
 registry:
   enabled: false
   # One declaration per entry, rules and grants included, e.g.
-  # "team/app;enforce;read=jordan+ci;write=ci" (README, Configuration). A Job applies the list
-  # after each install and upgrade. `enforce` or `enforce=off` fixes whether pulls are refused by
-  # policy; left out, the screen decides. A repository dropped from the list is retired, never
-  # deleted.
+  # "team/app;enforce;read=jordan+ci;write=ci"
+  # (https://monge.build/vauban/docs/administer/repositories). A Job applies the list after each
+  # install and upgrade. `enforce` or `enforce=off` fixes whether pulls are refused by policy; left
+  # out, the screen decides. A repository dropped from the list is retired, never deleted.
   repositories: []
   # Who may do what on the repositories the list declares, by name, applied with it, e.g.
   #   service-accounts:
@@ -115,7 +116,7 @@ registry:
   # `repositories` is given none here. `service-accounts` makes the accounts it lists and takes out of
   # use those it no longer does, tokens included; left out, it leaves them all as they are. One
   # created by hand belongs to the list once listed. `token.secret` names the
-  # `kubernetes.io/dockerconfigjson` Secret of this namespace an account takes its token from (the
+  # `kubernetes.io/dockerconfigjson` Secret of this namespace an account takes its token from (this
   # chart's README, Tokens from a Secret). `install` gives `administer` and `set-policy`
   # to people only.
   access: {}
@@ -123,7 +124,7 @@ registry:
   signingKeysSecret:
     name: ""
     key: keys
-  # The audit writer's URL, `vauban_audit_writer` (README, Installing). Named, it is set
+  # The audit writer's URL, `vauban_audit_writer` (this chart's README, Installing). Named, it is set
   # with the registry off too: invitations are audited.
   auditDatabaseSecret:
     name: ""
@@ -193,7 +194,8 @@ web:
     limits: { memory: 64Mi }
 
 # Where serve, work, maintain and migrate send their spans, over OTLP/HTTP. Empty, nothing is
-# exported and nothing leaves the pods (README, Signals and alerts).
+# exported and nothing leaves the pods
+# (https://monge.build/vauban/docs/operate/observability).
 telemetry:
   otlp:
     # The collector, e.g. https://otel-collector.observability:4318.
@@ -204,7 +206,8 @@ telemetry:
       name: ""
       key: headers
 
-# How every command goes out of the cluster (README, Through a proxy).
+# How every command goes out of the cluster
+# (https://monge.build/vauban/docs/operate/outbound-connections#go-through-a-proxy).
 outbound:
   proxy:
     # The proxy everything outside is reached through, e.g. http://proxy.example.com:3128. Empty,
@@ -219,8 +222,8 @@ outbound:
     name: ""
     key: ca.crt
 
-# What Prometheus scrapes and alerts on; both need the Prometheus Operator's CRDs (README,
-# Signals and alerts). The maintain alert also needs kube-state-metrics.
+# What Prometheus scrapes and alerts on; both need the Prometheus Operator's CRDs
+# (https://monge.build/vauban/docs/operate/alerts). The maintain alert also needs kube-state-metrics.
 monitoring:
   # A PodMonitor for serve's and work's /metrics.
   podMonitor:
@@ -263,7 +266,7 @@ maintain:
   # Advisory feeds, brought to the vintage of a mirror bundle each run.
   advisories:
     # The feeds to sync, as OSV names its ecosystems: Debian, Alpine, npm, Maven. Empty: none. What
-    # taking one off does is in the chart's README, Advisory feeds.
+    # taking one off does is in this chart's README, Advisory feeds.
     feeds: []
     # The PersistentVolumeClaim holding the bundle, laid out as OSV publishes its data:
     # `<ecosystem>/all.zip`. Required when feeds is set and source is not; mounted read-only. Its
@@ -273,7 +276,7 @@ maintain:
     # run downloads the feeds into scratch space of downloadSize, then imports them as a bundle.
     # Empty: the install has no egress for feeds, and imports mirrorClaim.
     source: ""
-    # Room for every feed named, together: the eight distributions weigh 2.8 GB (the chart's README,
+    # Room for every feed named, together: the eight distributions weigh 2.8 GB (this chart's README,
     # Advisory feeds, gives each).
     downloadSize: 2Gi
     # How old, in hours, the oldest feed's advisories may be before the Overview says so and
@@ -289,20 +292,20 @@ maintain:
 migrate:
   # The migration role's URL, `vauban_migration`, owner of the schema. The migrations grant to
   # vauban_app and vauban_audit_writer, so both roles must exist before the first install
-  # (README, Installing).
+  # (this chart's README, Installing).
   databaseSecret:
     name: ""
     key: uri
   # Bytes the PostgreSQL volume holds, read by `maintain` too. Declared, the preflight refuses to
   # migrate, and `maintain` to rebuild the findings, when the database leaves no room for what a
   # full rebuild writes beside it: a second finding table, about 0.4 GiB per million findings, the
-  # sort that counts it and the write-ahead log (README, How much disk PostgreSQL needs). Empty, no
-  # room is checked.
+  # sort that counts it and the write-ahead log
+  # (https://monge.build/vauban/docs/operate/database#plan-the-room). Empty, no room is checked.
   databaseStorageBytes: ""
 
 # The Gateway API in place of the Ingress: the same split, serve.pathPrefixes to serve and every
 # other path to the SPA. Excludes ingress.enabled. Like the Ingress, it must meet the edge's
-# prerequisites (README, The edge in front of Vauban).
+# prerequisites (https://monge.build/vauban/docs/operate/https-and-routing).
 gateway:
   enabled: false
   # Also the public URL serve is reached at, https://<host>: passkeys are enrolled for it.

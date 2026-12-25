@@ -106,6 +106,26 @@ async fn names_the_schema_that_does_not_exist_and_what_creates_it_for_the_role()
 }
 
 #[tokio::test]
+async fn says_where_the_documentation_prepares_the_database() {
+    const PREPARING: &str =
+        "(https://monge.build/vauban/docs/get-started/prerequisites#prepare-the-database)";
+    let mut migration = connected(WITHOUT_THE_SCHEMA).await;
+
+    let gaps = database_gaps(&mut migration, &["vauban_absent"], None)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        prerequisites(&gaps),
+        ["the schema vauban", "the role vauban_absent"]
+    );
+    assert!(
+        gaps.iter().all(|gap| gap.remedy.ends_with(PREPARING)),
+        "{gaps:?}"
+    );
+}
+
+#[tokio::test]
 async fn names_the_missing_schema_and_the_search_path_a_new_role_was_never_given() {
     let mut migration = connected(WITHOUT_THE_SCHEMA).await;
     as_created(&mut migration).await;

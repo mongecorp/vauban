@@ -108,7 +108,7 @@ test('a delivery given up on is said to be, with how to release it, and event de
   await whileADeliveryIsGivenUpOn(async () => {
     await openOverview(page);
     await expect(page.getByRole('list', { name: 'Health' })).toContainText(
-      /Outbox .+ behind; .+ given up on: release .+ README’s steps for VaubanOutboxParked/,
+      /Outbox .+ behind; .+ given up on: release .+ documentation’s steps for VaubanOutboxParked/,
     );
     await expect(page.getByRole('main').getByRole('status')).toContainText(
       'Degraded: event delivery',

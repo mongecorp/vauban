@@ -1,0 +1,69 @@
+# Every kind of rule, each saying in its comment what it refuses. Keep those you want: the ones left
+# out ask nothing. https://monge.build/vauban/docs/policy/writing-policies says how to put it in force.
+
+# A finding of severity high or above. The severities are low, medium, high and critical, and an
+# advisory that states none counts as critical.
+[[rules]]
+id = "no-high-advisories"
+rule = { kind = "severity_threshold", minimum = "high" }
+
+# A finding scored 9 or above; one whose advisory states no CVSS score counts as 10 once scored.
+[[rules]]
+id = "no-high-scores"
+rule = { kind = "score_threshold", minimum = 9.0 }
+
+# A finding of severity medium or above whose advisory names a version that fixes it.
+[[rules]]
+id = "fixed-upstream"
+rule = { kind = "fix_available", minimum = "medium" }
+
+# A component whose licence cannot be met by the SPDX licences listed alone.
+[[rules]]
+id = "permissive-only"
+rule = { kind = "licence_allow", licences = ["MIT", "Apache-2.0", "BSD-3-Clause"] }
+
+# A component whose licence cannot be met without one of the SPDX licences listed.
+[[rules]]
+id = "no-agpl"
+rule = { kind = "licence_deny", licences = ["AGPL-3.0-only", "AGPL-3.0-or-later"] }
+
+# A component whose licence cannot be read.
+[[rules]]
+id = "known-licences"
+rule = { kind = "undetermined_licence" }
+
+# An image, a package or a jar whose composition is unknown, and, with refuses_partial, one read
+# only in part.
+[[rules]]
+id = "complete-composition"
+rule = { kind = "composition_quality", refuses_partial = true }
+
+# An artefact Vauban reads no components of, a Helm chart or any other OCI artefact that is no image,
+# unless a signed SBOM its repository trusts states them.
+[[rules]]
+id = "known-components"
+rule = { kind = "components_known" }
+
+# An artefact no signer or key its repository trusts has signed.
+[[rules]]
+id = "signed"
+disabled_for = ["sandbox"]
+rule = { kind = "signature_required" }
+
+# An image with no trusted SLSA provenance naming this builder and this source; either may go.
+[[rules]]
+id = "built-by-ci"
+[rules.rule]
+kind = "provenance_required"
+builder = "https://github.com/actions/runner/github-hosted"
+source = "git+https://github.com/acme/app@refs/heads/main"
+
+# An artefact older than 365 days.
+[[rules]]
+id = "fresh-artefacts"
+rule = { kind = "artefact_staleness", maximum_age_days = 365 }
+
+# Every artefact, while the advisories of the oldest feed are older than 48 hours.
+[[rules]]
+id = "fresh-advisories"
+rule = { kind = "advisory_data_staleness", maximum_age_hours = 48 }

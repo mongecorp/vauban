@@ -66,8 +66,8 @@ function eventDelivery(signal: OverviewSignal, parked: OverviewCount): string {
     return behind;
   }
   return parked.count === 1
-    ? $localize`${behind}:behind:; 1 delivery was given up on: release it by the README’s steps for VaubanOutboxParked`
-    : $localize`${behind}:behind:; ${parked.count}:count: deliveries were given up on: release them by the README’s steps for VaubanOutboxParked`;
+    ? $localize`${behind}:behind:; 1 delivery was given up on: release it by the documentation’s steps for VaubanOutboxParked`
+    : $localize`${behind}:behind:; ${parked.count}:count: deliveries were given up on: release them by the documentation’s steps for VaubanOutboxParked`;
 }
 
 function unevaluated(pulls: OverviewCount): string {

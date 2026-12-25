@@ -292,7 +292,7 @@ gradle-clients:
     ./tests/gradle-clients/run.sh
 
 # mvn deploys to Vauban and resolves through a virtual repository over a remote, plugins by
-# prefix included, and Gradle resolves through it too, with the README's settings, unmodified.
+# prefix included, and Gradle resolves through it too, with the documentation's settings, unmodified.
 maven-clients: gradle-clients
     ./tests/maven-clients/run.sh
 
