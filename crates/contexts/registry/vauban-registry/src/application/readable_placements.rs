@@ -299,7 +299,8 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
                 {
                     continue;
                 }
-                if wanted.verdict.is_some() && wanted.verdict != verdict {
+                if wanted.verdict.is_some() && wanted.verdict != verdict.map(VerdictState::as_shown)
+                {
                     pending_left_out += usize::from(verdict == Some(VerdictState::Pending));
                     continue;
                 }

@@ -28,6 +28,18 @@ pub struct Platform {
     pub variant: Option<String>,
 }
 
+impl Platform {
+    /// Whether an image for `other` runs where one for this platform does: a variant left out
+    /// matches any.
+    pub fn is_the_same_as(&self, other: &Platform) -> bool {
+        let variants_agree = match (&self.variant, &other.variant) {
+            (Some(one), Some(other)) => one == other,
+            _ => true,
+        };
+        self.os == other.os && self.architecture == other.architecture && variants_agree
+    }
+}
+
 /// An image policy judges when an artefact is promoted: the artefact itself, or one its index
 /// lists.
 #[derive(Debug, Clone, PartialEq, Eq)]

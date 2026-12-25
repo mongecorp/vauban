@@ -138,7 +138,7 @@ where
             .enumerate()
             .map(|(position, state)| match state {
                 Some(state) => state,
-                None if unevaluable.contains(&position) => VerdictState::Unevaluable,
+                None if unevaluable.contains(&position) => VerdictState::GivenUp,
                 None => VerdictState::Pending,
             })
             .collect())

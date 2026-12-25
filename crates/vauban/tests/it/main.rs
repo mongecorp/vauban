@@ -86,6 +86,7 @@ mod signed_before_promotion;
 mod signed_on_its_index;
 mod signed_upstream;
 mod stalled_connections;
+mod tags_follow_upstream;
 mod telemetry;
 mod termination;
 mod trivy_claims_found;

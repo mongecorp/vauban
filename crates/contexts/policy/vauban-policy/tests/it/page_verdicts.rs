@@ -378,10 +378,10 @@ async fn states_unjudged(
 }
 
 #[tokio::test]
-async fn answers_unevaluable_where_composition_ended_recording_nothing() {
+async fn answers_given_up_where_composition_ended_recording_nothing() {
     let states = states_unjudged(Unrecorded { has_ended: true }, Matching::Awaited).await;
 
-    assert_eq!(states, [VerdictState::Unevaluable]);
+    assert_eq!(states, [VerdictState::GivenUp]);
 }
 
 #[tokio::test]
@@ -392,10 +392,10 @@ async fn answers_pending_while_the_artefact_is_still_being_composed() {
 }
 
 #[tokio::test]
-async fn answers_unevaluable_where_matching_the_composition_was_given_up_on() {
+async fn answers_given_up_where_matching_the_composition_was_given_up_on() {
     let states = states_unjudged(&Facts::default(), Matching::GivenUp).await;
 
-    assert_eq!(states, [VerdictState::Unevaluable]);
+    assert_eq!(states, [VerdictState::GivenUp]);
 }
 
 #[tokio::test]
