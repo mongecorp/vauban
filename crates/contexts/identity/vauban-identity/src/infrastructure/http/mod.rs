@@ -1166,8 +1166,9 @@ where
 }
 
 /// What the sign-up routes need: whose session asks, where sign-ups and attempts are kept, who
-/// administers the install, where events are recorded, and which proxies name the client.
-pub struct SignUpApi<S, U, H, T, Z, A, B = NoBreachCheck> {
+/// administers the install, where events are recorded, which proxies name the client, and which
+/// repositories are declared.
+pub struct SignUpApi<S, U, H, T, Z, A, D, B = NoBreachCheck> {
     sessions: S,
     lifetime: SessionLifetime,
     sign_ups: U,
@@ -1176,10 +1177,11 @@ pub struct SignUpApi<S, U, H, T, Z, A, B = NoBreachCheck> {
     authorisation: Z,
     audit: A,
     proxies: TrustedProxies,
+    directory: D,
     breaches: B,
 }
 
-impl<S, U, H, T, Z, A> SignUpApi<S, U, H, T, Z, A> {
+impl<S, U, H, T, Z, A, D> SignUpApi<S, U, H, T, Z, A, D> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         sessions: S,
@@ -1190,6 +1192,7 @@ impl<S, U, H, T, Z, A> SignUpApi<S, U, H, T, Z, A> {
         authorisation: Z,
         audit: A,
         proxies: TrustedProxies,
+        directory: D,
     ) -> Self {
         Self {
             sessions,
@@ -1200,12 +1203,13 @@ impl<S, U, H, T, Z, A> SignUpApi<S, U, H, T, Z, A> {
             authorisation,
             audit,
             proxies,
+            directory,
             breaches: NoBreachCheck,
         }
     }
 
     /// Asks `breaches` about every password chosen on requesting.
-    pub fn checking_breaches<B>(self, breaches: B) -> SignUpApi<S, U, H, T, Z, A, B> {
+    pub fn checking_breaches<B>(self, breaches: B) -> SignUpApi<S, U, H, T, Z, A, D, B> {
         SignUpApi {
             sessions: self.sessions,
             lifetime: self.lifetime,
@@ -1215,6 +1219,7 @@ impl<S, U, H, T, Z, A> SignUpApi<S, U, H, T, Z, A> {
             authorisation: self.authorisation,
             audit: self.audit,
             proxies: self.proxies,
+            directory: self.directory,
             breaches,
         }
     }
@@ -1222,7 +1227,7 @@ impl<S, U, H, T, Z, A> SignUpApi<S, U, H, T, Z, A> {
 
 /// The sign-up routes. The server must be run with `ConnectInfo<SocketAddr>`, which a request
 /// is bounded by.
-pub fn sign_up_router<S, U, H, T, Z, A, B>(api: SignUpApi<S, U, H, T, Z, A, B>) -> Router
+pub fn sign_up_router<S, U, H, T, Z, A, D, B>(api: SignUpApi<S, U, H, T, Z, A, D, B>) -> Router
 where
     S: Sessions + 'static,
     U: SignUps + 'static,
@@ -1230,21 +1235,26 @@ where
     T: SignInThrottle + 'static,
     Z: Authorisation + 'static,
     A: Audit + 'static,
+    D: RepositoryDirectory + 'static,
     B: BreachedPasswords + 'static,
 {
     Router::new()
-        .route(sign_up::SWITCH, put(sign_up::switch::<S, U, H, T, Z, A, B>))
+        .route(
+            sign_up::SWITCH,
+            put(sign_up::switch::<S, U, H, T, Z, A, D, B>),
+        )
         .route(
             sign_up::REQUESTS,
-            get(sign_up::list::<S, U, H, T, Z, A, B>).post(sign_up::request::<S, U, H, T, Z, A, B>),
+            get(sign_up::list::<S, U, H, T, Z, A, D, B>)
+                .post(sign_up::request::<S, U, H, T, Z, A, D, B>),
         )
         .route(
             sign_up::REQUEST,
-            delete(sign_up::decline::<S, U, H, T, Z, A, B>),
+            delete(sign_up::decline::<S, U, H, T, Z, A, D, B>),
         )
         .route(
             sign_up::APPROVAL,
-            post(sign_up::approve::<S, U, H, T, Z, A, B>),
+            post(sign_up::approve::<S, U, H, T, Z, A, D, B>),
         )
         .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
         .with_state(Arc::new(api))

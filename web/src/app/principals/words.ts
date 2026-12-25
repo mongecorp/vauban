@@ -1,6 +1,8 @@
 import { components } from '@contract';
 
 type HeldAccessView = components['schemas']['HeldAccessView'];
+type GrantedView = components['schemas']['GrantedView'];
+type ScopeAction = components['schemas']['ScopeAction'];
 
 /** Whether sign-up is open, in words. */
 export function signUpSaid(isOpen: boolean): string {
@@ -157,4 +159,47 @@ export function accessChangedSaid(name: string, hasEnded: boolean): string {
   return hasEnded
     ? $localize`:@@access.has-ended:${name}:name:’s access has ended.`
     : $localize`:@@access.is-restored:${name}:name:’s access is restored.`;
+}
+
+const actionWords: Record<ScopeAction, () => string> = {
+  read: () => $localize`:@@granted.read:read`,
+  write: () => $localize`:@@granted.write:write`,
+  promote: () => $localize`:@@granted.promote:promote`,
+  administer: () => $localize`:@@granted.administer:administer`,
+  waive: () => $localize`:@@granted.waive:waive`,
+  set_policy: () => $localize`:@@granted.set-policy:set the policy`,
+};
+
+function grantedOnSaid({ repository, actions }: GrantedView): string {
+  const granted = listed(actions.map((action) => actionWords[action]()));
+  return $localize`:@@granted.on:${granted}:actions: on ${repository}:repository:`;
+}
+
+/** What approving gives, more than read first; several read-only repositories are set `aside`. */
+export function approvingGives(granted: GrantedView[]): {
+  named: GrantedView[];
+  aside: GrantedView[];
+} {
+  const isReadOnly = ({ actions }: GrantedView) => actions.every((action) => action === 'read');
+  const more = granted.filter((repository) => !isReadOnly(repository));
+  const readOnly = granted.filter(isReadOnly);
+  return readOnly.length > 1
+    ? { named: more, aside: readOnly }
+    : { named: [...more, ...readOnly], aside: [] };
+}
+
+/** What approving a request gives its name, by the repositories `named`. */
+export function approvingGivesSaid(name: string, named: GrantedView[]): string {
+  if (!named.length) {
+    return $localize`:@@sign-up-request.gives-read-only:Approving gives ${name}:name: read only.`;
+  }
+  const granted = listed(named.map(grantedOnSaid));
+  return $localize`:@@sign-up-request.gives:Approving gives ${name}:name: ${granted}:granted:.`;
+}
+
+/** That a request is approved, and whether the declaration grants its name anything. */
+export function approvedSaid(name: string, isGranted: boolean): string {
+  return isGranted
+    ? $localize`:@@sign-up-request.approved-granted:${name}:name: is approved, with what the repositories’ declaration grants them.`
+    : $localize`:@@sign-up-request.approved:${name}:name: is approved.`;
 }

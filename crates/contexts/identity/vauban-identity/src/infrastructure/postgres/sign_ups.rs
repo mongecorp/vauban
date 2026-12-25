@@ -6,9 +6,10 @@ use vauban_identity_contract::PrincipalId;
 use super::awaited_grants::arrived;
 use super::store_error;
 use crate::application::{
-    Arrival, Filing, IdentityStoreError, PendingRequest, SignUpSwitch, SignUps,
+    Arrival, AwaitedGrant, Filing, IdentityStoreError, PendingRequest, SignUpSwitch, SignUps,
 };
 use crate::domain::{PasswordHash, PrincipalName};
+use crate::infrastructure::action_codes::action_from_code;
 
 #[derive(Clone)]
 pub struct PostgresSignUps {
@@ -104,6 +105,18 @@ impl SignUps for PostgresSignUps {
         .fetch_all(&self.pool)
         .await
         .map_err(store_error)?;
+        let awaited = sqlx::query!(
+            "SELECT awaited_grant.principal_name, awaited_grant.repository, awaited_grant.action
+             FROM awaited_grant
+             JOIN principal ON principal.name = awaited_grant.principal_name
+             JOIN sign_up_request ON sign_up_request.principal_id = principal.id
+             ORDER BY awaited_grant.repository,
+                      array_position(ARRAY['read', 'write', 'promote', 'administer', 'waive', 'set_policy'],
+                                     awaited_grant.action)"
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(store_error)?;
         rows.iter()
             .map(|row| {
                 Ok(PendingRequest {
@@ -111,6 +124,16 @@ impl SignUps for PostgresSignUps {
                         IdentityStoreError(format!("a stored name is invalid: {}", row.name))
                     })?,
                     requested_at: at(row.requested),
+                    awaited: awaited
+                        .iter()
+                        .filter(|grant| grant.principal_name == row.name)
+                        .map(|grant| {
+                            Ok(AwaitedGrant {
+                                repository: grant.repository,
+                                action: action_from_code(&grant.action)?,
+                            })
+                        })
+                        .collect::<Result<_, IdentityStoreError>>()?,
                 })
             })
             .collect()

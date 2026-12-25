@@ -50,7 +50,9 @@ test('an administrator ends a person’s access by keyboard, and restores it wit
   await expectAccessible(page, 'Principals, asked before ending access');
   await ending.getByRole('button', { name: 'End access' }).press('Enter');
 
-  await expect(page.getByRole('status')).toHaveText(`${name}’s access has ended.`);
+  await expect(page.getByRole('status').filter({ hasText: /\S/ })).toHaveText(
+    `${name}’s access has ended.`,
+  );
   const restore = page.getByRole('button', { name: `Restore access for ${name}…` });
   await expect(restore).toBeFocused();
   await expectAccessible(page, 'Principals, access ended');

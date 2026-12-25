@@ -160,6 +160,7 @@ async fn install() -> Install {
         authorisation(),
         PostgresAudit::new(audit.clone()),
         TrustedProxies::default(),
+        NoRepositories,
     );
     let reset = SecondFactorResetApi::new(
         PostgresSessions::new(pool.clone()),

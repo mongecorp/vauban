@@ -15,11 +15,12 @@ use vauban_identity_contract::{Audit, Authorisation, PrincipalId};
 use super::invitations::{WeakPasswordProblem, name_invalid, weak_password};
 use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::{Affordance, Problem, come_back_after};
+use super::tokens::ScopeAction;
 use super::{SignUpApi, cookie};
 use crate::application::{
-    self, BreachedPasswords, FreshProofRequired, HeldSession, PasswordChoice, Passwords,
-    PendingRequest, Sessions, SignInThrottle, SignUpAdministrationError, SignUpError,
-    SignUpRequest, SignUps,
+    self, BreachedPasswords, FreshProofRequired, GrantedRepository, HeldSession, PasswordChoice,
+    Passwords, RepositoryDirectory, RequestUnderReview, Sessions, SignInThrottle,
+    SignUpAdministrationError, SignUpError, SignUpRequest, SignUps,
 };
 use crate::domain::{Password, PrincipalName};
 
@@ -29,7 +30,7 @@ pub const REQUEST: &str = "/api/sign-up-requests/{name}";
 pub const APPROVAL: &str = "/api/sign-up-requests/{name}/approval";
 
 /// The sign-up routes' state, as every request shares it.
-type Shared<S, U, H, T, Z, A, B> = Arc<SignUpApi<S, U, H, T, Z, A, B>>;
+type Shared<S, U, H, T, Z, A, D, B> = State<Arc<SignUpApi<S, U, H, T, Z, A, D, B>>>;
 
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -63,11 +64,20 @@ pub struct SignUpRequestView {
     pub name: String,
     /// Seconds since the Unix epoch.
     pub requested_at: u64,
+    /// What the declaration grants the name, by repository; approving gives it.
+    pub granted: Vec<GrantedView>,
     pub approve: Affordance,
     pub decline: Affordance,
 }
 
-impl<S: Sessions, U, H, T, Z, A, B> SignUpApi<S, U, H, T, Z, A, B> {
+#[derive(Serialize, ToSchema)]
+pub struct GrantedView {
+    #[schema(example = "team/app")]
+    pub repository: String,
+    pub actions: Vec<ScopeAction>,
+}
+
+impl<S: Sessions, U, H, T, Z, A, D, B> SignUpApi<S, U, H, T, Z, A, D, B> {
     /// The principal the request's session belongs to.
     async fn caller(&self, headers: &HeaderMap) -> Result<PrincipalId, Problem> {
         Ok(self.held_session(headers).await?.principal.id)
@@ -134,8 +144,8 @@ fn epoch_seconds(at: SystemTime) -> u64 {
          must be proven afresh", body = ChangeRefusedView, content_type = "application/problem+json")
     )
 )]
-pub async fn switch<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit, B>(
-    State(api): State<Shared<S, U, H, T, Z, A, B>>,
+pub async fn switch<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit, D, B>(
+    State(api): Shared<S, U, H, T, Z, A, D, B>,
     headers: HeaderMap,
     Json(asked): Json<SwitchSignUp>,
 ) -> Response {
@@ -170,15 +180,17 @@ pub async fn switch<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit, B
          content_type = "application/problem+json")
     )
 )]
-pub async fn list<S: Sessions, U: SignUps, H, T, Z: Authorisation, A, B>(
-    State(api): State<Shared<S, U, H, T, Z, A, B>>,
+pub async fn list<S: Sessions, U: SignUps, H, T, Z: Authorisation, A, D: RepositoryDirectory, B>(
+    State(api): Shared<S, U, H, T, Z, A, D, B>,
     headers: HeaderMap,
 ) -> Response {
     let caller = match api.caller(&headers).await {
         Ok(caller) => caller,
         Err(problem) => return problem.into_response(),
     };
-    match application::sign_up_requests(&api.sign_ups, &api.authorisation, caller).await {
+    match application::sign_up_requests(&api.sign_ups, &api.directory, &api.authorisation, caller)
+        .await
+    {
         Ok((is_open, pending)) => Json(SignUpRequestsView {
             is_open,
             requests: pending.into_iter().map(listed).collect(),
@@ -189,13 +201,25 @@ pub async fn list<S: Sessions, U: SignUps, H, T, Z: Authorisation, A, B>(
     }
 }
 
-fn listed(request: PendingRequest) -> SignUpRequestView {
+fn listed(request: RequestUnderReview) -> SignUpRequestView {
     let name = request.name.to_string();
     SignUpRequestView {
         approve: Affordance::post(format!("{REQUESTS}/{name}/approval")),
         decline: Affordance::delete(format!("{REQUESTS}/{name}")),
         name,
         requested_at: epoch_seconds(request.requested_at),
+        granted: request.granted.into_iter().map(granted).collect(),
+    }
+}
+
+fn granted(repository: GrantedRepository) -> GrantedView {
+    GrantedView {
+        repository: repository.repository,
+        actions: repository
+            .actions
+            .into_iter()
+            .map(ScopeAction::from)
+            .collect(),
     }
 }
 
@@ -214,8 +238,8 @@ fn listed(request: PendingRequest) -> SignUpRequestView {
          content_type = "application/problem+json")
     )
 )]
-pub async fn approve<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit, B>(
-    State(api): State<Shared<S, U, H, T, Z, A, B>>,
+pub async fn approve<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit, D, B>(
+    State(api): Shared<S, U, H, T, Z, A, D, B>,
     headers: HeaderMap,
     Path(name): Path<String>,
 ) -> Response {
@@ -255,8 +279,8 @@ pub async fn approve<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit, 
          content_type = "application/problem+json")
     )
 )]
-pub async fn decline<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit, B>(
-    State(api): State<Shared<S, U, H, T, Z, A, B>>,
+pub async fn decline<S: Sessions, U: SignUps, H, T, Z: Authorisation, A: Audit, D, B>(
+    State(api): Shared<S, U, H, T, Z, A, D, B>,
     headers: HeaderMap,
     Path(name): Path<String>,
 ) -> Response {
@@ -302,9 +326,10 @@ pub async fn request<
     T: SignInThrottle,
     Z: Authorisation,
     A: Audit,
+    D,
     B: BreachedPasswords,
 >(
-    State(api): State<Shared<S, U, H, T, Z, A, B>>,
+    State(api): Shared<S, U, H, T, Z, A, D, B>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(asked): Json<RequestSignUp>,

@@ -29,7 +29,10 @@ import {
   accessActionSaid,
   accessChangedSaid,
   accessQuestion,
+  approvedSaid,
   approveSaid,
+  approvingGives,
+  approvingGivesSaid,
   declineSaid,
   endAccessSaid,
   endingSaid,
@@ -51,6 +54,7 @@ import {
 } from './words';
 
 type Problem = components['schemas']['Problem'];
+type SignUpRequestView = components['schemas']['SignUpRequestView'];
 
 /** Principals: who joins the install, and how everyone signs in. */
 @Component({
@@ -198,7 +202,13 @@ type Problem = components['schemas']['Problem'];
       }
       @if (install.signUp(); as signUp) {
         <section aria-labelledby="sign-up" class="flex flex-col gap-3">
-          <h2 id="sign-up" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
+          <h2
+            #signUpHeading
+            id="sign-up"
+            tabindex="-1"
+            class="text-muted-foreground text-xs font-semibold uppercase"
+            i18n
+          >
             Sign-up
           </h2>
           <div class="flex flex-wrap items-center gap-3">
@@ -216,33 +226,72 @@ type Problem = components['schemas']['Problem'];
           @if (signUpRefusal(); as refusal) {
             <vb-refusal [problem]="refusal" />
           }
+          <p role="status" id="sign-up-approved" class="text-sm">{{ approval() }}</p>
           <ul class="divide-y rounded-md border">
             @for (request of signUp.requests; track request.name) {
-              <li class="flex items-center justify-between gap-3 p-3 text-sm">
-                <span>{{ request.name }}</span>
-                <span class="flex gap-2">
-                  <button
-                    hlmBtn
-                    size="sm"
-                    type="button"
-                    [attr.aria-label]="said.approve(request.name)"
-                    (click)="settle(signUpRefusal, install.approve(request))"
-                    i18n
-                  >
-                    Approve
-                  </button>
-                  <button
-                    hlmBtn
-                    variant="outline"
-                    size="sm"
-                    type="button"
-                    [attr.aria-label]="said.decline(request.name)"
-                    (click)="settle(signUpRefusal, install.decline(request))"
-                    i18n
-                  >
-                    Decline
-                  </button>
-                </span>
+              <li class="flex flex-col gap-2 p-3 text-sm">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <span class="min-w-0 wrap-anywhere">{{ request.name }}</span>
+                  <span class="flex gap-2">
+                    <button
+                      #approval
+                      hlmBtn
+                      size="sm"
+                      type="button"
+                      [attr.aria-label]="said.approve(request.name)"
+                      [attr.aria-describedby]="
+                        request.granted.length ? 'gives-' + request.name : null
+                      "
+                      (click)="approve(request)"
+                      i18n
+                    >
+                      Approve
+                    </button>
+                    <button
+                      hlmBtn
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      [attr.aria-label]="said.decline(request.name)"
+                      (click)="settle(signUpRefusal, install.decline(request))"
+                      i18n
+                    >
+                      Decline
+                    </button>
+                  </span>
+                </div>
+                @if (request.granted.length) {
+                  @let gives = said.approvingGives(request.granted);
+                  <p [id]="'gives-' + request.name" class="wrap-anywhere">
+                    {{ said.approvingGivesSaid(request.name, gives.named) }}
+                  </p>
+                  @if (gives.aside.length) {
+                    <details>
+                      <summary class="cursor-pointer">
+                        @if (gives.named.length) {
+                          <ng-container
+                            i18n="@@sign-up-request.more-read-only"
+                            >{gives.aside.length, plural,
+                              other {{{ gives.aside.length }} more repositories, read only}
+                            }</ng-container
+                          >
+                        } @else {
+                          <ng-container
+                            i18n="@@sign-up-request.read-only"
+                            >{gives.aside.length, plural,
+                              other {{{ gives.aside.length }} repositories}
+                            }</ng-container
+                          >
+                        }
+                      </summary>
+                      <ul class="mt-1 flex flex-col gap-1 ps-4">
+                        @for (repository of gives.aside; track repository.repository) {
+                          <li class="wrap-anywhere">{{ repository.repository }}</li>
+                        }
+                      </ul>
+                    </details>
+                  }
+                }
               </li>
             } @empty {
               <li class="text-muted-foreground p-3 text-sm" i18n>No request is waiting.</li>
@@ -433,6 +482,8 @@ export class Principals implements OnInit, ShowsASecret {
     principalKind: principalKindSaid,
     withdraw: withdrawSaid,
     approve: approveSaid,
+    approvingGives,
+    approvingGivesSaid,
     decline: declineSaid,
     resetFactors: resetFactorsSaid,
     invitationLink: invitationLinkSaid,
@@ -451,6 +502,7 @@ export class Principals implements OnInit, ShowsASecret {
   protected readonly inviteRefusal = signal<Problem | undefined>(undefined);
   protected readonly resetRefusal = signal<Problem | undefined>(undefined);
   protected readonly signUpRefusal = signal<Problem | undefined>(undefined);
+  protected readonly approval = signal('');
   protected readonly policyRefusal = signal<Problem | undefined>(undefined);
   protected readonly principalRefusal = signal<Problem | undefined>(undefined);
 
@@ -459,6 +511,8 @@ export class Principals implements OnInit, ShowsASecret {
   private readonly everyone = viewChild<ElementRef<HTMLElement>>('everyone');
   private readonly accessButtons = viewChildren<ElementRef<HTMLElement>>('access');
   private readonly resetLink = viewChild<Snippet>('resetLink');
+  private readonly approveButtons = viewChildren<ElementRef<HTMLElement>>('approval');
+  private readonly signUpHeading = viewChild<ElementRef<HTMLElement>>('signUpHeading');
 
   constructor() {
     this.install.isEndedOnly.set(this.asked.get('access') === 'ended');
@@ -489,6 +543,24 @@ export class Principals implements OnInit, ShowsASecret {
     if (changed) {
       afterNextRender(() => this.focusAfterChange(changed), { injector: this.injector });
     }
+  }
+
+  /** Approves `request`, moves focus to the next request's Approve, then says it is approved. */
+  protected async approve(request: SignUpRequestView): Promise<void> {
+    const place = this.install.signUp()?.requests.indexOf(request) ?? 0;
+    const refusal = await this.install.approve(request);
+    this.signUpRefusal.set(refusal);
+    if (refusal) {
+      return;
+    }
+    afterNextRender(
+      () => {
+        const next = this.approveButtons().at(place) ?? this.signUpHeading();
+        next?.nativeElement.focus();
+        this.approval.set(approvedSaid(request.name, request.granted.length > 0));
+      },
+      { injector: this.injector },
+    );
   }
 
   private focusAfterChange({ name, hasEnded }: AccessChanged): void {

@@ -92,7 +92,9 @@ test('resetting a person’s second factors says it is done', async ({ page, bro
   await page.goto('/supply/settings/principals');
   await page.getByRole('button', { name: `Reset second factors of ${name}` }).click();
 
-  await expect(page.getByRole('status')).toHaveText(`The second factors of ${name} are reset.`);
+  await expect(page.getByRole('status').filter({ hasText: /\S/ })).toHaveText(
+    `The second factors of ${name} are reset.`,
+  );
   await expectAccessible(page, 'Principals, second factors reset');
 });
 

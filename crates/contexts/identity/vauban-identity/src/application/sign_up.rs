@@ -1,5 +1,5 @@
 use core::net::IpAddr;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditEvent, Authorisation, AuthorisationError, Decision, Outcome,
@@ -8,8 +8,8 @@ use vauban_identity_contract::{
 
 use super::{
     BreachedPasswords, ChoiceError, Filing, FreshProofRequired, HeldSession, IdentityStoreError,
-    PasswordChoice, Passwords, PendingRequest, SignInThrottle, SignUps, arrivals::record_received,
-    fresh_session::refuse_unless_fresh,
+    PasswordChoice, Passwords, PendingRequest, RepositoryDirectory, SignInThrottle, SignUps,
+    arrivals::record_received, fresh_session::refuse_unless_fresh,
 };
 use crate::domain::{
     PENDING_SIGN_UP_CEILING, Password, PrincipalName, SIGN_UP_POLICY, SIGN_UP_REQUEST_LIFETIME,
@@ -48,15 +48,67 @@ pub async fn switch_sign_up(
     Ok(())
 }
 
+/// A pending request, with what approving it gives on each declared repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestUnderReview {
+    pub name: PrincipalName,
+    pub requested_at: SystemTime,
+    /// By repository name.
+    pub granted: Vec<GrantedRepository>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantedRepository {
+    pub repository: String,
+    pub actions: Vec<Action>,
+}
+
 /// Whether sign-up is open, and the requests waiting; only an install administrator may see them.
 pub async fn sign_up_requests(
     sign_ups: &impl SignUps,
+    directory: &impl RepositoryDirectory,
     authorisation: &impl Authorisation,
     caller: PrincipalId,
-) -> Result<(bool, Vec<PendingRequest>), SignUpAdministrationError> {
+) -> Result<(bool, Vec<RequestUnderReview>), SignUpAdministrationError> {
     administering(authorisation, caller).await?;
     let is_open = sign_ups.opened_by().await?.is_some();
-    Ok((is_open, sign_ups.pending().await?))
+    let pending = sign_ups.pending().await?;
+    let declared = directory.declared().await?;
+    let names: Vec<_> = declared
+        .into_iter()
+        .map(|repository| (repository.id, repository.name))
+        .collect();
+    Ok((
+        is_open,
+        pending
+            .into_iter()
+            .map(|request| under_review(request, &names))
+            .collect(),
+    ))
+}
+
+/// `request`, its awaited grants named after the repositories `declared`; one no longer declared
+/// gives nothing.
+fn under_review(request: PendingRequest, declared: &[(uuid::Uuid, String)]) -> RequestUnderReview {
+    let mut granted: Vec<GrantedRepository> = Vec::new();
+    for awaited in request.awaited {
+        let Some((_, name)) = declared.iter().find(|(id, _)| *id == awaited.repository) else {
+            continue;
+        };
+        match granted.last_mut() {
+            Some(last) if last.repository == *name => last.actions.push(awaited.action),
+            _ => granted.push(GrantedRepository {
+                repository: name.clone(),
+                actions: vec![awaited.action],
+            }),
+        }
+    }
+    granted.sort_by(|left, right| left.repository.cmp(&right.repository));
+    RequestUnderReview {
+        name: request.name,
+        requested_at: request.requested_at,
+        granted,
+    }
 }
 
 /// Approves a pending request, activating its principal; only an install administrator may.

@@ -2440,6 +2440,11 @@ export interface components {
             repository: string;
             scope: components["schemas"]["ScopeView"];
         };
+        GrantedView: {
+            actions: components["schemas"]["ScopeAction"][];
+            /** @example team/app */
+            repository: string;
+        };
         Health: {
             /**
              * @description `ok` when the process is serving. Readiness is a separate route.
@@ -3673,6 +3678,8 @@ export interface components {
         SignUpRequestView: {
             approve: components["schemas"]["Affordance"];
             decline: components["schemas"]["Affordance"];
+            /** @description What the declaration grants the name, by repository; approving gives it. */
+            granted: components["schemas"]["GrantedView"][];
             /** @example sam */
             name: string;
             /**

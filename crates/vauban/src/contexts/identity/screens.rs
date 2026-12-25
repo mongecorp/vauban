@@ -354,6 +354,7 @@ fn joining(screens: &Screens, sign_in: &SignIn) -> Router {
         screens.authorisation(),
         screens.audit.clone(),
         sign_in.proxies(),
+        screens.directory(),
     )
     .checking_breaches(sign_in.corpus());
     session::invitations_router(invitations)

@@ -11,10 +11,11 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::{
-    BreachedPasswords, Filing, Grants, LocalAuthorisation, Passwords, SignUps,
-    appoint_install_administrator, bootstrap_principal, forget_expired_sign_up_requests,
+    BreachedPasswords, DeclaredRepository, Filing, Grants, Holder, IdentityStoreError,
+    LocalAuthorisation, Passwords, RepositoryDirectory, SignUps, appoint_install_administrator,
+    bootstrap_principal, declare_repository_grants, forget_expired_sign_up_requests,
 };
-use vauban_identity::domain::{Grant, Password, SessionLifetime};
+use vauban_identity::domain::{ClientEcosystem, Grant, Password, RepositoryShape, SessionLifetime};
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::breached_passwords::NoBreachCheck;
 use vauban_identity::infrastructure::http::{self, SessionApi, SignUpApi, TrustedProxies};
@@ -39,6 +40,43 @@ impl BreachedPasswords for EveryPasswordBreached {
 
 const CHOSEN: &str = "violet tractor mumbles quietly";
 
+/// A directory declaring the repositories of the test's own.
+#[derive(Clone)]
+struct Declared(Vec<DeclaredRepository>);
+
+impl RepositoryDirectory for Declared {
+    async fn id_of(&self, name: &str) -> Result<Option<uuid::Uuid>, IdentityStoreError> {
+        Ok(self
+            .0
+            .iter()
+            .find(|declared| declared.name == name)
+            .map(|declared| declared.id))
+    }
+
+    async fn name_of(&self, id: uuid::Uuid) -> Result<Option<String>, IdentityStoreError> {
+        Ok(self
+            .0
+            .iter()
+            .find(|declared| declared.id == id)
+            .map(|declared| declared.name.clone()))
+    }
+
+    async fn declared(&self) -> Result<Vec<DeclaredRepository>, IdentityStoreError> {
+        Ok(self.0.clone())
+    }
+}
+
+fn a_local_repository(name: &str) -> DeclaredRepository {
+    DeclaredRepository {
+        id: uuid::Uuid::now_v7(),
+        name: name.to_owned(),
+        ecosystem: ClientEcosystem::Oci,
+        shape: RepositoryShape::Local,
+        members: Vec::new(),
+        is_in_service: true,
+    }
+}
+
 async fn connect(variable: &str, default: &str) -> PgPool {
     let url = std::env::var(variable).unwrap_or_else(|_| default.to_owned());
     PgPool::connect(&url)
@@ -50,6 +88,8 @@ struct Install {
     app: Router,
     pool: PgPool,
     audit: PgPool,
+    /// The repositories declared: `team/app`, then `released`.
+    declared: Vec<DeclaredRepository>,
 }
 
 async fn install() -> Install {
@@ -69,6 +109,10 @@ async fn install_checking(breaches: impl BreachedPasswords + 'static) -> Install
         TrustedProxies::default(),
     )
     .offering_sign_up(PostgresSignUps::new(pool.clone()));
+    let declared = vec![
+        a_local_repository("team/app"),
+        a_local_repository("released"),
+    ];
     let sign_up = SignUpApi::new(
         PostgresSessions::new(pool.clone()),
         SessionLifetime::default(),
@@ -78,12 +122,14 @@ async fn install_checking(breaches: impl BreachedPasswords + 'static) -> Install
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
         PostgresAudit::new(audit.clone()),
         TrustedProxies::default(),
+        Declared(declared.clone()),
     )
     .checking_breaches(breaches);
     Install {
         app: crate::as_assembled(http::router(session).merge(http::sign_up_router(sign_up))),
         pool,
         audit,
+        declared,
     }
 }
 
@@ -263,6 +309,36 @@ impl Install {
             None,
         )
         .await
+    }
+
+    /// Declares what `name` is granted on the declared repository at `index`.
+    async fn declares(&self, index: usize, name: &str, actions: &[Action]) {
+        let declared: Vec<_> = actions
+            .iter()
+            .map(|action| (*action, Holder::Named(name.to_owned())))
+            .collect();
+        let repository = Resource::repository(self.declared[index].id);
+        declare_repository_grants(
+            &PostgresGrants::new(self.pool.clone()),
+            repository,
+            &declared,
+        )
+        .await
+        .expect("the grants are declared");
+    }
+
+    async fn pending_request(&self, cookie: &str, name: &str) -> Value {
+        let listed = self
+            .send(Method::GET, "/api/sign-up-requests", cookie, None)
+            .await;
+        let requests = listed.body["requests"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        requests
+            .into_iter()
+            .find(|request| request["name"] == name)
+            .expect("the request is pending")
     }
 
     async fn anonymous_session(&self) -> Answer {
@@ -465,6 +541,42 @@ async fn pending_requests_are_listed_for_an_administrator_without_their_password
             .contains(&format!("/api/sign-up-requests/{name}/approval"))
     );
     assert!(!listed.text.contains(CHOSEN));
+}
+
+#[tokio::test]
+async fn a_pending_request_says_what_the_declaration_grants_its_name() {
+    let _switch = SWITCH.lock().await;
+    let install = install().await;
+    let cookie = install.opened().await;
+    let name = a_name();
+    install
+        .declares(0, &name, &[Action::Write, Action::Read])
+        .await;
+    install.declares(1, &name, &[Action::Read]).await;
+    install.request(&name, CHOSEN).await;
+
+    let pending = install.pending_request(&cookie, &name).await;
+
+    assert_eq!(
+        pending["granted"],
+        json!([
+            { "repository": "released", "actions": ["read"] },
+            { "repository": "team/app", "actions": ["read", "write"] }
+        ])
+    );
+}
+
+#[tokio::test]
+async fn a_pending_request_for_a_name_declared_nowhere_is_granted_nothing() {
+    let _switch = SWITCH.lock().await;
+    let install = install().await;
+    let cookie = install.opened().await;
+    let name = a_name();
+    install.request(&name, CHOSEN).await;
+
+    let pending = install.pending_request(&cookie, &name).await;
+
+    assert_eq!(pending["granted"], json!([]));
 }
 
 #[tokio::test]
