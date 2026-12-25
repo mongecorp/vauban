@@ -307,3 +307,116 @@ async fn ignores_a_referrer_whose_bytes_are_not_those_its_digest_names() {
     let referrers = mirror.referrers(&digest, "").await.json();
     assert_eq!(referrers["manifests"], serde_json::json!([]));
 }
+
+const SBOM: &str = "application/vnd.cyclonedx+json";
+
+#[tokio::test]
+async fn fetches_the_signature_of_an_sbom_referring_to_an_image_with_it() {
+    let upstream = Registry::start().await;
+    let (image, digest) = upstream.pushed_manifest("v1").await;
+    let (sbom, sbom_digest) = upstream.pushed_referrer(&image, &digest, SBOM).await;
+    let (_, signature) = upstream
+        .pushed_referrer(&sbom, &sbom_digest, SIGNATURE)
+        .await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+
+    mirror.manifest("v1").await;
+
+    assert!(is_held(&mirror, &signature).await);
+}
+
+#[tokio::test]
+async fn fetches_what_cosign_2_stored_under_the_signature_tag_of_an_sbom() {
+    let upstream = Registry::start().await;
+    let (image, digest) = upstream.pushed_manifest("v1").await;
+    let (_, sbom_digest) = upstream.pushed_referrer(&image, &digest, SBOM).await;
+    let tag = cosign_tag(&sbom_digest, "sig");
+    let (signature, _) = upstream.pushed_manifest(&tag).await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+
+    mirror.manifest("v1").await;
+    served.stop();
+
+    assert_eq!(mirror.manifest(&tag).await.body, signature);
+}
+
+#[tokio::test]
+async fn fetches_the_signature_of_an_sbom_cosign_2_stored_under_the_tag_of_an_image() {
+    let upstream = Registry::start().await;
+    let (_, digest) = upstream.pushed_manifest("v1").await;
+    let (_, sbom_digest) = upstream.pushed_manifest(&cosign_tag(&digest, "sbom")).await;
+    let tag = cosign_tag(&sbom_digest, "sig");
+    let (signature, _) = upstream.pushed_manifest(&tag).await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+
+    mirror.manifest("v1").await;
+    served.stop();
+
+    assert_eq!(mirror.manifest(&tag).await.body, signature);
+}
+
+#[tokio::test]
+async fn fetches_the_signature_of_an_sbom_held_before_without_it() {
+    let upstream = Registry::start().await;
+    let (image, digest) = upstream.pushed_manifest("v1").await;
+    let (sbom, sbom_digest) = upstream.pushed_referrer(&image, &digest, SBOM).await;
+    let (_, signature) = upstream
+        .pushed_referrer(&sbom, &sbom_digest, SIGNATURE)
+        .await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    mirror.manifest(&sbom_digest).await;
+
+    mirror.manifest("v1").await;
+
+    assert!(is_held(&mirror, &signature).await);
+}
+
+#[tokio::test]
+async fn fetches_nothing_attached_to_a_signature_of_an_image() {
+    let upstream = Registry::start().await;
+    let (image, digest) = upstream.pushed_manifest("v1").await;
+    let (signature, signature_digest) = upstream.pushed_referrer(&image, &digest, SIGNATURE).await;
+    let (_, below) = upstream
+        .pushed_referrer(&signature, &signature_digest, SIGNATURE)
+        .await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+
+    mirror.manifest("v1").await;
+
+    assert!(!is_held(&mirror, &below).await);
+}
+
+#[tokio::test]
+async fn fetches_the_signatures_of_an_sbom_within_the_attachments_fetched_in_all() {
+    let upstream = Registry::start().await;
+    let (image, digest) = upstream.pushed_manifest("v1").await;
+    for _ in 0..MOST_ATTACHMENTS - 2 {
+        let other = "application/vnd.example.scan";
+        upstream.pushed_referrer(&image, &digest, other).await;
+    }
+    let (sbom, sbom_digest) = upstream.pushed_referrer(&image, &digest, SBOM).await;
+    let mut signatures = Vec::new();
+    for _ in 0..2 {
+        signatures.push(
+            upstream
+                .pushed_referrer(&sbom, &sbom_digest, SIGNATURE)
+                .await
+                .1,
+        );
+    }
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+
+    mirror.manifest("v1").await;
+
+    let mut held = 0;
+    for signature in &signatures {
+        held += usize::from(is_held(&mirror, signature).await);
+    }
+    assert_eq!(held, 1);
+}
