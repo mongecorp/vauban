@@ -461,20 +461,24 @@ async fn owed_a_reading(registry: &ServedRegistry, manifest: &str) {
     .expect("a reading is owed");
 }
 
-/// Has `work` give up every reading of `manifest`.
+/// Has `work` give up every reading of `manifest`, locking its events before their deliveries,
+/// in the order `work` does.
 async fn reading_given_up(registry: &ServedRegistry, manifest: &str) {
     let pool = registry.database.pool().await;
+    let mut transaction = pool.begin().await.expect("a transaction opens");
     for given_up in [
+        "SELECT id FROM outbox WHERE payload ->> 'digest' = $1 ORDER BY id FOR UPDATE",
         "UPDATE outbox SET parked_at = now() WHERE payload ->> 'digest' = $1",
         "UPDATE outbox_delivery SET parked_at = now()
           WHERE event_id IN (SELECT id FROM outbox WHERE payload ->> 'digest' = $1)",
     ] {
         sqlx::query(given_up)
             .bind(manifest)
-            .execute(&pool)
+            .execute(&mut *transaction)
             .await
             .expect("the reading is given up");
     }
+    transaction.commit().await.expect("the reading is given up");
 }
 
 /// What promoting `image` from [`BUILT`] to [`RELEASED`] is answered, asked once.
