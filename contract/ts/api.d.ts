@@ -2679,6 +2679,7 @@ export interface components {
             package?: components["schemas"]["HeldPackageView"] | null;
             /** @example 2026-12-01T09:00:00Z */
             pushedAt: string;
+            referred?: components["schemas"]["ReferredView"] | null;
             /** @example released/app */
             repository: string;
             tags: string[];
@@ -3245,6 +3246,25 @@ export interface components {
              *     its own verdict.
              */
             images?: components["schemas"]["ImageVerdictView"][] | null;
+        };
+        /**
+         * @description What a listed referrer is about: its digest, its tags in the referrer's repository, and, where
+         *     that repository holds it, the way to its page.
+         */
+        ReferredSubjectView: {
+            /** @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e */
+            digest: string;
+            links?: components["schemas"]["ListedArtefactLinks"] | null;
+            tags: string[];
+        };
+        /** @description The image a listed referrer is about, and the type of artefact it says it is. */
+        ReferredView: {
+            /**
+             * @description Its `artifactType`; absent where it states none.
+             * @example application/vnd.example.release-notes
+             */
+            artifactType?: string | null;
+            subject: components["schemas"]["ReferredSubjectView"];
         };
         /** @description What the draft refuses in the repositories its reader may not read, counted together. */
         RefusedElsewhereView: {
