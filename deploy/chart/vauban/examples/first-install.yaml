@@ -1,6 +1,10 @@
 # A first install: the web interface, sign-in, and the OCI registry at /v2, behind a Gateway of
 # its own. Every name ending in a Secret is one README.md creates first; replace every example.com,
 # the store's settings and the GatewayClass with your own.
+
+# Only if the registry asks you to sign in: the Secret of README.md's step 2 the cluster pulls with.
+# imagePullSecrets: [{ name: ghcr-pull }]
+
 serve:
   databaseSecret:
     name: vauban-db-app
