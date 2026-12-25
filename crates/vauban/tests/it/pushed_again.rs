@@ -3,6 +3,8 @@
 
 use serde_json::json;
 use sqlx::PgPool;
+use std::time::{Duration, Instant};
+
 use time::OffsetDateTime;
 use vauban_policy::application::port::Policies;
 use vauban_policy::domain::{AuthoredRule, Policy, Rule};
@@ -67,9 +69,18 @@ fn push(registry: &ServedRegistry, repository: &str) -> String {
     registry.pushes(repository, IMAGE, &manifest.to_string())
 }
 
+/// What a pull of `digest` from `repository` is answered once policy has judged it, asked again
+/// while it answers 503.
 fn pulled(registry: &ServedRegistry, repository: &str, digest: &str) -> Answer {
     let path = format!("/v2/{repository}/manifests/{digest}");
-    registry.asks("GET", &path, IMAGE, b"")
+    let asked = Instant::now();
+    loop {
+        let answer = registry.asks("GET", &path, IMAGE, b"");
+        if answer.status != 503 || asked.elapsed() > Duration::from_secs(20) {
+            return answer;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// The reference of the refusal answered.
