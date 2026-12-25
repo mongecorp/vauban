@@ -17,7 +17,7 @@ use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_intel_contract::{UncomparedComponents, UncomparedUnavailable};
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
 use vauban_registry::application::port::{
-    ArtefactQuery, ListCursor, ListedPlacement, Placements, ReadingError, Repositories,
+    ArtefactQuery, ListCursor, ListedPlacement, Placements, ReadingError, Referred, Repositories,
     RepositoriesError, RepositoryReading, SignaturesUnavailable, SignedArtefacts,
 };
 use vauban_registry::application::{ListFacts, ReadablePlacements};
@@ -81,6 +81,7 @@ fn billing_parent(n: u128, repository: &str) -> Placement {
 #[derive(Clone, Default)]
 struct Judging {
     non_compliant: Vec<String>,
+    attached: Vec<String>,
     given_up: Vec<String>,
     asked: Arc<Mutex<Vec<usize>>>,
 }
@@ -141,6 +142,9 @@ impl VerdictStates for Judging {
         Ok(held
             .iter()
             .map(|held| {
+                if self.attached.contains(&held.digest) {
+                    return VerdictState::Attached;
+                }
                 if self.non_compliant.contains(&held.digest) {
                     return VerdictState::NonCompliant;
                 }
@@ -206,6 +210,12 @@ impl Placements for Held {
                     digest: digest.parse().expect("a digest"),
                     ecosystem: Ecosystem::Oci,
                     placement: placement.clone(),
+                    referred: (placement.media_type == REFERRER).then(|| Referred {
+                        subject: DIGEST.parse().expect("a digest"),
+                        subject_tags: vec!["1.0".to_owned()],
+                        is_subject_held: !placement.tags.contains(&SUBJECT_GONE.to_owned()),
+                        artifact_type: Some(RELEASE_NOTES.to_owned()),
+                    }),
                 })
             })
             .filter(|listed| authorities.contains(&listed.placement.authority))
@@ -1245,6 +1255,24 @@ async fn refuses_an_ecosystem_it_does_not_know() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+/// A media type the fake list reads as a referrer's, as the database lists one held as a referrer.
+const REFERRER: &str = "application/vnd.example.held-as-a-referrer";
+/// A tag the fake list reads as its referrer's subject being no longer held.
+const SUBJECT_GONE: &str = "subject-gone";
+/// The artifact type the fake list's referrers state.
+const RELEASE_NOTES: &str = "application/vnd.example.release-notes";
+
+/// `count` artefacts pushed one a minute, of which all but the oldest `images` are referrers.
+fn referrers_pushed_after(images: u16, count: u16) -> HashMap<String, Vec<Placement>> {
+    let mut held = pushed_one_a_minute(count);
+    for n in images..count {
+        for placement in held.get_mut(&digest_pushed(n)).expect("pushed") {
+            placement.media_type = REFERRER.to_owned();
+        }
+    }
+    held
+}
+
 fn digest_pushed(n: u16) -> String {
     format!("sha256:{n:064x}")
 }
@@ -1627,4 +1655,75 @@ async fn a_narrowed_list_counts_only_the_artefacts_it_shows_and_once() {
     .await;
 
     assert_eq!(*uncompared.1.lock().expect("an unpoisoned record"), [2]);
+}
+
+#[tokio::test]
+async fn names_the_next_page_when_every_referrer_read_is_attached_to_its_image() {
+    let judging = Judging {
+        attached: (50..250).map(digest_pushed).collect(),
+        ..Judging::default()
+    };
+
+    let first = list_judged(
+        referrers_pushed_after(50, 250),
+        judging.clone(),
+        ARTEFACTS_ADDRESS,
+    )
+    .await;
+    let next = first["next"]["href"]
+        .as_str()
+        .expect("a next page")
+        .to_owned();
+    let second = list_judged(referrers_pushed_after(50, 250), judging, &next).await;
+
+    assert_eq!(
+        (
+            first["artefacts"].as_array().map(Vec::len),
+            second["artefacts"].as_array().map(Vec::len),
+        ),
+        (Some(0), Some(50))
+    );
+}
+
+#[tokio::test]
+async fn says_what_a_listed_referrer_is_about_and_the_type_it_states() {
+    let listed = list_judged(
+        referrers_pushed_after(1, 2),
+        Judging::default(),
+        ARTEFACTS_ADDRESS,
+    )
+    .await;
+
+    assert_eq!(
+        (
+            &listed["artefacts"][0]["referred"],
+            &listed["artefacts"][1].get("referred"),
+        ),
+        (
+            &json!({
+                "subject": {
+                    "digest": DIGEST,
+                    "tags": ["1.0"],
+                    "links": { "self": { "method": "GET", "href": format!("/api/artefacts/{DIGEST}") } },
+                },
+                "artifactType": RELEASE_NOTES,
+            }),
+            &None
+        )
+    );
+}
+
+#[tokio::test]
+async fn offers_no_way_to_a_referrer_s_subject_its_repository_no_longer_holds() {
+    let mut held = referrers_pushed_after(0, 1);
+    for placement in held.get_mut(&digest_pushed(0)).expect("pushed") {
+        placement.tags = vec![SUBJECT_GONE.to_owned()];
+    }
+
+    let listed = list_judged(held, Judging::default(), ARTEFACTS_ADDRESS).await;
+
+    assert_eq!(
+        listed["artefacts"][0]["referred"]["subject"].get("links"),
+        None
+    );
 }

@@ -1,4 +1,5 @@
 import { components } from '@contract';
+import { ecosystemSaid } from './ecosystem';
 
 type AffectedPlacementView = components['schemas']['AffectedPlacementView'];
 type HeldPackageView = components['schemas']['HeldPackageView'];
@@ -6,6 +7,8 @@ type HeldPackageView = components['schemas']['HeldPackageView'];
 const NPM_TARBALL = 'application/vnd.vauban.npm.tarball+gzip';
 const MAVEN_JAR = 'application/java-archive';
 const MAVEN_POM = 'application/vnd.vauban.maven.pom+xml';
+const OCI_MANIFEST = 'application/vnd.oci.image.manifest.v1+json';
+const OCI_INDEX = 'application/vnd.oci.image.index.v1+json';
 
 /** A package's version, as the ecosystem of what it is held as writes it. */
 export function packageVersion({ name, version }: HeldPackageView, mediaType: string): string {
@@ -25,6 +28,22 @@ export function mediaTypeSaid(mediaType: string): string {
       return $localize`Maven pom`;
     default:
       return mediaType;
+  }
+}
+
+/** What kind of artefact it is, in a word or two; one not known is said by its ecosystem. */
+export function kindSaid(mediaType: string, ecosystem: string): string {
+  switch (mediaType) {
+    case OCI_MANIFEST:
+      return $localize`OCI manifest`;
+    case OCI_INDEX:
+      return $localize`OCI index`;
+    case NPM_TARBALL:
+    case MAVEN_JAR:
+    case MAVEN_POM:
+      return mediaTypeSaid(mediaType);
+    default:
+      return ecosystemSaid(ecosystem);
   }
 }
 

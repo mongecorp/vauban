@@ -712,7 +712,7 @@ test('a published version is listed and titled by its package and version, with 
   await page.goto(`/supply/artefacts?q=${encodeURIComponent(name)}`);
 
   const listed = page.getByRole('row').filter({ hasText: `${name}@1.0.0` });
-  await expect(listed).toContainText(`npm · in ${REPOSITORY}`);
+  await expect(listed).toContainText(`npm package tarball · in ${REPOSITORY}`);
   await expect(listed).toContainText('latest');
   await expectAccessible(page, 'Artefacts, an npm version');
 

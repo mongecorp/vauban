@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (held.repository, held.digest)\n                      held.repository AS \"repository!\", held.digest AS \"digest!\",\n                      f.subject_digest AS \"subject!\", f.artifact_type,\n                      array(SELECT t.name FROM tag t JOIN artefact s ON s.id = t.artefact_id\n                             WHERE t.repository_id = f.repository_id\n                               AND s.digest = f.subject_digest\n                             ORDER BY t.name) AS \"subject_tags!\",\n                      EXISTS (SELECT 1 FROM manifest h JOIN artefact s ON s.id = h.artefact_id\n                               WHERE h.repository_id = f.repository_id\n                                 AND s.digest = f.subject_digest) AS \"is_subject_held!\"\n                 FROM unnest($1::text[], $2::text[]) AS held(repository, digest)\n                 JOIN repository r ON r.name = held.repository\n                 JOIN artefact a ON a.digest = held.digest\n                 JOIN referrer f ON f.repository_id = r.id AND f.artefact_id = a.id\n                ORDER BY held.repository, held.digest, f.subject_digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "repository!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "digest!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "subject!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "referrer",
+            "name": "subject_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "artifact_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "referrer",
+            "name": "artifact_type"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "subject_tags!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "is_subject_held!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "d28e992bcd4ec59812c038fe78ca1a40b6a17afee9e29ec6d85d9d6a2df8ba51"
+}
