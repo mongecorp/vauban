@@ -244,6 +244,23 @@ describe('Artefacts', () => {
     ]);
   });
 
+  it('says an image of Docker’s own type as it says one of OCI’s, an OCI manifest or index', async () => {
+    const manifest = {
+      ...RELEASED,
+      mediaType: 'application/vnd.docker.distribution.manifest.v2+json',
+    };
+    const list = {
+      ...PENDING,
+      mediaType: 'application/vnd.docker.distribution.manifest.list.v2+json',
+    };
+    await opened(page({ artefacts: [manifest, list] }));
+
+    expect([rows()[0], rows()[1]]).toEqual([
+      expect.stringContaining('sha256:4f2a9c0e4f2a · OCI manifest'),
+      expect.stringContaining('sha256:b1d6b1d6b1d6 · OCI index'),
+    ]);
+  });
+
   it('says a Maven release that holds only a pom is a Maven pom', async () => {
     await opened(
       page({ artefacts: [{ ...MAVEN, mediaType: 'application/vnd.vauban.maven.pom+xml' }] }),
