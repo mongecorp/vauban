@@ -12,6 +12,7 @@ const PROVE_WITH_PASSWORD = { method: 'POST', href: '/offered/session-proof' };
 function account(name: string) {
   return {
     name,
+    isDeclared: false,
     affordances: {
       tokens: { method: 'GET', href: `/offered/${name}/tokens` },
       mintToken: { method: 'POST', href: `/offered/${name}/tokens/new` },
@@ -94,6 +95,7 @@ describe('ServiceAccounts', () => {
   ) {
     answer(ACCOUNTS, {
       serviceAccounts: Object.keys(held).map(account),
+      outOfUse: [],
       affordances: { create: CREATE },
     });
     await settled(fixture);
@@ -131,6 +133,12 @@ describe('ServiceAccounts', () => {
     return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
   }
 
+  /** What is said under the account's name. */
+  function said(name: string) {
+    const region = document.querySelector(`section[aria-label="${name}"]`);
+    return (region?.textContent ?? '').replace(/\s+/g, ' ');
+  }
+
   function control(name: string) {
     return Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
       (button) => button.getAttribute('aria-label') === name || button.textContent?.trim() === name,
@@ -160,6 +168,37 @@ describe('ServiceAccounts', () => {
     expect(text(fixture)).toContain('expires 2099-03-23 · read on released/api');
     expect(text(fixture)).toContain('everything ci-releases is granted');
     expect(text(fixture)).toContain('No token yet.');
+  });
+
+  it('says which accounts the access declaration lists, and not of one created by hand', async () => {
+    await home({ serviceAccounts: ACCOUNTS });
+    const fixture = rendered();
+    answer(ACCOUNTS, {
+      serviceAccounts: [{ ...account('cluster'), isDeclared: true }, account('by-hand')],
+      outOfUse: [],
+      affordances: { create: CREATE },
+    });
+    await settled(fixture);
+    await readTokens(fixture, { cluster: NONE_HELD, 'by-hand': NONE_HELD });
+
+    expect(['cluster', 'by-hand'].map((name) => said(name))).toEqual([
+      expect.stringContaining('Listed by the access declaration.'),
+      expect.not.stringContaining('access declaration'),
+    ]);
+  });
+
+  it('says an account is out of use once no longer listed, and offers it no token', async () => {
+    await home({ serviceAccounts: ACCOUNTS });
+    const fixture = rendered();
+    answer(ACCOUNTS, {
+      serviceAccounts: [],
+      outOfUse: ['cluster'],
+      affordances: { create: CREATE },
+    });
+    await settled(fixture);
+
+    expect(said('cluster')).toContain('Out of use: the access declaration no longer lists it');
+    expect(control('Issue a token to cluster')).toBeUndefined();
   });
 
   it('says what a service account is for when there is none', async () => {
