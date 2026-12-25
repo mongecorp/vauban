@@ -163,9 +163,13 @@ fn promoted(registry: &ServedRegistry, image: &str) -> Answer {
             "application/json",
             promotion.to_string().as_bytes(),
         );
-        let is_awaited = ["composition-not-recorded", "findings-not-matched"]
-            .iter()
-            .any(|awaited| answer.body.contains(awaited));
+        let is_awaited = [
+            "composition-not-recorded",
+            "findings-not-matched",
+            "attachments-not-read",
+        ]
+        .iter()
+        .any(|awaited| answer.body.contains(awaited));
         if !is_awaited || asked.elapsed() > Duration::from_secs(20) {
             return answer;
         }
@@ -538,7 +542,7 @@ async fn a_signed_chart_is_promoted_while_something_else_attached_to_it_is_not_r
     let signing = requiring_a_signature_in_released().await;
     let chart = built_chart(&signing.registry);
     signed_in_built(&signing, &chart).await;
-    let promoted_once = asked_to_promote(&signing.registry, &chart);
+    let promoted_once = promoted(&signing.registry, &chart);
     assert_eq!(promoted_once.status, 201, "{}", promoted_once.body);
     signature_not_read_yet(&signing.registry, &chart).await;
 
@@ -598,7 +602,7 @@ async fn a_signed_chart_is_refused_for_its_unknown_components_once_the_reading_o
     owed_a_reading(&signing.registry, &sbom).await;
     reading_given_up(&signing.registry, &sbom).await;
 
-    let answer = asked_to_promote(&signing.registry, &chart);
+    let answer = promoted(&signing.registry, &chart);
 
     assert_eq!(
         (answer.status, answer.json()["rule"].clone()),
