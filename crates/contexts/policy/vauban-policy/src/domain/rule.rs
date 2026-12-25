@@ -56,6 +56,18 @@ impl Rule {
         )
     }
 
+    /// Whether judging under this rule reads an SBOM supplied for an artefact, and its signature.
+    pub fn judges_supply(&self) -> bool {
+        matches!(
+            self,
+            Rule::ComponentsKnown
+                | Rule::CompositionQuality {
+                    accepts_signed_supply: true,
+                    ..
+                }
+        )
+    }
+
     /// Whether judging under this rule reads the licences of an artefact's components.
     pub fn judges_licences(&self) -> bool {
         match self {

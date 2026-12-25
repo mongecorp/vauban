@@ -215,6 +215,29 @@ impl ArtefactAttachments for PostgresPlacements {
             .collect()
     }
 
+    async fn referring_to(&self, digest: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        let referring = sqlx::query_scalar!(
+            r#"SELECT DISTINCT referring.digest
+                 FROM artefact AS subject
+                 JOIN manifest ON manifest.artefact_id = subject.id
+                 JOIN referrer ON referrer.repository_id = manifest.repository_id
+                              AND referrer.subject_digest = subject.digest
+                 JOIN artefact AS referring ON referring.id = referrer.artefact_id
+                WHERE subject.digest = $1
+                ORDER BY referring.digest
+                LIMIT $2"#,
+            digest.to_string(),
+            i64::try_from(MOST_ATTACHMENTS).map_err(unavailable)?,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        referring
+            .iter()
+            .map(|digest| digest.parse().map_err(unavailable))
+            .collect()
+    }
+
     async fn are_to_ask(&self, digest: &Digest, authority: Uuid) -> Result<bool, PlacementsError> {
         sqlx::query_scalar!(
             r#"SELECT EXISTS (

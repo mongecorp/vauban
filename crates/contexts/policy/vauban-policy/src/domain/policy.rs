@@ -154,6 +154,13 @@ impl Policy {
             .any(|authored| authored.rule.judges_attachments())
     }
 
+    /// Whether any rule judges an SBOM supplied for an artefact.
+    pub fn judges_supply(&self) -> bool {
+        self.rules
+            .iter()
+            .any(|authored| authored.rule.judges_supply())
+    }
+
     /// Whether some rule is disabled for a repository.
     pub fn exempts_repositories(&self) -> bool {
         self.rules.iter().any(|rule| !rule.disabled_for.is_empty())

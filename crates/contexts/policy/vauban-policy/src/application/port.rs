@@ -400,6 +400,17 @@ pub trait ProvenanceEvidence: Send + Sync {
         digest: &Digest,
         repository: &str,
     ) -> impl Future<Output = Result<bool, ProvenanceEvidenceError>> + Send;
+
+    /// Whether something referring to the artefact, an SBOM supplied for it among them, or what is
+    /// attached to that, is held and yet to be read. An adapter that reads referrers overrides it.
+    fn has_unread_referrers(
+        &self,
+        digest: &Digest,
+        repository: &str,
+    ) -> impl Future<Output = Result<bool, ProvenanceEvidenceError>> + Send {
+        let _ = (digest, repository);
+        async { Ok(false) }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
