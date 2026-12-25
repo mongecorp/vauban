@@ -157,11 +157,9 @@ where
         if !self.are_fetched(name, tag, &listed).await {
             return Ok(());
         }
-        for image in &awaited {
-            if !self.is_judged(repository, image).await {
-                tracing::info!(repository = %name, %tag, image = %image, "an image an upstream tag names is not judged yet; the tag stays");
-                return Ok(());
-            }
+        if !self.are_judged(repository, &awaited).await {
+            tracing::info!(repository = %name, %tag, image = %points, "what an upstream tag names is not all judged yet; the tag stays");
+            return Ok(());
         }
         if manifests.move_tag(name, tag, held, points).await? {
             trail.tag_followed_upstream(repository, tag, points).await;
@@ -244,24 +242,27 @@ where
         Some(listed.collect())
     }
 
-    /// Whether judging has finished with `digest` in `repository`, whatever it found.
-    async fn is_judged(&self, repository: &Repository, digest: &Digest) -> bool {
-        let held = HeldArtefact {
-            repository: repository.name().to_string(),
-            authority: repository.authority().as_uuid(),
-            digest: digest.to_string(),
-        };
-        match self.verdicts.of(&[held]).await {
-            Ok(states) => matches!(
-                states.first(),
-                Some(
+    /// Whether judging has finished with each of `images` in `repository`, whatever it found.
+    async fn are_judged(&self, repository: &Repository, images: &[Digest]) -> bool {
+        let held: Vec<HeldArtefact> = images
+            .iter()
+            .map(|image| HeldArtefact {
+                repository: repository.name().to_string(),
+                authority: repository.authority().as_uuid(),
+                digest: image.to_string(),
+            })
+            .collect();
+        match self.verdicts.of(&held).await {
+            Ok(states) => states.iter().all(|state| {
+                matches!(
+                    state,
                     VerdictState::Compliant
                         | VerdictState::NonCompliant
                         | VerdictState::Unevaluable
                 )
-            ),
+            }),
             Err(error) => {
-                tracing::warn!(%error, "the verdict of an image an upstream tag names could not be read");
+                tracing::warn!(%error, "the verdicts of what an upstream tag names could not be read");
                 false
             }
         }

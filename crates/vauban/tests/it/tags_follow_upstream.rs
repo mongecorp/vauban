@@ -256,3 +256,43 @@ async fn a_tag_on_an_index_moves_though_the_charts_it_lists_were_held_already() 
 
     assert!(follows_onto(&mirroring, &index).await);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_refresh_has_every_artefact_a_tag_waits_for_judged() {
+    let mut upstream = Upstream::default();
+    let held = chart(&mut upstream);
+    tagged_an_index_of(&mut upstream, &[&held]);
+    let next = [chart(&mut upstream), chart(&mut upstream)];
+    let mirroring = Mirroring::of(upstream, &OwnSigstore::new()).await;
+    without_enforcing(&mirroring).await;
+    mirroring.pulled("1.0");
+    held_and_read(&mirroring, &held).await;
+    for chart in &next {
+        held_and_read(&mirroring, chart).await;
+    }
+    tagged_an_index_of(
+        &mut mirroring
+            .upstream
+            .lock()
+            .expect("no spec panics holding it"),
+        &[&next[0], &next[1]],
+    );
+    an_hour_goes_by(&mirroring).await;
+
+    mirroring.pulled("1.0");
+
+    assert!(is_judged_at_last(&mirroring, &digest_of(&next[0])).await);
+    assert!(is_judged_at_last(&mirroring, &digest_of(&next[1])).await);
+}
+
+/// Whether a verdict is kept for `digest` in the remote within 15 s.
+async fn is_judged_at_last(mirroring: &Mirroring, digest: &str) -> bool {
+    let asked = Instant::now();
+    while asked.elapsed() < Duration::from_secs(15) {
+        if is_judged(mirroring, digest).await {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
+}
