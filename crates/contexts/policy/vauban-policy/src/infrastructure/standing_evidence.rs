@@ -79,16 +79,13 @@ where
             .referring_to(digest)
             .await
             .map_err(unavailable)?;
-        let is_supply_unread = self.supply.is_any_unread(&referring).await;
-        if is_supply_unread.map_err(unavailable)? {
-            return Ok(true);
-        }
         for referrer in &referring {
             if self.has_unread_attachments(referrer, repository).await? {
                 return Ok(true);
             }
         }
-        Ok(false)
+        let is_supply_unread = self.supply.is_any_unread(&referring).await;
+        is_supply_unread.map_err(unavailable)
     }
 }
 

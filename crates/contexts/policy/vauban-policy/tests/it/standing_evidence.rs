@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use uuid::Uuid;
 use vauban_policy::application::port::{Evidence, ProvenanceEvidence};
 use vauban_policy::infrastructure::StandingEvidence;
@@ -349,4 +352,39 @@ async fn an_artefact_has_no_unread_referrers_once_an_sbom_referring_to_it_and_it
     };
 
     assert!(!has_unread_referrers(evidence).await);
+}
+
+/// The SBOM's signature, read the moment it is asked of, provenance having told composition of it.
+struct SettledWhenAsked(Arc<AtomicBool>);
+
+impl AttachmentsReading for SettledWhenAsked {
+    async fn is_any_unread(&self, _: &[Digest]) -> Result<bool, ReadModelError> {
+        self.0.store(true, Ordering::SeqCst);
+        Ok(false)
+    }
+}
+
+/// Composition, still to take the change of the SBOM's provenance into account once told of it.
+struct ToldOfTheChange(Arc<AtomicBool>);
+
+impl SupplyReading for ToldOfTheChange {
+    async fn is_any_unread(&self, _: &[Digest]) -> Result<bool, UnreadSupply> {
+        Ok(self.0.load(Ordering::SeqCst))
+    }
+}
+
+#[tokio::test]
+async fn an_artefact_has_unread_referrers_while_composition_takes_in_an_sbom_s_signature_read_meanwhile()
+ {
+    let told = Arc::new(AtomicBool::new(false));
+    let evidence = StandingEvidence {
+        signatures: Nothing,
+        provenances: Nothing,
+        indexes: NoIndexes,
+        attachments: ReferredToByAnSbom,
+        reading: SettledWhenAsked(told.clone()),
+        supply: ToldOfTheChange(told),
+    };
+
+    assert!(has_unread_referrers(evidence).await);
 }
