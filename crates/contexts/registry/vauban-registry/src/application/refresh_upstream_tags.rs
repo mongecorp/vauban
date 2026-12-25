@@ -41,7 +41,7 @@ pub async fn ask_tag_refresh(
     let Ok(tag) = reference.parse::<TagName>() else {
         return;
     };
-    if repository.rules().is_immutable {
+    if repository.are_tags_immutable() {
         return;
     }
     if let Err(error) = manifests
@@ -102,7 +102,7 @@ where
         let (Some(interval), Some(upstream)) = (self.interval, repository.fetches_from()) else {
             return Ok(None);
         };
-        if repository.rules().is_immutable {
+        if repository.are_tags_immutable() {
             return Ok(None);
         }
         let name = repository.name();

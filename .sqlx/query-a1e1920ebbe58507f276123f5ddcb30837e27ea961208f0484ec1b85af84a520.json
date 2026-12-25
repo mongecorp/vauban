@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT is_enforcement_enabled, is_retired FROM repository WHERE id = $1",
+  "query": "SELECT is_enforcement_enabled, is_retired, is_immutable FROM repository WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "is_retired"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "is_immutable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "is_immutable"
+          }
+        }
       }
     ],
     "parameters": {
@@ -33,8 +44,9 @@
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "6cbf2a802a61c232de71ced6c018f00c0c085adec0558a446d7de4f247cdc23e"
+  "hash": "a1e1920ebbe58507f276123f5ddcb30837e27ea961208f0484ec1b85af84a520"
 }
