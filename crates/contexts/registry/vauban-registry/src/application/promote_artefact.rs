@@ -234,6 +234,7 @@ impl<M: Manifests, D: JsonDocuments> Copies<'_, M, D> {
             references: kept.references,
             lists: kept.lists,
             has_attachments_to_ask: false,
+            is_pulled_through: false,
             pushed_by: self.actor,
         }
     }

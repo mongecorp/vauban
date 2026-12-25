@@ -265,6 +265,7 @@ impl MavenFiles for PostgresMavenFiles {
                 digest: row.digest,
                 media_type: MAVEN_JAR.to_owned(),
                 pushed_by: Some(row.deployed_by.to_string()),
+                is_pulled_through: false,
                 held_as: Some(HeldAs::maven(
                     &row.group_id,
                     &row.artifact_id,
@@ -369,6 +370,7 @@ async fn hold(transaction: &mut PgConnection, file: &HeldMavenFile) -> Result<()
             digest,
             media_type: MAVEN_JAR.to_owned(),
             pushed_by: Some(file.deployed_by.as_uuid().to_string()),
+            is_pulled_through: false,
             held_as: Some(HeldAs::maven(
                 &file.coordinates.group,
                 &file.coordinates.artifact,

@@ -41,7 +41,16 @@ const ATTESTATIONS_AND_SBOMS: [&str; 5] = [
     "application/spdx",
 ];
 
+/// How the types of an SBOM start.
+const SBOMS: [&str; 2] = ["application/vnd.cyclonedx", "application/spdx"];
+
 impl Referrer {
+    /// Whether it says it is an SBOM, which a signature of its own may vouch for.
+    pub fn is_sbom(&self) -> bool {
+        let artifact_type = self.artifact_type.as_deref().unwrap_or_default();
+        SBOMS.iter().any(|kind| artifact_type.starts_with(kind))
+    }
+
     pub fn kind(&self) -> ReferrerKind {
         let artifact_type = self.artifact_type.as_deref().unwrap_or_default();
         let starts_as = |types: &[&str]| types.iter().any(|kind| artifact_type.starts_with(kind));

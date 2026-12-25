@@ -856,6 +856,7 @@ async fn record(
         digest: manifest.digest.to_string(),
         media_type: manifest.media_type.clone(),
         pushed_by: Some(manifest.pushed_by.as_uuid().to_string()),
+        is_pulled_through: manifest.is_pulled_through,
         held_as: None,
     };
     vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
@@ -1214,6 +1215,7 @@ impl UncomposedManifests for PostgresManifests {
                 digest: row.digest,
                 media_type: row.media_type,
                 pushed_by: None,
+                is_pulled_through: false,
                 held_as: None,
             })
             .collect())

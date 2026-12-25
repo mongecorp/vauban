@@ -139,6 +139,8 @@ struct Judge {
     judgement: Judgement,
     keeping_in: Option<Arc<Cache>>,
     asked: AtomicUsize,
+    /// Whether what is still to be read may meet every rule refusing the artefact.
+    has_unread: bool,
 }
 
 impl Judge {
@@ -147,6 +149,7 @@ impl Judge {
             judgement,
             keeping_in: None,
             asked: AtomicUsize::new(0),
+            has_unread: false,
         })
     }
 
@@ -155,6 +158,17 @@ impl Judge {
             judgement,
             keeping_in: Some(Arc::clone(cache)),
             asked: AtomicUsize::new(0),
+            has_unread: false,
+        })
+    }
+
+    /// Judges as told, once what is still to be read is of a kind the refusal it keeps judges.
+    fn reading_what_may_meet_its_refusal(judgement: Judgement) -> Arc<Self> {
+        Arc::new(Self {
+            judgement,
+            keeping_in: None,
+            asked: AtomicUsize::new(0),
+            has_unread: true,
         })
     }
 
@@ -191,6 +205,16 @@ impl JudgeArtefact for Judge {
             }
             Judgement::CannotReadItsInputs => Err(JudgingError("down".into())),
         }
+    }
+
+    async fn is_awaiting_reading(
+        &self,
+        _: &Verdict,
+        _: &str,
+        _: Uuid,
+        _: &Digest,
+    ) -> Result<bool, JudgingError> {
+        Ok(self.has_unread)
     }
 }
 
@@ -282,6 +306,64 @@ async fn refuses_a_pull_whose_cached_verdict_is_non_compliant_naming_the_rule_an
             denial.reference.as_str()
         )
     );
+}
+
+fn cached_refusal() -> Cache {
+    Cache::holding(Verdict::NonCompliant {
+        key: key(),
+        denial: Box::new(denial()),
+    })
+}
+
+#[tokio::test]
+async fn a_cached_refusal_awaiting_what_is_read_is_judged_again_before_it_answers() {
+    let cache = cached_refusal();
+    let judge = Judge::reading_what_may_meet_its_refusal(Judgement::Gives(Verdict::Compliant {
+        key: key(),
+    }));
+    assert_eq!(
+        pull_judged_by(Keys::Resolved, &cache, &judge).await,
+        PullDecision::Serve
+    );
+}
+
+#[tokio::test]
+async fn a_cached_refusal_awaiting_what_is_read_is_refused_as_being_evaluated_without_room_to_judge_it()
+ {
+    let cache = cached_refusal();
+    let judge = Judge::reading_what_may_meet_its_refusal(Judgement::Gives(Verdict::Compliant {
+        key: key(),
+    }));
+    let decision = gate(Keys::Resolved, &cache, Arc::clone(&judge))
+        .judging_at_most(0)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    assert_eq!(
+        (decision, judge.asked.load(Ordering::Relaxed)),
+        (PullDecision::RefuseUnjudged, 0)
+    );
+}
+
+#[tokio::test]
+async fn a_cached_refusal_awaiting_nothing_is_answered_without_room_to_judge() {
+    let cache = cached_refusal();
+    let decision = gate(Keys::Resolved, &cache, Judge::unused())
+        .judging_at_most(0)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    assert!(matches!(decision, PullDecision::Refuse(_)), "{decision:?}");
+}
+
+#[tokio::test]
+async fn a_cached_refusal_awaiting_what_is_read_answers_when_its_push_time_cannot_be_read() {
+    let cache = cached_refusal();
+    let judge = Judge::reading_what_may_meet_its_refusal(Judgement::Gives(Verdict::Compliant {
+        key: key(),
+    }));
+    let decision = gate(Keys::Resolved, &cache, judge)
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &Unreadable)
+        .await;
+    assert!(matches!(decision, PullDecision::Refuse(_)), "{decision:?}");
 }
 
 #[tokio::test]

@@ -226,6 +226,7 @@ async fn held_long_ago_without_a_config(registry: &Registry) -> String {
         references: Vec::new(),
         lists: Vec::new(),
         has_attachments_to_ask: false,
+        is_pulled_through: false,
         pushed_by: PrincipalId::SYSTEM,
     };
     PostgresManifests::new(registry.pool())
