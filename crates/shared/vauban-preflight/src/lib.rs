@@ -7,7 +7,10 @@ use sqlx::PgConnection;
 /// The roles the migrations grant to, created by whoever administers the database.
 pub const REQUIRED_ROLES: &[&str] = &["vauban_app", "vauban_audit_writer"];
 
-/// The schema the README creates for Vauban.
+const PREPARING_THE_DATABASE: &str =
+    "https://monge.build/vauban/docs/get-started/prerequisites#prepare-the-database";
+
+/// The schema the documentation creates for Vauban.
 const SCHEMA: &str = "vauban";
 
 /// One unmet prerequisite, and what the operator does about it.
@@ -73,7 +76,7 @@ async fn schema_gaps(connection: &mut PgConnection) -> Result<Vec<Gap>, sqlx::Er
     let missing = (!exists).then(|| Gap {
         prerequisite: format!("the schema {schema}"),
         remedy: format!(
-            "whoever administers the database runs CREATE SCHEMA {schema} AUTHORIZATION vauban_migration (README, Installing)"
+            "whoever administers the database runs CREATE SCHEMA {schema} AUTHORIZATION vauban_migration ({PREPARING_THE_DATABASE})"
         ),
     });
     let not_given = given.is_none().then(|| Gap {
@@ -145,7 +148,7 @@ async fn missing_roles(
         .map(|role| Gap {
             prerequisite: format!("the role {role}"),
             remedy: format!(
-                "whoever administers the database runs CREATE ROLE {role} LOGIN PASSWORD '…' (README, Installing)"
+                "whoever administers the database runs CREATE ROLE {role} LOGIN PASSWORD '…' ({PREPARING_THE_DATABASE})"
             ),
         })
         .collect())

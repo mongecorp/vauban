@@ -240,8 +240,8 @@ expect "remote tags that keep failing to refresh ask for a person" \
   "$(rule VaubanUpstreamTagsFailing) | .labels.severity" ticket
 expect "a full read cache never alerts" \
   'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.expr | test("evictions")) | .alert' ""
-expect "every alert points at its runbook line" \
-  'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.annotations.runbook_url == null) | .alert' ""
+expect "every alert points at its own steps in the documentation" \
+  'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.annotations.runbook_url != "https://monge.build/vauban/docs/operate/alerts#" + .alert) | .alert' ""
 expect "nothing is scraped unless asked" 'select(.kind == "PodMonitor") | .kind' "" \
   --set monitoring.podMonitor.enabled=false
   

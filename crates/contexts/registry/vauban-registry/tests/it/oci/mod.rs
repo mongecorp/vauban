@@ -1446,6 +1446,18 @@ impl Registry {
         self.access.asked.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// Applies `declarations` again, as a start reading a changed list.
+    pub async fn redeclared(&self, declarations: &[String]) {
+        let declared = declarations
+            .iter()
+            .map(|declaration| declaration.parse().expect("a valid declaration"))
+            .collect::<Vec<RepositoryDeclaration>>();
+        let repositories = PostgresRepositories::new(self.pool.clone());
+        declare_repositories(&repositories, &RecordingTrail::default(), &declared)
+            .await
+            .expect("the repositories are declared");
+    }
+
     async fn declaring_each(
         name: String,
         declarations: &[String],

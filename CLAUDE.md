@@ -36,7 +36,7 @@ points (`serve`, `work`, `maintain`, `migrate`), and the SPA in its own static w
 | an HTTP handler | `…/src/infrastructure/http/` of the context that answers it; `crates/adapters/vauban-api/` only assembles the routers and the spec |
 | how a context is wired — its settings, routes, subscriptions, upkeep | `crates/vauban/src/contexts/<ctx>`, called from the entry point that runs it: `serve.rs`, `work.rs`, `maintain.rs`, `migrate.rs` |
 | a crosscutting concern | `crates/shared/` — outbox and telemetry, nothing context-shaped |
-| an architecture rule | `crates/architecture/tests/rules.rs`, or `just crate-rules` if cross-crate |
+| an architecture rule | `crates/architecture/tests/it/rules.rs`, or `just crate-rules` if cross-crate |
 | a table | `migrations/`, forward-only and N-1 compatible |
 | a screen, a feature service, a wrapped primitive | `web/src/app/<feature>/` — named for the question asked, never for the context behind it |
 | a component a second feature needs | `web/src/app/shared/` — domain-aware, render-only, never fetches |

@@ -43,9 +43,34 @@ GatewayClass, which the cluster's Gateway controller brings: name yours in `gate
 Gateway you already run, name it in `gateway.parentRef` instead; on a cluster without the Gateway API,
 replace `gateway` by `ingress`, with the same `className`, `host` and `tlsSecret`.
 
-**1. Prepare PostgreSQL.** Create the three roles and the schema, as the repository's README
-shows under [Installing](https://github.com/mongecorp/vauban#installing). The migrate hook's
-preflight refuses to migrate until they are there, and names every gap at once.
+**1. Prepare PostgreSQL.** Whoever administers the database creates three login roles and one schema, once:
+
+| Role | Holds | Its URL goes in |
+| --- | --- | --- |
+| `vauban_migration` | owns the schema: the only role with DDL | `migrate.databaseSecret` |
+| `vauban_app` | reads and writes what each migration grants it, nothing more | `serve.databaseSecret` |
+| `vauban_audit_writer` | inserts and reads the audit record, and cannot change it | `registry.auditDatabaseSecret` |
+
+```sql
+CREATE ROLE vauban_migration    LOGIN PASSWORD '…';
+CREATE ROLE vauban_app          LOGIN PASSWORD '…';
+CREATE ROLE vauban_audit_writer LOGIN PASSWORD '…';
+
+CREATE SCHEMA vauban AUTHORIZATION vauban_migration;
+
+-- Vauban never names its schema in a query.
+ALTER ROLE vauban_migration    SET search_path = vauban;
+ALTER ROLE vauban_app          SET search_path = vauban;
+ALTER ROLE vauban_audit_writer SET search_path = vauban;
+
+GRANT USAGE ON SCHEMA vauban TO vauban_app;
+```
+
+The audit writer gets its access from the migration that creates the audit record. An operator that creates
+roles for you, such as CloudNativePG, can create the three with their passwords, but not set their
+`search_path` or grant on the schema: run those statements once, as a superuser, after it has.
+
+The migrate hook's preflight refuses to migrate until all of it is there, and names every gap at once.
 
 **2. Create the Secrets.** Each database Secret holds that role's URL under the key `uri`; add
 `?sslmode=verify-full` to check the server's certificate:
@@ -74,11 +99,17 @@ kubectl -n vauban create secret generic vauban-token-signing \
 kubectl -n vauban create secret generic vauban-s3 \
   --from-literal=access-key-id=… --from-literal=secret-access-key=…
 
+# Only if the registry asks you to sign in: what the cluster pulls the images with, named in imagePullSecrets.
+kubectl -n vauban create secret docker-registry ghcr-pull \
+  --docker-server=ghcr.io --docker-username=… --docker-password=…
+
 # The certificate the Gateway presents, unless a cert-manager Certificate writes this Secret.
 kubectl -n vauban create secret tls vauban-tls --cert=tls.crt --key=tls.key
 ```
 
-**3. Verify the chart.** It is signed keyless by the repository's `ci` workflow:
+**3. Verify the chart,** after `helm registry login ghcr.io` if the registry asks you to sign in, here and in step 4.
+Argo CD reads the chart with a repository Secret of its own instead. The chart is signed keyless by the
+`ci` workflow of Vauban's repository:
 
 ```sh
 cosign verify \
@@ -88,7 +119,7 @@ cosign verify \
 ```
 
 The images verify the same way, and everything verifies offline too:
-[Verifying what you install](https://github.com/mongecorp/vauban#verifying-what-you-install).
+[Verifying what you install](#verifying-what-you-install).
 
 **4. Install.** Take the example, replace every `example.com` and the store's settings with
 your own, and declare your repositories in `registry.repositories`: a declaration with the
@@ -124,6 +155,169 @@ kubectl -n vauban create job first-advisories --from=cronjob/vauban-maintain
 kubectl -n vauban wait --for=condition=complete job/first-advisories --timeout=30m &&
   kubectl -n vauban delete job first-advisories
 ```
+
+## Verifying what you install
+
+Every image and chart that `main` or a version tag of Vauban's repository publishes is signed
+keyless by its `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as OCI referrers. The chart's
+SBOM names the images it installs, by digest. Each verifies with egress blocked, as CI checks after every
+publish, with cosign 3.1.7 or later and Sigstore's trusted root, here the one a release carries:
+
+```sh
+curl -fsSO https://raw.githubusercontent.com/mongecorp/vauban/v<version>/tests/release/trusted_root.json
+cosign verify --trusted-root trusted_root.json \
+  --certificate-identity-regexp '^https://github\.com/mongecorp/vauban/\.github/workflows/ci\.yml@refs/(heads/main|tags/v[0-9].*)$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  ghcr.io/mongecorp/vauban@sha256:…
+```
+
+`cosign verify-attestation`, with the same flags and `--type cyclonedx` or
+`--type slsaprovenance1`, checks the SBOM and the provenance. Offline, cosign still reads the
+referrers from a registry: copy the artefact with them (`oras copy --include-referrers`) into the mirror.
+
+`trusted_root.json` is Sigstore's public-good trusted root, as published in `sigstore/root-signing`
+(`targets/trusted_root.json`) on 2026-12-06. Its sha256 is
+`6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66`. Sigstore rotates it, and a later
+release carries the newer one.
+
+**SLSA Build Level 1, as built.** Provenance exists for every artefact, generated and signed by
+the `publish` or `release` job on a GitHub-hosted runner. Level 2 asks the build platform to
+generate it from the build itself: the job builds the images and signs the provenance, but the
+provenance is written by the job's own recipe, not by the platform.
+
+## Installing without a way out to the internet
+
+Carry in four things, from a machine that reaches the internet, then install by the
+[steps above](#installing) from what you carried. With
+[oras](https://oras.land) 1.5 or later, [cosign](https://github.com/sigstore/cosign) 3.1.7 or later and curl:
+
+**1. Gather,** signed in to the registry if it asks you to. The two images and the chart with their
+signatures, SBOMs and provenances, the root those signatures are checked against, and the advisories:
+
+```sh
+VERSION=1.0.0-rc.1
+for artefact in vauban:v$VERSION vauban-web:v$VERSION charts/vauban:$VERSION; do
+  oras copy --include-referrers "ghcr.io/mongecorp/$artefact" --to-oci-layout "$artefact"
+done
+curl -fsSO "https://raw.githubusercontent.com/mongecorp/vauban/v$VERSION/tests/release/trusted_root.json"
+for feed in Debian Alpine npm Maven; do
+  curl -fsS --create-dirs -o "feeds/$feed/all.zip" \
+    "https://osv-vulnerabilities.storage.googleapis.com/$feed/all.zip"
+done
+```
+
+Carry all it made to the other side: `vauban/`, `vauban-web/`, `charts/`, `trusted_root.json` and `feeds/`. The
+advisories aren't signed, so compare what `sha256sum feeds/*/all.zip` says on both sides.
+
+**2. Fill your registry,** on the other side, signed in to it if it asks you to, and verify there what you
+carried. If that registry is a Vauban, copy into a repository that doesn't enforce policy yet, read its
+enforcement preview, then turn enforcement on:
+
+```sh
+VERSION=1.0.0-rc.1
+REGISTRY=registry.example.com/mongecorp
+for artefact in vauban:v$VERSION vauban-web:v$VERSION charts/vauban:$VERSION; do
+  oras copy --include-referrers --from-oci-layout "$artefact" "$REGISTRY/$artefact"
+  cosign verify --trusted-root trusted_root.json \
+    --certificate-identity "https://github.com/mongecorp/vauban/.github/workflows/ci.yml@refs/tags/v$VERSION" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com "$REGISTRY/$artefact"
+done
+```
+
+**3. Prepare the namespace** by steps 1 and 2 [above](#installing). If your registry asks for a sign-in, keep one
+there for the cluster; if not, leave `imagePullSecrets` out below:
+
+```sh
+kubectl -n vauban create secret docker-registry vauban-pull \
+  --docker-server=registry.example.com --docker-username=… --docker-password=…
+```
+
+Then give the advisories a volume, larger if you name more feeds than these four. A pod of Vauban's own image
+copies them. As `feeds.yaml`:
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: vauban-feeds, namespace: vauban }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 2Gi } }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: feeds, namespace: vauban }
+spec:
+  securityContext: { runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532 }
+  imagePullSecrets: [{ name: vauban-pull }]
+  containers:
+    - name: feeds
+      image: registry.example.com/mongecorp/vauban:v1.0.0-rc.1
+      command: [sleep, infinity]
+      volumeMounts: [{ name: feeds, mountPath: /feeds }]
+  volumes: [{ name: feeds, persistentVolumeClaim: { claimName: vauban-feeds } }]
+```
+
+```sh
+kubectl apply -f feeds.yaml
+kubectl -n vauban wait --for=condition=Ready pod/feeds --timeout=5m
+kubectl -n vauban cp feeds/. feeds:/feeds
+kubectl -n vauban delete pod feeds
+```
+
+**4. Install** with the example, changed in three places: `image.registry` names your registry, with
+its sign-in, `mirrorClaim` takes the place of `source`, and no repository names a registry you can't reach:
+
+```yaml
+image:
+  registry: registry.example.com/mongecorp
+imagePullSecrets: [{ name: vauban-pull }]
+maintain:
+  advisories:
+    feeds: [Debian, Alpine, npm, Maven]
+    mirrorClaim: vauban-feeds
+```
+
+```sh
+helm upgrade --install vauban oci://registry.example.com/mongecorp/charts/vauban --version $VERSION \
+  --namespace vauban --values values.yaml
+kubectl -n vauban create job first-advisories --from=cronjob/vauban-maintain
+kubectl -n vauban wait --for=condition=complete job/first-advisories --timeout=30m &&
+  kubectl -n vauban delete job first-advisories
+```
+
+Then push an image: its findings are listed seconds later, and its verdict with them.
+
+**Keep it up to date.** Nothing renews by itself what you carried in:
+
+| What | When | How |
+| --- | --- | --- |
+| The advisories | as often as you want verdicts to follow them | gather every feed again and carry them in, then copy them all as below |
+| Vauban | at each release | steps 1, 2 and 4 with its version |
+| The trusted root of the signatures on your own images | when Sigstore changes it | [Renewing the trusted root](https://monge.build/vauban/docs/operate/trusted-root) |
+
+Copy the advisories while `maintain` is suspended, so that no run reads a file half copied. If a tool such as
+Argo CD keeps the cluster to what Git says, pause its sync first, as
+[for a backup](https://monge.build/vauban/docs/operate/backup-and-restore): it would undo the `suspend`.
+
+```sh
+kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":true}}'
+kubectl -n vauban get jobs   # wait for a maintain Job still running to end
+kubectl apply -f feeds.yaml
+kubectl -n vauban wait --for=condition=Ready pod/feeds --timeout=5m
+kubectl -n vauban cp feeds/. feeds:/feeds
+kubectl -n vauban delete pod feeds
+kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":false}}'
+```
+
+Vauban counts the age of the advisories from the newest one in your bundle, and warns you past a day. You carry a
+bundle in once a week? Set `maintain.advisories.staleAfterHours` to 192, eight days, and as much for
+`maximum_age_hours` if your policy has that rule
+([Advisory feeds](#advisory-feeds)).
+
+**What doesn't work there:** a remote repository over a registry you can't reach, which still serves what it
+already holds; an identity provider outside; signing by identity through the public Sigstore, so sign with a key
+that [your repositories trust](https://monge.build/vauban/docs/reference/signatures#trust); and the check of a new password against known
+leaks, unless `serve.breachedPasswordsUrl` names a copy you host.
 
 ## Advisory feeds
 
@@ -205,8 +399,7 @@ yours notices a stopped pod later, raise `stopDelaySeconds`, or a client may see
 during a rollout. Pods of a chart that has no `stopDelaySeconds` yet stop at once: the upgrade that replaces
 them may cut a few requests, so do it in a quiet moment.
 
-Back up first, as the repository's README shows under
-[Backing up and restoring](https://github.com/mongecorp/vauban#backing-up-and-restoring). To go back to
+[Back up first](https://monge.build/vauban/docs/operate/backup-and-restore). To go back to
 the release before, use `helm rollback`, or install its chart again, as a revert in Git does: the schema
 stays as it is. Each release's migrations keep the release just before it working, `maintain` included, and
 none earlier: going back further means restoring.
@@ -233,7 +426,7 @@ rule = { kind = "components_known" }
 
 Once every pod runs this release, push an SBOM of each artefact the preview would refuse, as its referrer,
 signed by a signer its repository trusts
-([how, for a chart](https://github.com/mongecorp/vauban#pushing-a-chart-with-helm)), or disable the rule
+([how, for a chart](https://monge.build/vauban/docs/use/oci/helm-charts#release)), or disable the rule
 for its repository, `charts` here. Where a licence rule is in force no SBOM stands in, so disable it
 there:
 
@@ -302,7 +495,7 @@ Before upgrading, look for such lines, and check that the two say all you mean f
 Retiring the remote no longer retires the path.
 
 The path goes on trusting whom the remote trusts to sign at the time of the upgrade. From then on
-[its trust](https://github.com/mongecorp/vauban#naming-whom-a-repository-trusts) is its own: a signer
+[its trust](https://monge.build/vauban/docs/reference/signatures#trust) is its own: a signer
 or a key withdrawn from the remote is withdrawn from the path apart. After upgrading, grant again under
 the path the waivers it needs, and name the path beside the remote in a rule's `disabled_for` where
 that rule is to be left out for both. If you want none of this for a path, take its line out before
@@ -449,21 +642,28 @@ registry:
       cluster:
         token:
           secret: vauban-pull
+  # If that registry asks you to sign in: the Secret the install pulls with, which the remote signs in with too.
+  upstreamCredentialsSecret:
+    name: ghcr-pull
+    key: .dockerconfigjson
 image:
   registry: vauban.example/vauban-images
 imagePullSecrets:
   - name: vauban-pull
+  - name: ghcr-pull
 ```
 
 The kubelet signs in as a service account granted `read` there, `cluster` here, which the same
 upgrade makes. It takes its token from the Secret the kubelet pulls with: make it before the upgrade,
-as [Tokens from a Secret](#tokens-from-a-secret) shows.
+as [Tokens from a Secret](#tokens-from-a-secret) shows. `upstreamCredentialsSecret` serves every remote: if
+others sign in too, name a Secret that holds all their registries.
 
 A node pulls an image only when it does not hold it yet, and while no `serve` pod is ready nothing
 answers that pull, Vauban's own included. Install from `ghcr.io/mongecorp` first and switch once
 `serve` is ready. An upgrade pulls through the pods it is about to replace, which keep serving
 until their replacements are ready. If `serve` is down on every node, point the chart back with
-`helm upgrade --reuse-values --set image.registry=ghcr.io/mongecorp`.
+`helm upgrade --reuse-values --set image.registry=ghcr.io/mongecorp`: `ghcr-pull`, kept beside
+`vauban-pull`, is what lets the nodes pull from there again.
 
 If Vauban refuses an image it needs itself, turn enforcement off on the **vauban-images** page: that
 takes effect at the next pull and needs no new pod. An upgrade whose new pods are refused leaves the
@@ -472,7 +672,7 @@ The denial the refused pull names says what to correct before turning enforcemen
 
 ### Requiring their signature and provenance
 
-This repository's `ci` workflow signs every image it publishes and attests its SLSA provenance.
+The `ci` workflow of Vauban's repository signs every image it publishes and attests its SLSA provenance.
 These steps have `vauban-images` serve no other. Trust and rules come first and enforcement last, so
 that nothing the install runs on is refused on the way.
 
@@ -485,8 +685,8 @@ that nothing the install runs on is refused on the way.
        - "vauban-images=ghcr.io/mongecorp;read=cluster;read=operator;set-policy=operator"
    ```
 
-2. Sign in to the API, up to where the policy is read, as "Writing a policy" in the project's README
-   shows. The steps below use its `session` file and `$VAUBAN`.
+2. [Sign in to the API](https://monge.build/vauban/docs/reference/api#sign-in). The steps below use its `session`
+   file and `$VAUBAN`.
 
 3. Trust the workflow for every release, and by name, after `--args`, what that leaves out: `main`
    if the install follows the charts published from it, and the tag of each pre-release it runs. Keep
@@ -663,7 +863,15 @@ applied, and the account's tokens are left as they are. Mend the Secret, then up
 ## Configuring
 
 Every value is described where it is set, in `values.yaml` (`helm show values
-oci://ghcr.io/mongecorp/charts/vauban`). What each setting does, the edge's prerequisites, the
-destinations Vauban connects to, and the alerts are in the repository's README, under
-[Installing](https://github.com/mongecorp/vauban#installing) and
-[Configuration](https://github.com/mongecorp/vauban#configuration).
+oci://ghcr.io/mongecorp/charts/vauban`). Beside it, `examples/` holds a first install, a policy showing every
+kind of rule, and a declaration of whom a repository trusts. The rest is in the documentation:
+
+| To read about | Go to |
+| --- | --- |
+| what each setting does | [Settings](https://monge.build/vauban/docs/reference/environment) |
+| the lines of `registry.repositories`, and who may do what | [Repositories](https://monge.build/vauban/docs/administer/repositories), [Rights](https://monge.build/vauban/docs/administer/rights) |
+| what the edge in front must provide, with Envoy Gateway and with an Ingress | [HTTPS and routing](https://monge.build/vauban/docs/operate/https-and-routing) |
+| where Vauban connects, a proxy, a company's certificate authority | [Outbound connections](https://monge.build/vauban/docs/operate/outbound-connections) |
+| how much disk PostgreSQL needs | [Database](https://monge.build/vauban/docs/operate/database#plan-the-room) |
+| the alerts, and what to do when one fires | [Alerts](https://monge.build/vauban/docs/operate/alerts) |
+| backing up and restoring | [Backup and restore](https://monge.build/vauban/docs/operate/backup-and-restore) |

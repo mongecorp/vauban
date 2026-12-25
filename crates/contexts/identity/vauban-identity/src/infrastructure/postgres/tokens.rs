@@ -77,6 +77,7 @@ impl Tokens for PostgresTokens {
             scope: terms.scope.clone(),
             expires_at: at(expires),
             revoked_at: None,
+            is_declared: false,
         }))
     }
 
@@ -84,7 +85,9 @@ impl Tokens for PostgresTokens {
         let rows = sqlx::query!(
             r#"SELECT id, name, kind,
                       EXTRACT(EPOCH FROM expires_at)::float8 AS "expires!",
-                      EXTRACT(EPOCH FROM revoked_at)::float8 AS revoked
+                      EXTRACT(EPOCH FROM revoked_at)::float8 AS revoked,
+                      is_declared AND first_expires_at IS NULL AND revoked_at IS NULL
+                        AND expires_at > now() AS "is_declared!"
                FROM token
                WHERE owner_id = $1
                ORDER BY created_at DESC"#,
@@ -106,6 +109,7 @@ impl Tokens for PostgresTokens {
                     scope: scope_of(row.id, &scopes)?,
                     expires_at: at(row.expires),
                     revoked_at: row.revoked.map(at),
+                    is_declared: row.is_declared,
                 })
             })
             .collect()

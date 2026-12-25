@@ -22,7 +22,7 @@ tests:
         exp_alerts: []
       - alertname: VaubanMaintainFailed
         eval_time: 2h10m
-        exp_alerts: [&failed { exp_labels: { severity: page }, exp_annotations: &failed_says { summary: "The last vauban maintain run failed, and none has succeeded since.", runbook_url: &runbook "https://github.com/mongecorp/vauban/blob/main/README.md#signals-and-alerts" } }]
+        exp_alerts: [&failed { exp_labels: { severity: page }, exp_annotations: &failed_says { summary: "The last vauban maintain run failed, and none has succeeded since.", runbook_url: "https://monge.build/vauban/docs/operate/alerts#VaubanMaintainFailed" } }]
 
   - name: the page stops once a later run succeeds, while the failed Job is still kept
     interval: 1m
@@ -75,7 +75,7 @@ tests:
         exp_alerts: []
       - alertname: VaubanMaintainOverdue
         eval_time: 4h20m
-        exp_alerts: [&overdue { exp_labels: { severity: page }, exp_annotations: { summary: "No vauban maintain run has succeeded for three of its schedule's intervals.", runbook_url: *runbook } }]
+        exp_alerts: [&overdue { exp_labels: { severity: page }, exp_annotations: { summary: "No vauban maintain run has succeeded for three of its schedule's intervals.", runbook_url: "https://monge.build/vauban/docs/operate/alerts#VaubanMaintainOverdue" } }]
 
   - name: a failed run whose Job is gone is overdue, as nothing else tells of it
     interval: 1m
@@ -128,7 +128,7 @@ tests:
         exp_alerts: []
       - alertname: VaubanServeFailing
         eval_time: 17m
-        exp_alerts: [&failing { exp_labels: { severity: page, protocol: oci }, exp_annotations: { summary: "serve keeps failing oci requests.", runbook_url: *runbook } }]
+        exp_alerts: [&failing { exp_labels: { severity: page, protocol: oci }, exp_annotations: { summary: "serve keeps failing oci requests.", runbook_url: "https://monge.build/vauban/docs/operate/alerts#VaubanServeFailing" } }]
       - alertname: VaubanServeFailing
         eval_time: 62m
         exp_alerts: []
@@ -245,7 +245,7 @@ tests:
         exp_alerts: []
       - alertname: VaubanPullsUnavailable
         eval_time: 17m
-        exp_alerts: [&unavailable { exp_labels: { severity: page }, exp_annotations: { summary: "Pulls that policy guards are refused, because serve cannot ask policy.", runbook_url: *runbook } }]
+        exp_alerts: [&unavailable { exp_labels: { severity: page }, exp_annotations: { summary: "Pulls that policy guards are refused, because serve cannot ask policy.", runbook_url: "https://monge.build/vauban/docs/operate/alerts#VaubanPullsUnavailable" } }]
       - alertname: VaubanPullsUnavailable
         eval_time: 62m
         exp_alerts: []
@@ -298,7 +298,7 @@ tests:
         exp_alerts: []
       - alertname: VaubanUpstreamTagsFailing
         eval_time: 80m
-        exp_alerts: [&tags_failing { exp_labels: { severity: ticket }, exp_annotations: { summary: "Refreshes of remote tags keep failing or being limited: those tags no longer follow their upstream.", runbook_url: *runbook } }]
+        exp_alerts: [&tags_failing { exp_labels: { severity: ticket }, exp_annotations: { summary: "Refreshes of remote tags keep failing or being limited: those tags no longer follow their upstream.", runbook_url: "https://monge.build/vauban/docs/operate/alerts#VaubanUpstreamTagsFailing" } }]
       - alertname: VaubanUpstreamTagsFailing
         eval_time: 160m
         exp_alerts: []
