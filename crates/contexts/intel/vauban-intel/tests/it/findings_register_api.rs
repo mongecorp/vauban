@@ -1,6 +1,8 @@
 //! `/api/findings`: the findings register, each advisory with the holdings it reaches, the released
 //! among them and those a waiver in force suppresses, a page at a time.
 
+use std::collections::HashSet;
+
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
@@ -10,8 +12,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_intel::application::port::{
-    AffectedComponent, FeedsAccessError, FindingsAccess, FindingsRegister, FoundAdvisory,
-    RegisterCursor, RegisterFilter, RegisterScope, RegisterTotal,
+    AffectedComponent, FeedsAccessError, FeedsNoLongerSynced, FindingsAccess, FindingsRegister,
+    FoundAdvisory, RegisterCursor, RegisterFilter, RegisterScope, RegisterTotal,
 };
 use vauban_intel::contract::{
     AdvisorySetUnavailable, BaseScore, CurrentAdvisorySet, FindingsUnavailable, Scoring,
@@ -163,6 +165,15 @@ impl CurrentAdvisorySet for Sets {
     }
 }
 
+/// Every feed is synced but one, named as the test says.
+struct NoLongerSynced(&'static str);
+
+impl FeedsNoLongerSynced for NoLongerSynced {
+    async fn no_longer_synced(&self) -> Result<HashSet<String>, FindingsUnavailable> {
+        Ok(HashSet::from([self.0.to_owned()]))
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -185,6 +196,7 @@ async fn get(
         Released,
         WaivedInApp,
         Sets,
+        NoLongerSynced("Alpine"),
         Session,
     ));
     let mut request = Request::get(uri);
@@ -233,6 +245,7 @@ async fn answers_each_advisory_with_the_holdings_it_reaches_the_released_and_the
             "advisories": [{
                 "advisory": "GHSA-7fh5-64p2-3v2j",
                 "feed": "GHSA",
+                "isFeedSynced": true,
                 "severity": "HIGH",
                 "isFixAvailable": true,
                 "affectedHoldings": 3,
@@ -488,4 +501,16 @@ async fn the_next_page_keeps_the_filters_asked_for() {
         ),
         "{next}"
     );
+}
+
+#[tokio::test]
+async fn an_advisory_of_a_feed_no_longer_synced_is_listed_as_such() {
+    let alpine = FoundAdvisory {
+        feed: "Alpine".to_owned(),
+        ..found("ALPINE-CVE-2026-1", None)
+    };
+
+    let body = read(vec![alpine], "/api/findings").await;
+
+    assert_eq!(body["advisories"][0]["isFeedSynced"], false);
 }

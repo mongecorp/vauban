@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE feed SET is_synced = NOT is_synced WHERE is_synced <> (name = ANY($1))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "43e5987446f2535341f4e0949ff62b8c3c8c6cfedbc2139dd6f10bdf5d75d47e"
+}

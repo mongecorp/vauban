@@ -102,6 +102,40 @@ async fn audited(database: &OwnDatabase) -> Vec<(String, String, String)> {
     named
 }
 
+/// The outcome of each decision a change to the install's rights is audited under, in order.
+async fn outcomes(database: &OwnDatabase) -> Vec<String> {
+    let audit = PgPool::connect(&database.audit_url())
+        .await
+        .expect("the audit writer connects");
+    sqlx::query_scalar(
+        "SELECT outcome FROM audit_record WHERE code LIKE 'install_right_%' ORDER BY id",
+    )
+    .fetch_all(&audit)
+    .await
+    .expect("the audit writer reads the record")
+}
+
+#[tokio::test]
+async fn each_install_right_given_or_taken_back_is_recorded_as_permitted() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    people(&pool, &["ana", "ben"]).await;
+    applied(
+        &database,
+        &access_file(r#"{"install": {"administer": ["ana"], "set-policy": ["ben"]}}"#),
+    );
+
+    applied(
+        &database,
+        &access_file(r#"{"install": {"administer": ["ana"]}}"#),
+    );
+
+    assert_eq!(
+        outcomes(&database).await,
+        ["permitted", "permitted", "permitted"]
+    );
+}
+
 #[tokio::test]
 async fn the_access_file_names_who_administers_the_install_and_who_sets_its_policy() {
     let database = OwnDatabase::migrated().await;

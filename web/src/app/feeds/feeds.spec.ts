@@ -109,12 +109,12 @@ describe('Feeds', () => {
     expect(unset?.classList).toContain('text-muted-foreground');
   });
 
-  it('says no feed has synced yet before the first sync', async () => {
+  it('says no feed keeps the advisories up to date when none is synced', async () => {
     await served({ advisoryFeeds: ADVISORY_FEEDS, outboundDestinations: OUTBOUND });
 
     const fixture = await opened({ advisorySet: { version: 0 }, feeds: [] });
 
-    expect(text(fixture)).toContain('No feed has synced yet.');
+    expect(text(fixture)).toContain('No feed keeps the advisories up to date.');
   });
 
   it('names every outbound setting and where it leads, or that it is not set', async () => {

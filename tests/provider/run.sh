@@ -15,6 +15,7 @@ pid=""
 trap '[[ -n ${pid} ]] && kill ${pid} 2>/dev/null; "${COMPOSE[@]}" rm --stop --force dex >/dev/null 2>&1 || true' EXIT
 
 echo "→ Dex"
+just pulled dex >/dev/null
 "${COMPOSE[@]}" up -d --wait dex
 
 echo "→ serving on ${LISTEN}"

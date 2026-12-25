@@ -5,6 +5,7 @@ import { lucideCircleCheck, lucideCircleMinus } from '@ng-icons/lucide';
 import { DegradedBanners } from '@shared/degraded-banners';
 import { NoMatch } from '@shared/no-match';
 import { Refusal } from '@shared/refusal';
+import { noLongerSyncedSaid } from '@shared/feed';
 import { scoreSaid } from '@shared/score';
 import { severitySaid } from '@shared/severity';
 import { TableImports } from '@shared/table';
@@ -55,7 +56,7 @@ import { FindingsRegister } from './findings-register';
                 <a class="underline" [routerLink]="['/supply/advisories', advisorySet]"
                   >advisory set {{ advisorySet }}</a
                 >
-                · no feed has synced yet</ng-container
+                · no feed keeps the advisories up to date</ng-container
               >
             }
           </p>
@@ -120,6 +121,11 @@ import { FindingsRegister } from './findings-register';
                       } @else {
                         <span class="font-medium">{{ row.advisory }}</span>
                         <span class="text-muted-foreground block text-xs"> {{ row.feed }}</span>
+                      }
+                      @if (!row.isFeedSynced) {
+                        <span class="text-muted-foreground block text-xs">{{
+                          noLongerSyncedSaid(row.feed)
+                        }}</span>
                       }
                       @if (row.firstFoundIn && row.firstFoundIn === register.advisorySet()) {
                         <span class="mt-1 block w-fit rounded border px-1.5 text-xs" i18n>
@@ -227,6 +233,7 @@ import { FindingsRegister } from './findings-register';
 export class Findings implements OnInit {
   protected readonly register = inject(FindingsRegister);
   protected readonly placeholders = [1, 2, 3, 4, 5];
+  protected readonly noLongerSyncedSaid = noLongerSyncedSaid;
   protected readonly scoreSaid = scoreSaid;
   protected readonly severitySaid = severitySaid;
   protected readonly locale = inject(LOCALE_ID);

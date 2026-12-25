@@ -22,6 +22,8 @@ feeds() { "${compose[@]}" config --format json | jq -r .services.advisories.envi
   fail "VAUBAN_ADVISORY_FEEDS does not choose the feeds it downloads"
 echo "→ downloads Alpine's advisories, or the feeds VAUBAN_ADVISORY_FEEDS names"
 
+for service in postgres garage; do just pulled "${service}" >/dev/null; done
+
 access_of() {
   "${compose[@]}" config --format json |
     jq -r --arg service "$1" '.services[$service] | "\(.environment.VAUBAN_ACCESS_FILE // "") \([.configs[]?.target] | join(","))"'

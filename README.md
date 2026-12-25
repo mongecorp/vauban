@@ -159,7 +159,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `web-licences <report> <exceptions>` · `web-licences-test` | each package of a `pnpm licenses list --json` report under a licence `deny.toml` does not allow, unless `exceptions` names it under exactly that licence; `web-licence-check` runs it on `web/` with `web/licence-exceptions.json`. Run by `ci` |
 | `hooks-test` | the pre-commit hook refuses a commit when gitleaks is missing, passes a clean one, and `VAUBAN_SKIP_HOOKS` still bypasses it. Run by `ci` |
 | `empty-outbox-test` | `empty-outbox` refuses any database but the `just up` one before psql runs, and empties that one's outbox, which `test` starts from. Run by `ci` |
-| `image <name>` · `images-test` | an image the gates or the release run, read from `deploy/ci/compose.yaml`, where Dependabot bumps it; every image they pull carries its tag and digest, and none is named elsewhere. Run by `ci` |
+| `image <name>` · `pulled <name>` · `images-test` | an image the gates, the release or the local services run, read from the compose files Dependabot bumps; the same once it is held here, pulled again when the registry cuts the connection, which is how every suite asks for it; every image they pull carries its tag and digest, and none is named elsewhere. Run by `ci` |
 | `pg-floor` | the oldest PostgreSQL major supported, read from the same file; CI runs the gates against it |
 
 `web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e` — see [web/README.md](./web/README.md).
@@ -1089,7 +1089,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_PULLS_WAITING_AT_ONCE` | `serve` | How many pulls each `serve` holds so at once, 64 by default; one more is answered that 503 at once. `vauban_pulls_waiting` counts those held. `registry.pullsWaitingAtOnce` in the chart |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, and an untagged manifest nothing lists stays out of retention's count, a day by default; `maintain.gcGraceSeconds` in the chart |
 | `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. A Java archive, deployed to a Maven repository or found in a layer, and a jar inside it, are read whole up to the package database size or 128 MiB, whichever is smaller. Everything one archive inflates is bounded by four times that, past which nothing of the archive is recorded. A larger jar in a layer leaves the image's composition partial, naming the outermost archive that holds it; a larger deployed jar is recorded unknown, so the default policy's `known-composition` rule refuses it. Not set by the chart |
-| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared |
+| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared, and what is known from a feed taken off the list still counts in verdicts |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
 | `VAUBAN_ADVISORY_STALE_AFTER_HOURS` | `serve` | How old, in hours, the advisories of the oldest feed may be before the Overview says so: 24 by default. The chart sets it from `maintain.advisories.staleAfterHours`, which `VaubanAdvisoryFeedStale` also waits for |
@@ -1161,13 +1161,21 @@ when it is next asked for, as long as its upstream still has it.
 
 A path below such a remote may have a line of its own, as
 `dockerhub/library/alpine=registry-1.docker.io/library/alpine;keep-last=5`. Everything about it is
-then its own, whether or not an image was held there first: who may do what in it is what its line, or
-its entry in the access declared apart, says, and whether policy is enforced, its retention and its
-quota are what its line says. What they leave out isn't taken from the remote, with two exceptions,
-for a path an image was held in before: a line silent on `enforce` leaves enforcement as it was, and
-the path goes on trusting [whom the remote trusted](#naming-whom-a-repository-trusts), which the list
-can't say. Both are taken when the line is added, or at the upgrade for a line already there, and are
-the path's own from then on: the remote's may change later without it.
+then its own, whether or not an image was held there first: who may do what in it is what its line,
+or its entry in the access declared apart, says, and whether policy is enforced, its retention and
+its quota are what its line says. What they leave out isn't taken from the remote, with two
+exceptions, both when the line is added, or at the upgrade for a path an image was held in:
+
+- A line silent on `enforce` takes what the remote's line says of it in the same list, or else what
+  the remote has. It never turns enforcement off for a path an image was held in.
+- The path trusts [whom the remote trusts](#naming-whom-a-repository-trusts), which the list can't
+  say. One no image was held in does so only when it names the upstream the remote's line gives it,
+  and trusts nobody otherwise.
+
+A path no image was held in takes neither when the nearest repository above it is a local or a
+virtual one, or a remote the list leaves out. Both are the path's own from then on: the remote's may
+change later without it. Each time the list is applied, the log names every path that doesn't
+enforce policy below a remote that does, unless its line says `enforce=off`.
 
 The path counts in no quota but its own, and is covered by the waivers granted under it, not by the
 remote's. Retiring the remote leaves it in service. Taking its own line away retires it, as any other
