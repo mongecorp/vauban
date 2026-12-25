@@ -144,7 +144,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `web-check <image>` | a vauban-web image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin. Run by `candidates` and before every promotion |
 | `scenarios <web-image> <backend-image> [playwright args]` | what a person does, against the images: serve and work from the backend image, and the SPA's web server, behind an edge split as the Ingress splits them, signed in for real, on a fresh install of their own; arguments go to Playwright, `--shard=1/2` included. After the run it prints what serve and work logged during each attempt that failed, a retried one included, with every setting's value masked. Run by `candidates` |
 | `sign <artefact> [source]` · `attest-provenance <artefact>` · `release-verify <artefact>` | sign a published artefact keyless with its CycloneDX SBOM (from `source`, the artefact itself unless named); attest this run's SLSA provenance for it; verify one with egress blocked |
-| `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused; `release-images` builds what it pushes, with no candidate and no cache a pull request writes. Run by `ci` and before every promotion, with `version-tag`'s refusals |
+| `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused, as is a chart without a signed SBOM attached; `release-images` builds what it pushes, with no candidate and no cache a pull request writes. Run by `ci` and before every promotion, with `version-tag`'s refusals |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's and walk the `scenarios` against both |
 | `version-tag <tag>` | refuse any name but `vX.Y.Z[-pre]`, before `release` puts it in a command |
 | `release-images <tag> <version>` | CI on `main` and on a version tag: build this tree's images, told their version and commit, and push them under `tag`, with the Actions cache, which pull requests read but never write |
@@ -721,7 +721,8 @@ public authorities; `SSL_CERT_DIR` keeps those of the image.
 ### Verifying what you install
 
 Every image and chart that `main` or a version tag publishes is signed keyless by this
-repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as OCI referrers.
+repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as OCI referrers. The chart comes
+with a signed SBOM naming the images it installs, by digest.
 Each verifies with egress blocked, as `just release-verify` checks after every publish. Use cosign 3.1.7
 or later, which that check runs:
 

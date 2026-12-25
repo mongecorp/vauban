@@ -363,7 +363,7 @@ sign artefact source=("registry:" + artefact):
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
     run() {
-      docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work --network host -v "$work:/work" -w /work -v "$PWD:/source:ro" \
+      docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work --network host -v "$work:/work" -w /work \
         -v "${DOCKER_CONFIG:-$HOME/.docker}:/docker:ro" -e DOCKER_CONFIG=/docker \
         -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN -e COSIGN_PASSWORD \
         ${RELEASE_PLAIN_HTTP:+-e SYFT_REGISTRY_INSECURE_USE_HTTP=true} "$@"
@@ -373,12 +373,35 @@ sign artefact source=("registry:" + artefact):
     syft=$({{ just_executable() }} pulled syft)
     cosign=$({{ just_executable() }} pulled cosign)
     subject="${artefact%:*}@$(run "$oras" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
-    run "$syft" scan "{{ source }}" -q -o cyclonedx-json=/work/sbom.json
+    case "{{ source }}" in
+      sbom:*) cp "{{ trim_start_match(source, "sbom:") }}" "$work/sbom.json" ;;
+      *) run "$syft" scan "{{ source }}" -q -o cyclonedx-json=/work/sbom.json ;;
+    esac
     signed=(--yes ${SIGNING_KEY:+--key signing.key --signing-config signing-config.json})
     signed+=(${RELEASE_PLAIN_HTTP:+--allow-http-registry})
     [[ -z "${SIGNING_KEY:-}" ]] || { cp "$SIGNING_KEY" "$work/signing.key"; cp "$SIGNING_CONFIG" "$work/signing-config.json"; }
     run "$cosign" sign "${signed[@]}" "$subject"
     run "$cosign" attest "${signed[@]}" --type cyclonedx --predicate sbom.json "$subject"
+    [[ "{{ source }}" == sbom:* ]] || exit 0
+    attached=$(run "$oras" attach ${RELEASE_PLAIN_HTTP:+--plain-http} --no-tty --format go-template='{{{{.digest}}' \
+      --artifact-type application/vnd.cyclonedx+json "$subject" sbom.json:application/vnd.cyclonedx+json)
+    {{ just_executable() }} served "${artefact%:*}@$attached" "$attached"
+    run "$cosign" sign "${signed[@]}" "${artefact%:*}@$attached"
+
+# The SBOM of the chart that installs the images pushed under `tag`: the two, by digest.
+chart-sbom tag chart_version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for name in vauban vauban-web; do
+      image="{{ REGISTRY }}/$name"
+      digest=$(docker buildx imagetools inspect --format '{{{{.Manifest.Digest}}' "$image:{{ tag }}")
+      jq -n --arg name "$image" --arg digest "$digest" --arg tag "{{ tag }}" '{
+        type: "container", name: $name, version: $digest,
+        purl: "pkg:oci/\($name | split("/") | last)@\($digest | @uri)?repository_url=\($name)&tag=\($tag)" }'
+    done | jq -s --arg version "{{ chart_version }}" '{
+      bomFormat: "CycloneDX", specVersion: "1.6", version: 1,
+      metadata: { component: { type: "application", name: "vauban", version: $version } },
+      components: . }'
 
 # Attests the SLSA provenance of this run for a published artefact, signed as this workflow.
 attest-provenance artefact:
@@ -603,7 +626,9 @@ promote tag chart_version: release-test (release-images tag chart_version) (web-
     done
     chart="{{ REGISTRY }}/charts/vauban:{{ chart_version }}"
     {{ just_executable() }} push-chart "dist/vauban-{{ chart_version }}.tgz" "$chart"
-    {{ just_executable() }} sign "$chart" "file:/source/dist/vauban-{{ chart_version }}.tgz"
+    sbom="dist/vauban-{{ chart_version }}.cdx.json"
+    {{ just_executable() }} chart-sbom "{{ tag }}" "{{ chart_version }}" > "$sbom"
+    {{ just_executable() }} sign "$chart" "sbom:$sbom"
     {{ just_executable() }} attest-provenance "$chart"
     {{ just_executable() }} release-verify "$chart"
 
