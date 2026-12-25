@@ -94,6 +94,14 @@ spec:
           annotations:
             summary: Pulls on enforcing repositories are served without a verdict, failing open.
             runbook_url: {{ $runbook }}
+        - alert: VaubanUpstreamTagsFailing
+          expr: |
+            sum(increase(vauban_upstream_tag_refreshes_total{ {{- $scraped -}} , outcome=~"failed|limited"}[15m])) > 0
+          for: 1h
+          labels: { severity: ticket }
+          annotations:
+            summary: "Refreshes of remote tags keep failing or being limited: those tags no longer follow their upstream."
+            runbook_url: {{ $runbook }}
         # Minutes that saw such a refusal, not refusals: few pulls are asked of a quiet install.
         - alert: VaubanPullsUnavailable
           expr: |
