@@ -65,13 +65,50 @@ pub async fn unsettled_among(
     .await?;
     Ok(owed
         .into_iter()
-        .map(|events| {
-            let settlement = if events.is_awaited {
-                Settlement::Awaited
-            } else {
-                Settlement::GivenUp
-            };
-            (events.digest, settlement)
-        })
+        .map(|events| (events.digest, settled(events.is_awaited)))
         .collect())
+}
+
+/// [`unsettled_among`] for the events of `topic` found by the artefact their payload names.
+pub async fn unsettled_about(
+    executor: impl PgExecutor<'_>,
+    topic: &str,
+    subscriber: &str,
+    artefacts: &[String],
+) -> Result<HashMap<String, Settlement>, OutboxError> {
+    let owed = sqlx::query!(
+        r#"SELECT asked.artefact AS "artefact!",
+                  bool_or(CASE WHEN d.is_opened THEN d.parked_at ELSE o.parked_at END IS NULL)
+                      AS "is_awaited!"
+           FROM unnest($3::text[]) AS asked(artefact)
+           CROSS JOIN LATERAL (
+             SELECT id, parked_at FROM outbox
+             WHERE topic = $1 AND payload ->> 'artefact' = asked.artefact
+             OFFSET 0
+           ) o
+           CROSS JOIN LATERAL (
+             SELECT count(*) > 0 AS is_opened, max(parked_at) AS parked_at,
+                    count(delivered_at) > 0 AS is_delivered
+             FROM outbox_delivery
+             WHERE event_id = o.id AND subscriber = $2
+           ) d
+           WHERE NOT d.is_delivered
+           GROUP BY asked.artefact"#,
+        topic,
+        subscriber,
+        artefacts,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(owed
+        .into_iter()
+        .map(|events| (events.artefact, settled(events.is_awaited)))
+        .collect())
+}
+
+fn settled(is_awaited: bool) -> Settlement {
+    match is_awaited {
+        true => Settlement::Awaited,
+        false => Settlement::GivenUp,
+    }
 }

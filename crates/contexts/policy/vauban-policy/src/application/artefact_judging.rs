@@ -132,6 +132,7 @@ where
                 .judged_again_if_read_since(verdict, repository, authority, digest, pushed_at, now)
                 .await;
         }
+        // Judged only for the kinds of the rules refusing it; its verdict is never answered.
         let reached = self
             .judged(
                 key.clone(),

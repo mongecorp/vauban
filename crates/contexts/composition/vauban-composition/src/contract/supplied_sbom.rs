@@ -67,8 +67,8 @@ pub trait SuppliedSboms: Send + Sync {
 
 /// How far composition is in reading what was pushed, the SBOMs supplied for an artefact among it.
 pub trait SupplyReading: Send + Sync {
-    /// Whether composition is yet to read one of `manifests`; one whose reading was given up on is
-    /// read.
+    /// Whether composition is yet to read one of `manifests`, or a change of its provenance; one
+    /// whose reading was given up on is read.
     fn is_any_unread(
         &self,
         manifests: &[Digest],

@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use vauban_outbox::Settlement;
+use vauban_provenance::contract::PROVENANCE_CHANGED;
 use vauban_registry::contract::{ARTEFACT_INGESTED, OCI_INDEX_TYPES};
 use vauban_storage::contract::Digest;
 
@@ -1033,12 +1034,17 @@ impl SupplyReading for PostgresCompositionRecords {
             return Ok(false);
         }
         let manifests: Vec<String> = manifests.iter().map(Digest::to_string).collect();
-        let unsettled =
+        let ingested =
             vauban_outbox::unsettled_among(&self.pool, ARTEFACT_INGESTED, COMPOSITION, &manifests)
                 .await
                 .map_err(unreadable)?;
-        Ok(unsettled
+        let revised =
+            vauban_outbox::unsettled_about(&self.pool, PROVENANCE_CHANGED, COMPOSITION, &manifests)
+                .await
+                .map_err(unreadable)?;
+        Ok(ingested
             .values()
+            .chain(revised.values())
             .any(|settlement| *settlement == Settlement::Awaited))
     }
 }
