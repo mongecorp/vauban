@@ -46,7 +46,7 @@ export class PolicyDraft implements OnDestroy {
   );
   readonly canSave = computed(() => !!this.inForce()?.affordances.save);
   /** A save just made, with the version it put in force where the policy could be read again. */
-  readonly saved = signal<{ version?: number } | undefined>(undefined);
+  readonly saved = signal<{ version?: number; isUnchanged?: boolean } | undefined>(undefined);
 
   /** Reads the policy in force; whether it was read. */
   async load(): Promise<boolean> {
@@ -118,9 +118,15 @@ export class PolicyDraft implements OnDestroy {
       return;
     }
     try {
-      await firstValueFrom(this.server.save(offered, this.draft(), `"${inForce.version}"`));
+      const unchanged = await firstValueFrom(
+        this.server.save(offered, this.draft(), `"${inForce.version}"`),
+      );
       this.dismiss();
       const isRead = await this.load();
+      if (unchanged) {
+        this.saved.set({ version: unchanged.version, isUnchanged: true });
+        return;
+      }
       this.saved.set(isRead ? { version: this.inForce()?.version } : {});
     } catch (refusal) {
       this.saveRefusal.set(problemOf(refusal));

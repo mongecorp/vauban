@@ -21,6 +21,7 @@ use crate::application::{
     AuthorNames, DraftImpact, DraftPreviewError, ReadableRefusals, author_names, authors_of,
     readable_refusals, undeclared_among,
 };
+use crate::domain::holds_comments;
 
 pub const POLICY_PREVIEWS: &str = "/api/policy-previews";
 pub const POLICY_PREVIEW: &str = "/api/policy-previews/{preview}";
@@ -104,6 +105,8 @@ pub struct PolicyPreviewView {
     is_superseded: bool,
     /// Still being judged, yet no page has been kept for a minute; counting may still resume.
     is_stalled: bool,
+    /// The draft holds comments, which the policy does not keep.
+    holds_comments: bool,
     links: PolicyPreviewLinks,
 }
 
@@ -158,6 +161,7 @@ impl PolicyPreviewView {
             is_complete: preview.is_complete,
             is_superseded: preview.is_superseded,
             is_stalled,
+            holds_comments: holds_comments(&preview.draft),
             links: PolicyPreviewLinks {
                 own: Affordance {
                     method: "GET",

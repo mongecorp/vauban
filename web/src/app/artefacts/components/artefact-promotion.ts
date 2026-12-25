@@ -101,7 +101,6 @@ export class ArtefactPromotion {
     return $localize`Promote into ${repository}:repository:`;
   }
 
-  /** What policy would say of a promotion, as one sentence. */
   /** What a preview of a promotion into `repository` foresees, in one sentence; nothing before one. */
   protected previewSaid(repository: string): string {
     const foreseen = this.previews()[repository];
@@ -128,6 +127,7 @@ export class ArtefactPromotion {
       : $localize`:@@promotion.missing-several:Promotion into ${to}:to: would be refused: it lists images that ${from}:from: does not hold.`;
   }
 
+  /** What policy would say of a promotion, as one sentence. */
   protected foreseenSaid(foreseen: PromotionPreviewView): string {
     const to = foreseen.to;
     if (foreseen.decision === 'promotable') {

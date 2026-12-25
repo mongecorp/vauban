@@ -73,7 +73,8 @@ pub use page_verdicts::PageVerdicts;
 pub use pending_asked_for::{PendingAskedFor, VERDICTS_WANTED_AT_ONCE};
 pub use policies_under_names::PoliciesUnderNames;
 pub use policy_change::{
-    PolicyChangeError, PolicyInForce, change_policy, policy_in_force, rules_inherited_by,
+    PolicyChangeError, PolicyInForce, PolicySaved, change_policy, policy_in_force,
+    rules_inherited_by,
 };
 pub use policy_text::{ImportError, export_policy, import_policy};
 pub use preview_pages::{FIRST_PREVIEW_PAGE, PREVIEW_PAGE, PreviewPages};

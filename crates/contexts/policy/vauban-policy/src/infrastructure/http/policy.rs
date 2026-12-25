@@ -20,8 +20,8 @@ use super::denials::{Affordance, Problem, caller, problem};
 use super::policy_previews::{DRAFT_LIMIT, POLICY_PREVIEWS};
 use crate::application::port::{InheritedPolicies, Policies, ReachedRepositories};
 use crate::application::{
-    AuthorNames, PolicyChangeError, PolicyInForce, author_names, authors_of, change_policy,
-    policy_in_force, rules_inherited_by,
+    AuthorNames, PolicyChangeError, PolicyInForce, PolicySaved, author_names, authors_of,
+    change_policy, policy_in_force, rules_inherited_by,
 };
 use crate::domain::{AuthoredRule, InvalidPolicy};
 
@@ -335,7 +335,8 @@ where
     params(("If-Match" = String, Header, description = "The ETag of the policy the draft was read over")),
     request_body(content = String, content_type = "text/plain", description = "The draft policy's text"),
     responses(
-        (status = 204, description = "The draft is in force, or already was; the ETag is the version in force"),
+        (status = 200, description = "The draft changes nothing the policy keeps: the version in force stays, and is the ETag", body = PolicyUnchangedView),
+        (status = 204, description = "The draft is in force as a new version, which is the ETag"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "The caller may not set policy", body = Problem, content_type = "application/problem+json"),
         (status = 412, description = "The policy changed since the draft was read", body = Problem, content_type = "application/problem+json"),
@@ -381,9 +382,23 @@ where
     )
     .await;
     match changed {
-        Ok(version) => (StatusCode::NO_CONTENT, [(header::ETAG, tagged(version))]).into_response(),
+        Ok(PolicySaved::Superseded(version)) => {
+            (StatusCode::NO_CONTENT, [(header::ETAG, tagged(version))]).into_response()
+        }
+        Ok(PolicySaved::Unchanged(version)) => (
+            [(header::ETAG, tagged(version))],
+            Json(PolicyUnchangedView { version }),
+        )
+            .into_response(),
         Err(error) => refusal(error),
     }
+}
+
+/// A draft that changes nothing the policy keeps, such as a comment: no version is made.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PolicyUnchangedView {
+    /// The version that stays in force.
+    version: i64,
 }
 
 /// The rules of the policy in force a repository inherits.

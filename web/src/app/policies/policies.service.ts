@@ -6,6 +6,7 @@ import { Observable } from 'rxjs';
 type Affordance = components['schemas']['Affordance'];
 type PolicyPreviewView = components['schemas']['PolicyPreviewView'];
 type PolicyView = components['schemas']['PolicyView'];
+type PolicyUnchangedView = components['schemas']['PolicyUnchangedView'];
 
 const TEXT = new HttpHeaders({ 'Content-Type': 'text/plain' });
 
@@ -29,8 +30,13 @@ export class PoliciesService {
   }
 
   /** `version` is the ETag of the policy the draft was read over. */
-  save(offered: Affordance, draft: string, version: string): Observable<void> {
-    return this.http.request<void>(offered.method, offered.href, {
+  /** Saves the draft; answers the version that stays in force when it changes nothing. */
+  save(
+    offered: Affordance,
+    draft: string,
+    version: string,
+  ): Observable<PolicyUnchangedView | null> {
+    return this.http.request<PolicyUnchangedView | null>(offered.method, offered.href, {
       body: draft,
       headers: TEXT.set('If-Match', version),
     });

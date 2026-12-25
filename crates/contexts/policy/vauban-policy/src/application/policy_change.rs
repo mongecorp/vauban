@@ -14,6 +14,14 @@ use super::port::{
 use super::undeclared_repositories::undeclared_among;
 use crate::domain::{AuthoredRule, InvalidPolicy, Policy};
 
+/// What saving a draft did, with the version in force after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PolicySaved {
+    Superseded(i64),
+    /// The draft changes nothing the policy keeps.
+    Unchanged(i64),
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum PolicyChangeError {
     #[error("the caller may not set policy")]
@@ -106,7 +114,7 @@ pub async fn change_policy(
     draft: &str,
     read: i64,
     at: OffsetDateTime,
-) -> Result<i64, PolicyChangeError> {
+) -> Result<PolicySaved, PolicyChangeError> {
     let Some(decision) = permitted(authorisation, caller).await? else {
         return Err(PolicyChangeError::Refused);
     };
@@ -117,7 +125,7 @@ pub async fn change_policy(
     let author = caller.principal().as_uuid().to_string();
     let changed = in_force.import(draft, &author, at)?;
     if changed == in_force {
-        return Ok(version);
+        return Ok(PolicySaved::Unchanged(version));
     }
     let superseding = policies.supersede(version, &changed).await?;
     let event = AuditEvent {
@@ -131,7 +139,7 @@ pub async fn change_policy(
         version: None,
     };
     audit.record(&decision, event).await?;
-    Ok(superseding)
+    Ok(PolicySaved::Superseded(superseding))
 }
 
 /// The decision permitting the caller to set the install's policy; none when their credential

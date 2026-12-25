@@ -80,7 +80,7 @@ async function saved(request: APIRequestContext, text: string): Promise<void> {
     },
     data: text,
   });
-  expect(put.status(), await put.text()).toBe(204);
+  expect([200, 204], await put.text()).toContain(put.status());
 }
 
 /** The policy found in force, put back once the scenarios here are done. */
