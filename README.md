@@ -737,6 +737,137 @@ the `publish` or `release` job on a GitHub-hosted runner. Level 2 asks the build
 generate it from the build itself: the job builds the images and signs the provenance, but the
 provenance is written by the job's own recipe, not by the platform.
 
+### Installing without a way out to the internet
+
+Carry in four things, from a machine that reaches the internet, then install by the
+[chart's guide](./deploy/chart/vauban/README.md#installing) from what you carried. With
+[oras](https://oras.land), [cosign](https://github.com/sigstore/cosign) and curl:
+
+**1. Gather,** signed in to the registry if it asks you to. The two images and the chart with their
+signatures, SBOMs and provenances, the root those signatures are checked against, and the advisories:
+
+```sh
+VERSION=1.0.0-rc.1
+for artefact in vauban:v$VERSION vauban-web:v$VERSION charts/vauban:$VERSION; do
+  oras copy --include-referrers "ghcr.io/mongecorp/$artefact" --to-oci-layout "$artefact"
+done
+curl -fsSO "https://raw.githubusercontent.com/mongecorp/vauban/v$VERSION/tests/release/trusted_root.json"
+for feed in Debian Alpine npm Maven; do
+  curl -fsS --create-dirs -o "feeds/$feed/all.zip" \
+    "https://osv-vulnerabilities.storage.googleapis.com/$feed/all.zip"
+done
+```
+
+Carry all it made to the other side: `vauban/`, `vauban-web/`, `charts/`, `trusted_root.json` and `feeds/`. The
+advisories aren't signed, so compare what `sha256sum feeds/*/all.zip` says on both sides.
+
+**2. Fill your registry,** on the other side, signed in to it if it asks you to, and verify there what you
+carried:
+
+```sh
+VERSION=1.0.0-rc.1
+REGISTRY=registry.example.com/mongecorp
+for artefact in vauban:v$VERSION vauban-web:v$VERSION charts/vauban:$VERSION; do
+  oras copy --include-referrers --from-oci-layout "$artefact" "$REGISTRY/$artefact"
+  cosign verify --trusted-root trusted_root.json \
+    --certificate-identity "https://github.com/mongecorp/vauban/.github/workflows/ci.yml@refs/tags/v$VERSION" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com "$REGISTRY/$artefact"
+done
+```
+
+**3. Prepare the namespace** by steps 1 and 2 of the chart's guide. If your registry asks for a sign-in, keep one
+there for the cluster; if not, leave `imagePullSecrets` out below:
+
+```sh
+kubectl -n vauban create secret docker-registry vauban-pull \
+  --docker-server=registry.example.com --docker-username=… --docker-password=…
+```
+
+Then give the advisories a volume, larger if you name more feeds than these four. A pod of Vauban's own image
+copies them. As `feeds.yaml`:
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: vauban-feeds, namespace: vauban }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 2Gi } }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: feeds, namespace: vauban }
+spec:
+  securityContext: { runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532 }
+  imagePullSecrets: [{ name: vauban-pull }]
+  containers:
+    - name: feeds
+      image: registry.example.com/mongecorp/vauban:v1.0.0-rc.1
+      command: [sleep, infinity]
+      volumeMounts: [{ name: feeds, mountPath: /feeds }]
+  volumes: [{ name: feeds, persistentVolumeClaim: { claimName: vauban-feeds } }]
+```
+
+```sh
+kubectl apply -f feeds.yaml
+kubectl -n vauban wait --for=condition=Ready pod/feeds --timeout=5m
+kubectl -n vauban cp feeds/. feeds:/feeds
+kubectl -n vauban delete pod feeds
+```
+
+**4. Install** with the guide's example, changed in three places: `image.registry` names your registry, with
+its sign-in, `mirrorClaim` takes the place of `source`, and no repository names a registry you can't reach:
+
+```yaml
+image:
+  registry: registry.example.com/mongecorp
+imagePullSecrets: [{ name: vauban-pull }]
+maintain:
+  advisories:
+    feeds: [Debian, Alpine, npm, Maven]
+    mirrorClaim: vauban-feeds
+```
+
+```sh
+helm upgrade --install vauban oci://registry.example.com/mongecorp/charts/vauban --version $VERSION \
+  --namespace vauban --values values.yaml
+kubectl -n vauban create job first-advisories --from=cronjob/vauban-maintain
+kubectl -n vauban wait --for=condition=complete job/first-advisories --timeout=30m &&
+  kubectl -n vauban delete job first-advisories
+```
+
+Then push an image: its findings are listed seconds later, and its verdict with them.
+
+**Keep it up to date.** Nothing renews by itself what you carried in:
+
+| What | When | How |
+| --- | --- | --- |
+| The advisories | as often as you want verdicts to follow them | gather every feed again and carry them in, then copy them all as below |
+| Vauban | at each release | steps 1, 2 and 4 with its version |
+| The trusted root of the signatures on your own images | when Sigstore changes it | [Renewing the trusted root](#renewing-the-trusted-root) |
+
+Copy the advisories while `maintain` is suspended, so that no run reads a file half copied:
+
+```sh
+kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":true}}'
+kubectl -n vauban get jobs   # wait for a maintain Job still running to end
+kubectl apply -f feeds.yaml
+kubectl -n vauban wait --for=condition=Ready pod/feeds --timeout=5m
+kubectl -n vauban cp feeds/. feeds:/feeds
+kubectl -n vauban delete pod feeds
+kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":false}}'
+```
+
+Vauban counts the age of the advisories from the newest one in your bundle, and warns you past a day. You carry a
+bundle in once a week? Set `maintain.advisories.staleAfterHours` to 192, eight days, and as much for
+`maximum_age_hours` if your policy has that rule
+([Advisory feeds](./deploy/chart/vauban/README.md#advisory-feeds)).
+
+**What doesn't work there:** a remote repository over a registry you can't reach, which still serves what it
+already holds; an identity provider outside; signing by identity through the public Sigstore, so sign with a key
+that [your repositories trust](#naming-whom-a-repository-trusts); and the check of a new password against known
+leaks, unless `serve.breachedPasswordsUrl` names a copy you host.
+
 ### Renewing the trusted root
 
 Signatures attached to images are verified offline, against a trusted root built into each release.
