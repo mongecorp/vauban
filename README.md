@@ -113,60 +113,6 @@ What it does not do yet:
 
 ## Getting started
 
-```bash
-just up             # PostgreSQL + Garage (S3), then migrate — the same path the chart's hook takes
-just serve          # cargo watch on the serve entry point
-just                # lint + test — what you run before pushing
-just ci             # every gate, exactly as CI runs it
-```
-
-Every recipe is in the justfile, and CI invokes these same names:
-
-| Recipe | What it does |
-| --- | --- |
-| `up` · `down` · `migrate` | the local services, their volumes, and the schema |
-| `serve` | `cargo watch` on the `serve` entry point |
-| `lint` | `cargo fmt --check`, clippy denying warnings, prettier over `web/src` |
-| `test` | `cargo test --workspace`, then the web unit suite, from an emptied `just up` outbox so no test waits behind what an earlier run left |
-| `budget` · `empty-outbox` | the latency budgets alone, one test at a time, after the `just up` database's outbox is emptied; any other database is refused. Among them, an image of a thousand Debian packages, pushed, matched against some 10,000 advisories and judged within a minute at the 95th percentile. Run by `ci` |
-| `budget-scale [artefacts]` | re-evaluation's budgets on a generated corpus of 500,000 artefacts, on a database emptied for it; only that size is the budget, and its corpus takes some 22 GB. Outside `ci`: the `scale` workflow runs it by hand on the branch it is dispatched against |
-| `ci-static` · `ci-test` · `ci-system` | the three parts `ci` is made of: the gates that check the tree, the test suites and budgets, and the system suites. CI runs each on its own runner, and its `gate` check passes only when all three do; `ci` runs `ci-system` on a `just up` database made afresh, as a runner's is |
-| `e2e` | Playwright: journeys and AXE. Starts its own dev server |
-| `api-spec` · `api-check` | regenerate `contract/`, then fail on drift or a breaking diff |
-| `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, nothing passed that the binary does not read; and when `maintain`'s alerts fire and stop, on series played to `promtool` |
-| `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
-| `licence-check` · `web-licence-check` · `crate-rules` | the EUPL boundary for the crates and for `web/`, and the dependency table below |
-| `conformance` · `oci-clients` · `npm-clients` · `gradle-clients` · `maven-clients` · `enforcement` · `airgap-test` | the OCI suite; podman and Helm pushing and pulling unmodified, podman refused an unsigned image and Helm an unsigned chart; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; Gradle publishing and resolving through its module metadata; mvn and Gradle deploying and resolving through a virtual repository unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
-| `acceptance` | what a team meets, with crane and docker against `serve` and `work`: a released image an advisory flips, its next promotion refused, and none of it read again from the store; a pull refused, answered 503 while it cannot be judged, then served once waived. It serves this checkout on the `just up` database, as `ci-system` runs it; it does not run against an install |
-| `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
-| `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on a `serve` pod that ended by itself, was evicted or restarted, and not on one the cluster deleted, and asks the cluster for nothing but that namespace's pods. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
-| `soak-masks <url>` · `soak-test` | what names an install — its hosts, its cluster's API server, their addresses — as the masks GitHub applies to a public log; and what `soak` fails on and never prints, against stubs, run by `ci` |
-| `web-check <image>` | a vauban-web image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin. Run by `candidates` and before every promotion |
-| `scenarios <web-image> <backend-image> [playwright args]` | what a person does, against the images: serve and work from the backend image, and the SPA's web server, behind an edge split as the Ingress splits them, signed in for real, on a fresh install of their own; arguments go to Playwright, `--shard=1/2` included. After the run it prints what serve and work logged during each attempt that failed, a retried one included, with every setting's value masked. Run by `candidates` |
-| `sign <artefact> [source]` · `attest-provenance <artefact>` · `release-verify <artefact>` | sign a published artefact keyless with its CycloneDX SBOM (from `source`, the artefact itself unless named); attest this run's SLSA provenance for it; verify one with egress blocked |
-| `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused, as is a chart without a signed SBOM attached; `release-images` builds what it pushes, with no candidate and no cache a pull request writes. Run by `ci` and before every promotion, with `version-tag`'s refusals |
-| `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's and walk the `scenarios` against both |
-| `version-tag <tag>` | refuse any name but `vX.Y.Z[-pre]`, before `release` puts it in a command |
-| `release-images <tag> <version>` | CI on `main` and on a version tag: build this tree's images, told their version and commit, and push them under `tag`, with the Actions cache, which pull requests read but never write |
-| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images` under the commit or the version, refused unless binary, images and chart name the same version (`versions-agree`), the chart pushed to GHCR, then all three signed and verified offline. A pull request's candidate is never promoted. Argo CD rolls out `main`'s. A version's release then gets its page, with the notes of `releases/` |
-| `release-notes <tag>` · `newer-than-released` | whether a tag has the notes it needs, asked before a release builds anything; and whether `main` went on above the last release, its charts and the contract compared with, run by `ci`. [Releasing](./CONTRIBUTING.md#releasing) says when to do what |
-| `prune-candidates` | nightly: delete candidate images nobody has pushed to for 14 days |
-| `secret-check [range]` | the commits in `range` scanned for a secret by gitleaks: every branch's by default, nightly; a pull request's own commits (`origin/main..HEAD`) in `ci` |
-| `secret-check-test` | what `secret-check` refuses and passes, against throwaway repositories. Run by `ci` |
-| `shell-check` | every shell script and git hook through shellcheck, warnings included. Run by `ci` |
-| `workflow-check` | every workflow through actionlint (what breaks it) and zizmor (what makes it unsafe). Run by `ci` |
-| `advisory-summary <report> <main-lock>` · `advisory-summary-test` | each advisory or yanked release a cargo deny report flags, and whether `main`'s lock already holds that version: the advisory database's news, not the diff's. `licence-check` writes it to the job summary when it fails. Run by `ci` |
-| `web-licences <report> <exceptions>` · `web-licences-test` | each package of a `pnpm licenses list --json` report under a licence `deny.toml` does not allow, unless `exceptions` names it under exactly that licence; `web-licence-check` runs it on `web/` with `web/licence-exceptions.json`. Run by `ci` |
-| `hooks-test` | the pre-commit hook refuses a commit when gitleaks is missing, passes a clean one, and `VAUBAN_SKIP_HOOKS` still bypasses it. Run by `ci` |
-| `empty-outbox-test` | `empty-outbox` refuses any database but the `just up` one before psql runs, and empties that one's outbox, which `test` starts from. Run by `ci` |
-| `image <name>` · `pulled <name>` · `images-test` | an image the gates, the release or the local services run, read from the compose files Dependabot bumps; the same once it is held here, pulled again when the registry cuts the connection, which is how every suite asks for it; every image they pull carries its tag and digest, and none is named elsewhere. Run by `ci` |
-| `pg-floor` | the oldest PostgreSQL major supported, read from the same file; CI runs the gates against it |
-
-`web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e` — see [web/README.md](./web/README.md).
-
-Three roles, not one: `deploy/local/initdb/` creates them, and only `vauban_migration` holds
-DDL. `just migrate` runs the binary, not the sqlx CLI, so CI proves the path production takes.
-
 ### Try it on your machine
 
 With Docker and Docker Compose, this builds Vauban from this repository and starts it, with a first
@@ -230,10 +176,6 @@ docker compose -f deploy/try/compose.yaml down -v
 
 Remove its volumes together, as `down -v` does, or not at all: new passwords beside the database
 kept from before leave Vauban unable to sign in to it.
-
-Working on the code needs more: `cargo-watch` for `just serve`, `gitleaks` for the commit hook,
-and `sqlx-cli`, `cargo-deny`, `oasdiff` and `helm` for the gates. The devcontainer in
-`.devcontainer/` has every one of them.
 
 ## Installing
 
@@ -1932,115 +1874,10 @@ publishing {
 }
 ```
 
-## Layout
-
-The tree carries the architecture twice. Read it from the top and it is the **system**: one
-image, four entry points by subcommand — `serve` (registry protocols and the API; the SPA has an
-image of its own), `work` (outbox consumer — extraction, verification, matching), `maintain` (feed
-sync, GC, retention, lapsed waivers, sessions and audit partitions), `migrate` (forward-only, N-1 compatible, run as a Helm hook). Descend into a
-context and it is the **software**: four modules, one hexagon, no exceptions. A directory that
-does not answer to one of those two readings does not belong.
-
-```
-crates/
-├─ contexts/             registry · storage · composition · provenance · intel · policy · ecosystem · identity
-│  └─ <ctx>/vauban-<ctx>/src/
-│     ├─ contract/       all another context may import — types and events, and nothing else
-│     ├─ domain/         entities, value objects, domain services. No I/O, no framework
-│     ├─ application/    use cases, in-ports and out-ports
-│     └─ infrastructure/ out-port implementations: sqlx, object storage, HTTP clients
-├─ shared/               vauban-outbox · vauban-telemetry — crosscutting, and not contexts
-├─ adapters/             vauban-api (axum + utoipa) · vauban-federation.
-│                        Only the binary may depend on either
-├─ architecture/         the rules below, as tests
-└─ vauban/src/           the binary and the composition root, the only crate that chooses an
-                         adapter: one file per subcommand, one module per context
-contract/                openapi.json generated from the axum handlers, plus the generated
-                         TypeScript client. Committed, diff-checked, never hand-edited
-migrations/              sqlx, forward-only, N-1 compatible. Embedded in the binary
-web/                     the SPA — its own pnpm workspace and its own image
-├─ src/styles.css        the design tokens, light and dark. The only place they are defined
-├─ libs/ui/              vendored spartan primitives — never edited, regenerable
-└─ e2e/                  journeys, and AXE over every route. Mandatory
-tests/
-├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
-├─ conformance/run.sh    the OCI suite: pull, push, content discovery and content management
-├─ enforcement/run.sh    a refused pull and an outage, as docker and crane tell them apart
-├─ gradle-clients/run.sh Gradle publishing a library of two variants and resolving the one its module metadata names
-├─ maven-clients/run.sh  mvn and Gradle deploying and resolving through a virtual repository, unmodified
-├─ npm-clients/run.sh    npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified
-├─ oci-clients/run.sh    podman and Helm pushing and pulling unmodified, each refused what is unsigned
-└─ support/serve.sh      serves the binary for the suites that drive it from outside
-deploy/
-├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
-├─ ci/compose.yaml       the images the gates and the release run, pinned where Dependabot bumps them
-└─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
-justfile                 every gate. CI invokes these recipes and adds no logic of its own
-releases/                the notes of each release, written before its tag
-deny.toml                the licence boundary, as cargo-deny reads it
-osv-scanner.toml         the advisories deny.toml accepts, as OSV scanners read them; web/ has its own
-.sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
-rust-toolchain.toml      the pinned toolchain — one version, local and CI
-.claude/cloud-setup.sh   the tools a Claude Code cloud session needs, as its environment's setup script
-Dockerfile               the backend image: one binary, four entry points
-web/Dockerfile           the SPA's image: the static bundle behind an unprivileged nginx
-```
-
-A module is a bounded context, and hexagonal is what happens *inside* one: the domain
-implements in-ports and calls out-ports, infrastructure implements them, and the composition
-root is the only place that picks an implementation. Contexts stay few and coarse; the rules
-that keep them honest are checked rather than documented.
-
-Between crates, from `cargo metadata` — `just crate-rules`:
-
-| Bucket | May depend on | May **not** depend on |
-| --- | --- | --- |
-| `contexts/*` | `contexts/*`, `shared/*` | `adapters/*` |
-| `shared/*` | `shared/*` | everything else |
-| `adapters/*` | `shared/*`, any `*-contract` | a context's own crate |
-| `vauban` (bin) | everything | — |
-
-Inside a crate, from the source — `cargo test -p vauban-architecture`:
-
-| Rule | Fails when |
-| --- | --- |
-| Domain purity | `contract`, `domain` or `application` names `sqlx`, `axum`, `reqwest`, `hyper`, `tower`, `utoipa` — or performs I/O |
-| Ports only | the domain imports anything from `application` but `port`, or anything from `infrastructure` |
-| Layer direction | the application imports infrastructure |
-| Contract purity | a contract imports a domain, an application or an infrastructure |
-| Context isolation | a cross-context import resolves past `vauban_<other>::contract` |
-| Four layers | a context is missing one of the four modules |
-
-## The gates that are architecture, not hygiene
-
-All build logic lives in the justfile, so every gate runs locally exactly as it runs in CI, and
-migrating CI rewrites a thin invocation layer only. These defend a property that would otherwise
-decay into a convention:
-
-| Gate | Fails when |
-| --- | --- |
-| `licence-check` · `web-licence-check` | A dependency's licence, a crate's or a `web/` package's, is not compatible with the EUPL, or a crate carries a known advisory |
-| `crate-rules` | Any cross-ring edge appears in the table above |
-| `e2e` | An accessibility violation on any route, a broken journey, a verdict rendered without its advisory set, or state signalled by colour alone |
-| `api-check` | `contract/` is stale against the handlers, or the diff against the last released spec is breaking |
-| `airgap-test` | Anything reaches the network with egress blocked — a font, an icon, a telemetry call |
-| `conformance` | An OCI distribution conformance assertion regresses |
-| `oci-clients` | podman or Helm cannot sign in with a token, push to Vauban or pull back what it pushed, or either pulls something unsigned where a signature is required, or does not print the reason and the page to open |
-| `npm-clients` | npm, pnpm, yarn classic or yarn berry cannot publish a package to Vauban, install it back or audit it, with its own commands and configuration |
-| `gradle-clients` | Gradle cannot publish a library of two variants to Vauban, or resolve the variant only its module metadata names |
-| `maven-clients` | mvn cannot deploy a release or a SNAPSHOT build to Vauban, or mvn or Gradle cannot resolve them, their plugins or a plugin's prefix through a virtual repository, with the README's settings |
-| `enforcement` | docker or crane cannot tell a pull refused by policy from one served through a policy outage, or the outage goes uncounted |
-
-AXE covers the colour half of WCAG AA as well as focus order, labels and roles in `e2e`;
-`screen-reader` checks what a screen reader is told on each screen, and `theme-check`, in `lint`,
-that every colour pair meets WCAG AA in both modes.
-
-Two more are ordinary hygiene with teeth: `check-sql` re-prepares the committed `.sqlx/` metadata and
-fails on a diff, so a query that drifts from the schema fails the build rather than the deploy.
-
 ## Contributing
 
-Start from an issue and read [CONTRIBUTING.md](./CONTRIBUTING.md). A vulnerability goes
+[CONTRIBUTING.md](./CONTRIBUTING.md) says how to start, and holds the recipes, the layout and the architecture's
+rules. A vulnerability goes
 through [SECURITY.md](./SECURITY.md), never in an issue.
 
 ## Licence
