@@ -9,6 +9,8 @@ const MAVEN_JAR = 'application/java-archive';
 const MAVEN_POM = 'application/vnd.vauban.maven.pom+xml';
 const OCI_MANIFEST = 'application/vnd.oci.image.manifest.v1+json';
 const OCI_INDEX = 'application/vnd.oci.image.index.v1+json';
+const DOCKER_MANIFEST = 'application/vnd.docker.distribution.manifest.v2+json';
+const DOCKER_MANIFEST_LIST = 'application/vnd.docker.distribution.manifest.list.v2+json';
 
 /** A package's version, as the ecosystem of what it is held as writes it. */
 export function packageVersion({ name, version }: HeldPackageView, mediaType: string): string {
@@ -35,9 +37,11 @@ export function mediaTypeSaid(mediaType: string): string {
 export function kindSaid(mediaType: string, ecosystem: string): string {
   switch (mediaType) {
     case OCI_MANIFEST:
-      return $localize`OCI manifest`;
+    case DOCKER_MANIFEST:
+      return $localize`:@@artefact.kind.manifest:OCI manifest`;
     case OCI_INDEX:
-      return $localize`OCI index`;
+    case DOCKER_MANIFEST_LIST:
+      return $localize`:@@artefact.kind.index:OCI index`;
     case NPM_TARBALL:
     case MAVEN_JAR:
     case MAVEN_POM:
