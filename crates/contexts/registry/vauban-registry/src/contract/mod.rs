@@ -95,6 +95,9 @@ pub struct ArtefactIngested {
     /// The principal whose push it was, by id; Vauban's own when it pulled through or attached.
     #[serde(default)]
     pub pushed_by: Option<String>,
+    /// Whether it was pulled through from an upstream, rather than pushed or attached.
+    #[serde(default)]
+    pub is_pulled_through: bool,
     /// The package the registry holds these bytes as, from the name they were published, deployed
     /// or fetched under, not what they say of themselves; none for an image.
     #[serde(default)]

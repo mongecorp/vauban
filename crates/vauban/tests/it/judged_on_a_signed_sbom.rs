@@ -26,7 +26,8 @@ use crate::served_registry::{Answer, ServedRegistry};
 const APP: &str = "team/app";
 const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
 const CYCLONEDX: &str = "application/vnd.cyclonedx+json";
-const ZLIB: &str = "pkg:deb/debian/zlib1g@1.2.13?arch=amd64&distro=debian-12&upstream=zlib";
+pub(crate) const ZLIB: &str =
+    "pkg:deb/debian/zlib1g@1.2.13?arch=amd64&distro=debian-12&upstream=zlib";
 
 /// The registry, where [`APP`] trusts its own Sigstore's signer and enforces `composition`.
 struct Supplying {
@@ -257,7 +258,7 @@ async fn supplied_and_signed(supplying: &Supplying) -> String {
 
 /// Keeps, in a new advisory set, an advisory against every zlib of Debian 12, by its source package,
 /// and answers its id.
-async fn advisory_about_zlib(registry: &ServedRegistry) -> String {
+pub(crate) async fn advisory_about_zlib(registry: &ServedRegistry) -> String {
     let id = format!("DSA-{}", Uuid::now_v7().simple());
     let record = json!({
         "id": id,

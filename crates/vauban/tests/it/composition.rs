@@ -132,6 +132,7 @@ async fn ingest(pool: &PgPool, digest: &Digest) {
         digest: digest.to_string(),
         media_type: "application/vnd.oci.image.manifest.v1+json".to_owned(),
         pushed_by: None,
+        is_pulled_through: false,
         held_as: None,
     };
     vauban_outbox::enqueue(&mut transaction, ARTEFACT_INGESTED, &ingested)
@@ -188,6 +189,7 @@ async fn pushed(pool: &PgPool, manifest: &Digest, layer: &Digest) -> RepositoryN
         subject: None::<(Digest, Referrer)>,
         references: vec![layer.clone()],
         has_attachments_to_ask: false,
+        is_pulled_through: false,
         pushed_by: PrincipalId::SYSTEM,
     };
     PostgresManifests::new(pool.clone())

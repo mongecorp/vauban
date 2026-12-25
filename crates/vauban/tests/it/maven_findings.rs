@@ -99,6 +99,7 @@ async fn composed_jar(database: &OwnDatabase, artifact: &str, version: &str) -> 
         digest: digest.to_string(),
         media_type: MAVEN_JAR.to_owned(),
         pushed_by: None,
+        is_pulled_through: false,
         held_as: None,
     };
     vauban_outbox::enqueue(&mut transaction, ARTEFACT_INGESTED, &ingested)

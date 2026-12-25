@@ -74,6 +74,7 @@ where
         self.record_supplied(
             &supplied.repository,
             Some(&supplied.supplied_by),
+            false,
             &sbom,
             document,
         )
@@ -109,6 +110,7 @@ where
             self.record_supplied(
                 &ingested.repository,
                 ingested.pushed_by.as_deref(),
+                ingested.is_pulled_through,
                 digest,
                 document,
             )
@@ -188,11 +190,12 @@ impl<M, E, R: CompositionRecords, H> Composer<M, E, R, H> {
         &self,
         repository: &str,
         supplied_by: Option<&str>,
+        is_pulled_through: bool,
         sbom: &Digest,
         document: SuppliedDocument,
     ) -> Result<(), CompositionFailure> {
         let vauban = PrincipalId::SYSTEM.as_uuid().to_string();
-        let Some(supplier) = supplied_by.filter(|by| *by != vauban) else {
+        let Some(supplier) = supplied_by.filter(|by| is_pulled_through || *by != vauban) else {
             return Ok(());
         };
         let Ok(claims) = SuppliedClaims::read(&document.content) else {

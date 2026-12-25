@@ -36,6 +36,7 @@ async fn held_without_a_config(registry: &ServedRegistry) -> Digest {
         references: vec![layer],
         lists: Vec::new(),
         has_attachments_to_ask: false,
+        is_pulled_through: false,
         pushed_by: PrincipalId::SYSTEM,
     };
     PostgresManifests::new(registry.database.pool().await)

@@ -5,8 +5,8 @@ use vauban_storage::contract::Digest;
 
 use super::ReadModelError;
 
-/// An SBOM a publisher pushed as a referrer of an artefact, attributed to whoever pushed it and
-/// reconciled against the extracted composition rather than trusted.
+/// An SBOM pushed as a referrer of an artefact, attributed to whoever pushed it, Vauban's own when
+/// it was pulled through, and reconciled against the extracted composition rather than trusted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SuppliedSbom {
     pub sbom_digest: String,

@@ -91,6 +91,7 @@ pub(crate) async fn pushed(
         digest: attestation.to_string(),
         media_type: IMAGE_MANIFEST.to_owned(),
         pushed_by: None,
+        is_pulled_through: false,
         held_as: None,
     })
     .expect("a serialisable event");

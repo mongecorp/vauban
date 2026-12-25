@@ -9,7 +9,7 @@ use super::error::OciError;
 use super::remote::{PullThrough, unreachable};
 use crate::application::port::{Manifests, ManifestsError, Repositories};
 use crate::contract::MOST_ATTACHMENTS;
-use crate::domain::{Referrer, Repository, RepositoryName, TagName, Upstream};
+use crate::domain::{Referrer, ReferrerKind, Repository, RepositoryName, TagName, Upstream};
 
 /// How long an image waits for what is attached to it.
 pub(super) const LONGEST_ASKING: Duration = Duration::from_secs(10);
@@ -24,6 +24,15 @@ struct Found {
     digest: Digest,
     /// The tag cosign 2 stored it under, for what does not refer to the image.
     tag: Option<TagName>,
+    kind: Attached,
+}
+
+/// What an attachment is, as far as fetching what is attached to it goes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Attached {
+    Signature,
+    Sbom,
+    Other,
 }
 
 impl Found {
@@ -51,7 +60,8 @@ impl<R: Repositories, M: Manifests, S: BlobStore + 'static> PullThrough<R, M, S>
         is_answered
     }
 
-    /// Whether the upstream answered for everything attached to `subject`; what it gave is held.
+    /// Whether the upstream answered for everything attached to `subject`, and for what signs an
+    /// SBOM among it; what it gave is held.
     async fn fetch_attachments(
         &self,
         repository: &Repository,
@@ -64,13 +74,69 @@ impl<R: Repositories, M: Manifests, S: BlobStore + 'static> PullThrough<R, M, S>
         );
         let is_answered = referrers.is_ok() && stored.iter().all(Result::is_ok);
         let found = stored.into_iter().flatten().flatten();
-        let found = found.chain(referrers.into_iter().flatten());
+        let found: Vec<Found> = found.chain(referrers.into_iter().flatten()).collect();
+        let sboms: Vec<Digest> = found
+            .iter()
+            .filter(|found| found.kind == Attached::Sbom)
+            .map(|found| found.digest.clone())
+            .collect();
+        let room = MOST_ATTACHMENTS.saturating_sub(found.len());
+        let is_held = self.are_kept(repository, upstream, found).await;
+        let (signing, is_signing_answered) = self.signing(upstream, &sboms, room).await;
+        let is_signing_held = self.are_kept(repository, upstream, signing).await;
+        is_answered && is_signing_answered && is_held && is_signing_held
+    }
+
+    /// Whether nothing is left to ask about any of `found`.
+    async fn are_kept(
+        &self,
+        repository: &Repository,
+        upstream: &Upstream,
+        found: Vec<Found>,
+    ) -> bool {
         let attached: Vec<_> = stream::iter(found)
             .map(|found| self.is_kept(repository, upstream, found))
             .buffer_unordered(FETCHED_AT_ONCE)
             .collect()
             .await;
-        is_answered && attached.into_iter().all(|is_kept| is_kept)
+        attached.into_iter().all(|is_kept| is_kept)
+    }
+
+    /// What signs each of `sboms` in the upstream, as referrers or under the tag cosign 2 stores a
+    /// signature under, `room` at most in all; whether the upstream answered for each.
+    async fn signing(
+        &self,
+        upstream: &Upstream,
+        sboms: &[Digest],
+        room: usize,
+    ) -> (Vec<Found>, bool) {
+        if room == 0 {
+            return (Vec::new(), true);
+        }
+        let asked: Vec<_> = stream::iter(sboms.iter().cloned())
+            .map(|sbom| self.signing_of(upstream, sbom))
+            .buffer_unordered(FETCHED_AT_ONCE)
+            .collect()
+            .await;
+        let is_answered = asked.iter().all(|(_, is_answered)| *is_answered);
+        let mut signing: Vec<_> = asked.into_iter().flat_map(|(found, _)| found).collect();
+        signing.truncate(room);
+        (signing, is_answered)
+    }
+
+    /// What signs `sbom` in the upstream, and whether the upstream answered both questions.
+    async fn signing_of(&self, upstream: &Upstream, sbom: Digest) -> (Vec<Found>, bool) {
+        let (referrers, stored) = tokio::join!(
+            self.referrers(upstream, &sbom),
+            self.stored_under(upstream, &sbom, "sig"),
+        );
+        let is_answered = referrers.is_ok() && stored.is_ok();
+        let signatures = referrers.into_iter().flatten();
+        let signatures = signatures.filter(|found| found.kind == Attached::Signature);
+        (
+            stored.into_iter().flatten().chain(signatures).collect(),
+            is_answered,
+        )
     }
 
     /// Whether nothing is left to ask about `found`: it is held, already or from now on, or never
@@ -131,16 +197,30 @@ impl<R: Repositories, M: Manifests, S: BlobStore + 'static> PullThrough<R, M, S>
         upstream: &Upstream,
         subject: &Digest,
     ) -> [Result<Option<Found>, OciError>; 3] {
-        let path = &upstream.repository_for("");
-        let [signature, attestation, sbom] = COSIGN_KINDS.map(|kind| async move {
-            let tag = format!("{}.{kind}", tag_of(subject));
-            let held = self.downloads.upstream.tagged(upstream, path, &tag).await;
-            Ok(held.map_err(unreachable)?.map(|digest| Found {
-                digest,
-                tag: tag.parse().ok(),
-            }))
-        });
+        let [signature, attestation, sbom] =
+            COSIGN_KINDS.map(|kind| self.stored_under(upstream, subject, kind));
         tokio::join!(signature, attestation, sbom).into()
+    }
+
+    /// What cosign 2 stored about `subject` under the tag of `kind`, if it did.
+    async fn stored_under(
+        &self,
+        upstream: &Upstream,
+        subject: &Digest,
+        kind: &str,
+    ) -> Result<Option<Found>, OciError> {
+        let path = upstream.repository_for("");
+        let tag = format!("{}.{kind}", tag_of(subject));
+        let held = self.downloads.upstream.tagged(upstream, &path, &tag).await;
+        Ok(held.map_err(unreachable)?.map(|digest| Found {
+            digest,
+            tag: tag.parse().ok(),
+            kind: match kind {
+                "sig" => Attached::Signature,
+                "sbom" => Attached::Sbom,
+                _ => Attached::Other,
+            },
+        }))
     }
 }
 
@@ -168,10 +248,21 @@ fn referrers_in(index: &[u8]) -> Option<Vec<Found>> {
     referrers.sort_by_key(Referrer::kind);
     let first = referrers.into_iter().take(MOST_ATTACHMENTS);
     let found = first.map(|referrer| Found {
+        kind: attached_as(&referrer),
         digest: referrer.digest,
         tag: None,
     });
     Some(found.collect())
+}
+
+fn attached_as(referrer: &Referrer) -> Attached {
+    if referrer.is_sbom() {
+        return Attached::Sbom;
+    }
+    match referrer.kind() {
+        ReferrerKind::Signature => Attached::Signature,
+        ReferrerKind::AttestationOrSbom | ReferrerKind::Other => Attached::Other,
+    }
 }
 
 fn referrer_in(descriptor: &serde_json::Value) -> Option<Referrer> {

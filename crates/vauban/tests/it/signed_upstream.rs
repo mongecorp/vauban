@@ -18,12 +18,13 @@ use tempfile::NamedTempFile;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_policy::application::port::Policies;
-use vauban_policy::domain::{AuthoredRule, Policy, Rule};
+use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
 use vauban_policy::infrastructure::postgres::PostgresPolicies;
 use vauban_provenance::application::port::TrustPolicies;
 use vauban_provenance::domain::TrustPolicy;
 use vauban_provenance::infrastructure::PostgresTrustPolicies;
 
+use crate::judged_on_a_signed_sbom::{ZLIB, advisory_about_zlib};
 use crate::own_sigstore::{CERTIFIED_FROM, OwnSigstore, slsa_provenance};
 use crate::served_registry::ServedRegistry;
 
@@ -33,6 +34,7 @@ pub const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
 pub(crate) const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 const BUNDLE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
 pub(crate) const LAYER: &str = "application/vnd.oci.image.layer.v1.tar";
+const CYCLONEDX: &str = "application/vnd.cyclonedx+json";
 const EMPTY: &[u8] = b"{}";
 
 /// A layer that adds nothing.
@@ -54,6 +56,8 @@ pub struct Upstream {
     cannot_list_referrers: bool,
     /// The one manifest whose referrers it cannot list, by digest.
     cannot_list_referrers_of: Option<String>,
+    /// The one path it fails to answer, every time.
+    fails_on: Option<String>,
 }
 
 impl Upstream {
@@ -88,6 +92,52 @@ impl Upstream {
             let path = format!("/v2/app/manifests/{reference}");
             self.held.insert(path, (media_type, content.to_vec()));
         }
+    }
+
+    /// Holds a Helm chart tagged `1.0`, of which Vauban reads no component, and answers its manifest.
+    fn holding_a_chart() -> (Self, Vec<u8>) {
+        let mut upstream = Self::default();
+        let marked = Uuid::now_v7();
+        let config =
+            json!({ "name": "app", "version": "1.0.0", "apiVersion": "v2", "description": marked });
+        let config = config.to_string().into_bytes();
+        let content = format!("a chart {marked}").into_bytes();
+        let manifest = json!({
+            "schemaVersion": 2, "mediaType": IMAGE,
+            "config": upstream.blob("application/vnd.cncf.helm.config.v1+json", &config),
+            "layers": [upstream.blob("application/vnd.cncf.helm.chart.content.v1.tar+gzip", &content)],
+        });
+        let manifest = manifest.to_string().into_bytes();
+        upstream.manifest("1.0", IMAGE, &manifest);
+        (upstream, manifest)
+    }
+
+    /// Holds a CycloneDX SBOM claiming Debian's zlib as the one referrer of `subject`, and answers its
+    /// manifest.
+    fn supply_an_sbom(&mut self, subject: &[u8]) -> Vec<u8> {
+        let document = json!({
+            "bomFormat": "CycloneDX", "specVersion": "1.6", "serialNumber": format!("urn:uuid:{}", Uuid::now_v7()),
+            "components": [{ "type": "library", "name": "zlib", "purl": ZLIB }],
+        });
+        let manifest = json!({
+            "schemaVersion": 2, "mediaType": IMAGE, "artifactType": CYCLONEDX,
+            "config": self.blob("application/vnd.oci.empty.v1+json", EMPTY),
+            "layers": [self.blob(CYCLONEDX, document.to_string().as_bytes())],
+            "subject": { "mediaType": IMAGE, "digest": digest_of(subject), "size": subject.len() },
+        });
+        let manifest = manifest.to_string().into_bytes();
+        let digest = digest_of(&manifest);
+        self.manifest(&digest, IMAGE, &manifest);
+        let referrers = json!({
+            "schemaVersion": 2, "mediaType": INDEX,
+            "manifests": [{
+                "mediaType": IMAGE, "digest": digest, "size": manifest.len(), "artifactType": CYCLONEDX,
+            }],
+        });
+        let path = format!("/v2/app/referrers/{}", digest_of(subject));
+        self.held
+            .insert(path, (INDEX, referrers.to_string().into_bytes()));
+        manifest
     }
 
     /// Holds an index tagged `1.0` listing an image, and answers both manifests.
@@ -173,6 +223,9 @@ impl Upstream {
         }
         let unlisted = self.cannot_list_referrers_of.as_deref();
         if unlisted.is_some_and(|digest| asked.path().ends_with(&format!("/referrers/{digest}"))) {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+        if self.fails_on.as_deref() == Some(asked.path()) {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
         let Some((media_type, content)) = self.held.get(asked.path()) else {
@@ -301,6 +354,73 @@ async fn the_first_pull_of_an_image_cosign_2_signed_upstream_is_served() {
 
     assert_eq!(status, 200, "{body}");
     assert_eq!(body.as_bytes(), image);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_pull_of_a_chart_whose_sbom_is_signed_upstream_is_served() {
+    let sigstore = OwnSigstore::new();
+    let (mut upstream, chart) = Upstream::holding_a_chart();
+    let sbom = upstream.supply_an_sbom(&chart);
+    upstream.sign_under_its_tag(&sigstore, &sbom);
+    let mirroring = Mirroring::requiring(Rule::ComponentsKnown, upstream, &sigstore).await;
+
+    let (status, body) = mirroring.pulled("1.0");
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body.as_bytes(), chart);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_pull_of_a_chart_whose_sbom_is_unsigned_upstream_is_refused() {
+    let sigstore = OwnSigstore::new();
+    let (mut upstream, chart) = Upstream::holding_a_chart();
+    upstream.supply_an_sbom(&chart);
+    let mirroring = Mirroring::requiring(Rule::ComponentsKnown, upstream, &sigstore).await;
+
+    let (status, body) = mirroring.pulled("1.0");
+
+    assert_eq!(status, 403, "{body}");
+    assert!(
+        body.contains("Vauban does not know its components"),
+        "{body}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chart_whose_upstream_always_fails_its_sbom_s_signature_is_answered_at_once_from_its_second_pull()
+ {
+    let sigstore = OwnSigstore::new();
+    let (mut upstream, chart) = Upstream::holding_a_chart();
+    let sbom = upstream.supply_an_sbom(&chart);
+    upstream.fails_on = Some(format!("/v2/app/manifests/{}", signature_tag(&sbom)));
+    let mirroring = Mirroring::requiring(Rule::ComponentsKnown, upstream, &sigstore).await;
+    mirroring.pulled("1.0");
+
+    let asked = Instant::now();
+    let (status, body) = mirroring.pulled("1.0");
+
+    assert_eq!(status, 403, "{body}");
+    assert!(
+        asked.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        asked.elapsed()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_image_whose_unsigned_sbom_upstream_claims_an_affected_component_is_served() {
+    let sigstore = OwnSigstore::new();
+    let (mut upstream, image) = Upstream::holding_an_image();
+    upstream.supply_an_sbom(&image);
+    let no_critical = Rule::SeverityThreshold {
+        minimum: Severity::Critical,
+    };
+    let mirroring = Mirroring::requiring(no_critical, upstream, &sigstore).await;
+    advisory_about_zlib(&mirroring.registry).await;
+
+    let (status, body) = served_at_last(&mirroring, "1.0").await;
+
+    assert_eq!(status, 200, "{body}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

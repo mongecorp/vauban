@@ -23,7 +23,7 @@ use vauban_policy::application::port::{
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, PoliciesUnderNames, PullEnforcement, PullLimits,
 };
-use vauban_policy::domain::{Denial, Verdict};
+use vauban_policy::domain::{Denial, Verdict, VerdictKey};
 use vauban_policy::infrastructure::NothingSupplied;
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
@@ -39,6 +39,8 @@ const PULL_PATH_BUDGET: Duration = Duration::from_millis(10);
 /// Each read, which indexes list the artefact among them, and the check sqlx makes of the
 /// connection it gives back.
 const SEVEN_READS: usize = 7 * 2;
+/// The seven, and the policy a refusal reads to ask whether anything attached is still to be read.
+const EIGHT_READS: usize = 8 * 2;
 /// Rounds a pull has to show it once: other work on the machine only ever adds time to one.
 const ROUNDS: usize = 5;
 const JUDGED_WITHIN: Duration = Duration::from_millis(300);
@@ -89,23 +91,35 @@ pub(crate) async fn an_artefact(pool: &PgPool) -> Digest {
 
 /// Judges the artefact non-compliant under the key every input gives it now.
 async fn refused_now(pool: &PgPool, repository: &str, digest: &Digest) {
-    let key = keys(pool)
-        .current(repository, NO_TRUST_DECLARED, digest)
-        .await
-        .expect("every input is readable");
     let denial = Denial::mint(
         "no-critical".to_owned(),
         "alice".to_owned(),
         OffsetDateTime::now_utc(),
     );
+    judged_now(pool, repository, digest, |key| Verdict::NonCompliant {
+        key,
+        denial: Box::new(denial),
+    })
+    .await;
+}
+
+/// Judges the artefact compliant under the key every input gives it now.
+async fn served_now(pool: &PgPool, repository: &str, digest: &Digest) {
+    judged_now(pool, repository, digest, |key| Verdict::Compliant { key }).await;
+}
+
+async fn judged_now(
+    pool: &PgPool,
+    repository: &str,
+    digest: &Digest,
+    verdict: impl FnOnce(VerdictKey) -> Verdict,
+) {
+    let key = keys(pool)
+        .current(repository, NO_TRUST_DECLARED, digest)
+        .await
+        .expect("every input is readable");
     PostgresVerdictCache::new(pool.clone())
-        .keep(
-            &Verdict::NonCompliant {
-                key,
-                denial: Box::new(denial),
-            },
-            None,
-        )
+        .keep(&verdict(key), None)
         .await
         .expect("the verdict is kept");
 }
@@ -174,21 +188,41 @@ async fn a_verdict_cached_for_another_repository_does_not_decide_this_one() {
     assert_eq!(decision, PullDecision::ServeUnevaluated);
 }
 
+/// The round trips one pull of `digest` takes, once the cache is warm.
+async fn round_trips_of_a_pull(relay: &CountingRelay, pool: &PgPool, digest: &Digest) -> usize {
+    let enforcement = enforcement(pool);
+    p95_of_a_round(&enforcement, digest).await;
+    let before = relay.round_trips().await;
+    enforcement
+        .on_pull("team/app", Uuid::nil(), digest, &OffsetDateTime::now_utc())
+        .await;
+    relay.round_trips().await - before
+}
+
 #[tokio::test]
-async fn a_pull_answered_from_the_cache_takes_no_more_round_trips_than_its_seven_reads_need() {
+async fn a_pull_served_from_the_cache_takes_no_more_round_trips_than_its_seven_reads_need() {
+    let relay = CountingRelay::start();
+    let pool = pool_through(&relay).await;
+    let digest = an_artefact(&pool).await;
+    served_now(&pool, "team/app", &digest).await;
+
+    assert_eq!(
+        round_trips_of_a_pull(&relay, &pool, &digest).await,
+        SEVEN_READS
+    );
+}
+
+#[tokio::test]
+async fn a_pull_refused_from_the_cache_takes_no_more_round_trips_than_its_eight_reads_need() {
     let relay = CountingRelay::start();
     let pool = pool_through(&relay).await;
     let digest = an_artefact(&pool).await;
     refused_now(&pool, "team/app", &digest).await;
-    let enforcement = enforcement(&pool);
-    p95_of_a_round(&enforcement, &digest).await;
-    let before = relay.round_trips().await;
 
-    enforcement
-        .on_pull("team/app", Uuid::nil(), &digest, &OffsetDateTime::now_utc())
-        .await;
-
-    assert_eq!(relay.round_trips().await - before, SEVEN_READS);
+    assert_eq!(
+        round_trips_of_a_pull(&relay, &pool, &digest).await,
+        EIGHT_READS
+    );
 }
 
 async fn p95_of_a_round(enforcement: &impl Enforcement, digest: &Digest) -> Duration {

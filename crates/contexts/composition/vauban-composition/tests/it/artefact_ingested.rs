@@ -89,6 +89,7 @@ fn held_as(store: MemoryStore, digest: String, package: &str) -> Pushed {
         digest: digest.clone(),
         media_type: NPM_TARBALL.to_owned(),
         pushed_by: None,
+        is_pulled_through: false,
         held_as: Some(HeldAs::npm(package, "1.0.0")),
     })
     .expect("a serialisable event");
@@ -142,6 +143,7 @@ fn ingested(store: MemoryStore, digest: String, media_type: &str) -> Pushed {
         digest: digest.clone(),
         media_type: media_type.to_owned(),
         pushed_by: None,
+        is_pulled_through: false,
         held_as: None,
     })
     .expect("a serialisable event");

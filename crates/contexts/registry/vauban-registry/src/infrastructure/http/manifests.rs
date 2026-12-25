@@ -566,6 +566,7 @@ pub(super) async fn store<M: Manifests, S: BlobStore>(
     }
     let blobs = digests_of(&document, &["layers"], true)?;
     let lists = digests_of(&document, &["manifests"], false)?;
+    let is_pulled_through = matches!(arrival, Arrival::PulledThrough { .. });
     let (pushed_by, counted, has_attachments_to_ask) = match arrival {
         Arrival::Pushed(principal) => (principal, lists.clone(), false),
         Arrival::PulledThrough {
@@ -604,6 +605,7 @@ pub(super) async fn store<M: Manifests, S: BlobStore>(
         references: blobs.into_iter().chain(counted).collect(),
         lists,
         has_attachments_to_ask,
+        is_pulled_through,
         pushed_by,
     };
     manifests

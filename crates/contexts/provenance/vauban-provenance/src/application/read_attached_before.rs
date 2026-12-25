@@ -92,6 +92,7 @@ async fn recorded(
         digest: manifest.digest.to_string(),
         media_type: manifest.media_type.clone(),
         pushed_by: None,
+        is_pulled_through: false,
         held_as: None,
     };
     match recording.record(&pushed).await {

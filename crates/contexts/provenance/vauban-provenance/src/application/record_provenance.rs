@@ -362,6 +362,7 @@ mod tests {
             digest: SIGNATURE.to_owned(),
             media_type: "application/vnd.oci.image.manifest.v1+json".to_owned(),
             pushed_by: None,
+            is_pulled_through: false,
             held_as: None,
         };
 
