@@ -79,7 +79,8 @@ names, by the way it gives, or by hand on the candidate. Then record four things
    could not read its composition; it was supplied as an SBOM, signed by …", and for the way to
    that SBOM.
 7. Open a Helm chart, or any artefact that is not an image, and listen for its promotion being
-   offered by the target's rules, as for an image.
+   offered by the target's rules, as for an image, and for "Vauban does not read what is inside
+   this kind of artefact." said in words where the page says what it is made of.
 
 ### 4. A denial (`/supply/denials/dn_…`). Checklist: `denial.md`
 
@@ -106,8 +107,8 @@ names, by the way it gives, or by hand on the candidate. Then record four things
 4. Move to the heading "Refused by repository", a level 3 heading, and read its list: each
    repository with its count, then what is refused in repositories you may not read.
 5. Cancel, and listen for focus returning where it was.
-6. Save a draft. Listen for focus moving first, then "Policy saved: version N in force." said
-   once, after the focus has landed.
+6. Save a draft. Listen for focus back on "Save…" first, then "Policy saved: version N in
+   force." said once, after the focus has landed.
 7. Change only a comment, and save. In the dialog, listen for "Comments are not kept: a saved
    policy holds its rules only." After saving, listen for "Nothing to save: version N stays in
    force." said once, with focus on "Save…".
@@ -117,9 +118,13 @@ names, by the way it gives, or by hand on the candidate. Then record four things
 1. As the administrator, read the page: the heading "Principals", then each section's heading.
 2. Invite a person by keyboard. Listen for the link being said as shown once, and for the
    prompt when leaving the page while it is shown.
-3. With a sign-up request waiting, press "Approve <name>". Listen for focus moving to the next
-   request's Approve, then "<name> is approved." said once, or "…, with what the repositories'
-   declaration grants them." when it grants something.
+3. With a sign-up request waiting, move to "Approve <name>". When the declaration grants the
+   name something, listen for the button's description, "Approving gives <name> … on …". With
+   several repositories read only, open "<n> more repositories, read only" by keyboard and
+   listen for its expanded state. Press "Approve <name>". Listen for focus moving to the next
+   request's Approve, or to the "Sign-up" heading when none is left, then "<name> is
+   approved." said once, or "…, with what the repositories' declaration grants them." when it
+   grants something.
 4. Under "Everyone", press "End access for <name>…" and confirm, then restore it. Listen for
    "<name>'s access has ended." and "<name>'s access is restored.", each said once.
 5. Press "Reset second factors of <name>", and listen for "The second factors of <name> are reset."

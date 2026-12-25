@@ -39,7 +39,7 @@
 | The promotion dialog, in and out        |                             |                   |      |
 | A promotion previewed, then "Promoted"  |                             |                   |      |
 | A composition supplied as a signed SBOM |                             |                   |      |
-| A chart's promotion, by the target      |                             |                   |      |
+| A chart: promotion, and "does not read" |                             |                   |      |
 
 ## A denial
 
@@ -70,7 +70,7 @@
 | --------------------------------------- | --------------------------- | ----------------- | ---- |
 | The page and its sections               |                             |                   |      |
 | An invitation: the link, and leaving it |                             |                   |      |
-| A sign-up request approved, focus moved |                             |                   |      |
+| Approve: its description, then approved |                             |                   |      |
 | Access ended, then restored             |                             |                   |      |
 | Second factors reset                    |                             |                   |      |
 
