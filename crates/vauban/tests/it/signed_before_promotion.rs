@@ -163,9 +163,13 @@ fn promoted(registry: &ServedRegistry, image: &str) -> Answer {
             "application/json",
             promotion.to_string().as_bytes(),
         );
-        let is_awaited = ["composition-not-recorded", "findings-not-matched"]
-            .iter()
-            .any(|awaited| answer.body.contains(awaited));
+        let is_awaited = [
+            "composition-not-recorded",
+            "findings-not-matched",
+            "attachments-not-read",
+        ]
+        .iter()
+        .any(|awaited| answer.body.contains(awaited));
         if !is_awaited || asked.elapsed() > Duration::from_secs(20) {
             return answer;
         }
@@ -461,19 +465,45 @@ async fn owed_a_reading(registry: &ServedRegistry, manifest: &str) {
     .expect("a reading is owed");
 }
 
-/// Has `work` give up every reading of `manifest`.
+/// Has `work` give up every reading of `manifest`, once it has opened their deliveries, locking its
+/// events before their deliveries, in the order `work` does.
 async fn reading_given_up(registry: &ServedRegistry, manifest: &str) {
     let pool = registry.database.pool().await;
+    deliveries_opened(&pool, manifest).await;
+    let mut transaction = pool.begin().await.expect("a transaction opens");
     for given_up in [
+        "SELECT id FROM outbox WHERE payload ->> 'digest' = $1 ORDER BY id FOR UPDATE",
         "UPDATE outbox SET parked_at = now() WHERE payload ->> 'digest' = $1",
         "UPDATE outbox_delivery SET parked_at = now()
           WHERE event_id IN (SELECT id FROM outbox WHERE payload ->> 'digest' = $1)",
     ] {
         sqlx::query(given_up)
             .bind(manifest)
-            .execute(&pool)
+            .execute(&mut *transaction)
             .await
             .expect("the reading is given up");
+    }
+    transaction.commit().await.expect("the reading is given up");
+}
+
+/// Waits, 10 s at most, for `work` to have opened the deliveries of every event on `manifest`: one
+/// opened later would copy the event as it was before it was parked.
+async fn deliveries_opened(pool: &sqlx::PgPool, manifest: &str) {
+    let waited = Instant::now();
+    while waited.elapsed() < Duration::from_secs(10) {
+        let unopened: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox o
+             WHERE payload ->> 'digest' = $1
+               AND NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.id)",
+        )
+        .bind(manifest)
+        .fetch_one(pool)
+        .await
+        .expect("the outbox is readable");
+        if unopened == 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
 
@@ -534,7 +564,7 @@ async fn a_signed_chart_is_promoted_while_something_else_attached_to_it_is_not_r
     let signing = requiring_a_signature_in_released().await;
     let chart = built_chart(&signing.registry);
     signed_in_built(&signing, &chart).await;
-    let promoted_once = asked_to_promote(&signing.registry, &chart);
+    let promoted_once = promoted(&signing.registry, &chart);
     assert_eq!(promoted_once.status, 201, "{}", promoted_once.body);
     signature_not_read_yet(&signing.registry, &chart).await;
 
@@ -594,7 +624,7 @@ async fn a_signed_chart_is_refused_for_its_unknown_components_once_the_reading_o
     owed_a_reading(&signing.registry, &sbom).await;
     reading_given_up(&signing.registry, &sbom).await;
 
-    let answer = asked_to_promote(&signing.registry, &chart);
+    let answer = promoted(&signing.registry, &chart);
 
     assert_eq!(
         (answer.status, answer.json()["rule"].clone()),

@@ -471,6 +471,7 @@ async fn an_image_signed_upstream_after_it_was_refused_is_served_without_anyone_
     let (upstream, image) = Upstream::holding_an_image();
     let mirroring = Mirroring::of(upstream, &sigstore).await;
     assert_eq!(mirroring.pulled("1.0").0, 403);
+    mirroring.registry.database.all_delivered().await;
     let signing = || {
         mirroring
             .upstream
