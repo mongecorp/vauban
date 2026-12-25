@@ -43,7 +43,7 @@ vauban-telemetry.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-base64 = "0.22"
+base64 = "0.23"
 flate2 = "1"
 futures-util = "0.3"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
