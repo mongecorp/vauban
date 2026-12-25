@@ -1,6 +1,5 @@
-//! The tokens a declaration has service accounts take from a Secret. What the declaration or the
-//! Secret gets wrong is refused before anything is applied; a Secret or a token that is gone is
-//! refused by itself, once the rest is applied, so that it holds back no right taken away.
+//! The tokens a declaration has service accounts take from a Secret, once the rest of it is applied:
+//! whatever a Secret holds, it holds back nothing but the token of its account.
 
 use std::time::SystemTime;
 
@@ -23,21 +22,13 @@ pub trait PullSecrets: Send + Sync {
     ) -> impl Future<Output = Result<Option<String>, PullSecretsUnavailable>> + Send;
 }
 
+/// Why a Secret could not be read, never repeating what it holds.
 #[derive(Debug, thiserror::Error)]
-#[error("the Secret `{secret}` cannot be read: {why}; nothing applied")]
-pub struct PullSecretsUnavailable {
-    pub secret: SecretName,
-    pub why: String,
-}
+#[error("{0}")]
+pub struct PullSecretsUnavailable(pub String);
 
 /// The tokens declared accounts hold from a Secret, found by the hash of their secret.
 pub trait DeclaredTokens: Send + Sync {
-    /// Whose the token is, live or not; none where it is not known yet.
-    fn owner_of(
-        &self,
-        token: &TokenHash,
-    ) -> impl Future<Output = Result<Option<PrincipalName>, IdentityStoreError>> + Send;
-
     /// Has `token` be the declared one of `account`, received now unless it is known already; the
     /// one it replaces is accepted for a while yet.
     fn take(
@@ -62,6 +53,7 @@ pub enum Taking {
         owner: PrincipalId,
     },
     Ended,
+    HeldByAnother,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,92 +87,21 @@ pub struct FormerToken {
 
 #[derive(Debug, thiserror::Error)]
 pub enum DeclaredTokensError {
-    #[error(
-        "the Secret `{secret}`, which service account `{account}` takes its token from, {why}; \
-         nothing applied"
-    )]
-    Secret {
-        account: PrincipalName,
-        secret: SecretName,
-        why: NoTokenInSecret,
-    },
-    #[error(
-        "the service accounts `{0}` and `{1}` take the same token from their Secrets, and each needs \
-         its own; nothing applied"
-    )]
-    Shared(PrincipalName, PrincipalName),
-    #[error(
-        "the Secret `{secret}` gives service account `{account}` a token another principal already \
-         holds; make a new one; nothing applied"
-    )]
-    HeldByAnother {
-        account: PrincipalName,
-        secret: SecretName,
-    },
-    #[error(transparent)]
-    Unavailable(#[from] PullSecretsUnavailable),
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
     #[error(transparent)]
     Authorisation(#[from] AuthorisationError),
 }
 
-/// A declared account and the token its Secret holds; none where the Secret is missing or empty.
+/// Why an account took no token from its Secret, which leaves the ones it has as they are.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReadToken {
-    pub declared: DeclaredToken,
-    pub token: Option<TokenHash>,
-}
-
-/// Reads the token of each account in `declared`, refusing them all where one could never be used.
-pub async fn read_declared_tokens(
-    secrets: &impl PullSecrets,
-    tokens: &impl DeclaredTokens,
-    declared: &[DeclaredToken],
-) -> Result<Vec<ReadToken>, DeclaredTokensError> {
-    let mut read: Vec<ReadToken> = Vec::with_capacity(declared.len());
-    for declared in declared {
-        let DeclaredToken { account, secret } = declared;
-        let Some(text) = secrets.read(secret).await? else {
-            read.push(ReadToken {
-                declared: declared.clone(),
-                token: None,
-            });
-            continue;
-        };
-        let token = token_in_pull_secret(&text, account)
-            .map_err(|why| DeclaredTokensError::Secret {
-                account: account.clone(),
-                secret: secret.clone(),
-                why,
-            })?
-            .hash();
-        if let Some(other) = read.iter().find(|one| one.token.as_ref() == Some(&token)) {
-            let first = other.declared.account.clone();
-            return Err(DeclaredTokensError::Shared(first, account.clone()));
-        }
-        if tokens
-            .owner_of(&token)
-            .await?
-            .is_some_and(|owner| owner != *account)
-        {
-            return Err(DeclaredTokensError::HeldByAnother {
-                account: account.clone(),
-                secret: secret.clone(),
-            });
-        }
-        read.push(ReadToken {
-            declared: declared.clone(),
-            token: Some(token),
-        });
-    }
-    Ok(read)
-}
-
-/// Why an account did not take the token its Secret holds, which leaves the one it uses as it is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotTaken {
     SecretMissing,
+    SecretUnreadable(String),
+    NoToken(NoTokenInSecret),
+    /// The Secret of another account declared holds the same.
+    Shared(PrincipalName),
+    HeldByAnother,
     Revoked,
     Ended,
 }
@@ -193,31 +114,31 @@ pub struct TokensApplied {
     pub not_taken: Vec<(DeclaredToken, NotTaken)>,
 }
 
-/// Has each account take the token read for it, and those of `accounts` that declare none let go of
-/// theirs. Each change is accounted for, and so is a revoked token found in a Secret.
+/// Has each account in `declared` take the token its Secret holds, and those of `accounts` that
+/// declare none let go of theirs. Each change is accounted for, and so is a revoked token found in a
+/// Secret.
 pub async fn take_declared_tokens(
+    secrets: &impl PullSecrets,
     tokens: &impl DeclaredTokens,
     authorisation: &impl Authorisation,
     audit: &impl Audit,
     accounts: &[PrincipalName],
-    read: Vec<ReadToken>,
+    declared: &[DeclaredToken],
 ) -> Result<TokensApplied, DeclaredTokensError> {
     let decision = authorisation
         .check(PrincipalId::SYSTEM, Action::Administer, Resource::install())
         .await?;
     let record = |code, owner, token| record(audit, &decision, code, owner, token);
-    let declaring_none: Vec<PrincipalName> = accounts
-        .iter()
-        .filter(|account| !read.iter().any(|read| read.declared.account == **account))
-        .cloned()
-        .collect();
     let mut applied = TokensApplied::default();
-    for ReadToken { declared, token } in read {
-        let Some(token) = token else {
-            applied.not_taken.push((declared, NotTaken::SecretMissing));
-            continue;
+    for (declared, token) in each_its_own(read(secrets, declared).await) {
+        let taking = match token {
+            Ok(token) => tokens.take(&declared.account, &token).await?,
+            Err(why) => {
+                applied.not_taken.push((declared, why));
+                continue;
+            }
         };
-        match tokens.take(&declared.account, &token).await? {
+        match taking {
             Taking::Taken(taken) => {
                 if taken.how != Taken::Unchanged {
                     record(AuditCode::DeclaredTokenReceived, taken.owner, taken.token).await;
@@ -233,14 +154,62 @@ pub async fn take_declared_tokens(
                 applied.not_taken.push((declared, NotTaken::Revoked));
             }
             Taking::Ended => applied.not_taken.push((declared, NotTaken::Ended)),
+            Taking::HeldByAnother => applied.not_taken.push((declared, NotTaken::HeldByAnother)),
         }
     }
+    let declaring_none: Vec<PrincipalName> = accounts
+        .iter()
+        .filter(|account| {
+            !declared
+                .iter()
+                .any(|declared| declared.account == **account)
+        })
+        .cloned()
+        .collect();
     applied.let_go = tokens.let_go(&declaring_none).await?;
     for former in &applied.let_go {
         let code = AuditCode::DeclaredTokenEndsInADay;
         record(code, former.owner, former.token).await;
     }
     Ok(applied)
+}
+
+type Read = (DeclaredToken, Result<TokenHash, NotTaken>);
+
+async fn read(secrets: &impl PullSecrets, declared: &[DeclaredToken]) -> Vec<Read> {
+    let mut read = Vec::with_capacity(declared.len());
+    for declared in declared {
+        let token = match secrets.read(&declared.secret).await {
+            Ok(Some(text)) => token_in_pull_secret(&text, &declared.account)
+                .map(|token| token.hash())
+                .map_err(NotTaken::NoToken),
+            Ok(None) => Err(NotTaken::SecretMissing),
+            Err(PullSecretsUnavailable(why)) => Err(NotTaken::SecretUnreadable(why)),
+        };
+        read.push((declared.clone(), token));
+    }
+    read
+}
+
+/// Refuses a token read for two accounts to both.
+fn each_its_own(read: Vec<Read>) -> Vec<Read> {
+    let shared_with = |account: &PrincipalName, token: &TokenHash| {
+        read.iter()
+            .find(|(other, held)| other.account != *account && held.as_ref() == Ok(token))
+            .map(|(other, _)| other.account.clone())
+    };
+    read.iter()
+        .map(|(declared, token)| {
+            let token =
+                token
+                    .clone()
+                    .and_then(|token| match shared_with(&declared.account, &token) {
+                        Some(other) => Err(NotTaken::Shared(other)),
+                        None => Ok(token),
+                    });
+            (declared.clone(), token)
+        })
+        .collect()
 }
 
 /// Records the event; an audit write never fails the declaration.

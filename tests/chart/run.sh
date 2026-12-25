@@ -415,8 +415,8 @@ expect "the groups are kept in the same file" \
   --set-json 'registry.access={"groups":{"backend":["ana","ben"]},"repositories":{"releases":{"read":["@backend"]}}}'
 from_a_secret=(--set-json 'registry.access={"service-accounts":{"ci":{},"cluster":{"token":{"secret":"vauban-pull"}},"edge":{"token":{"secret":"vauban-pull"}}}}')
 expect "the Job reads each Secret an account takes its token from, once, and starts without it" \
-  "$declare | .volumes[] | select(.name == \"pull-secrets\") | .projected.sources | tojson" \
-  '[{"secret":{"name":"vauban-pull","optional":true,"items":[{"key":".dockerconfigjson","path":"vauban-pull/.dockerconfigjson"}]}}]' \
+  "$declare | .volumes[] | select(.name == \"pull-secrets\") | .projected.sources[].secret | .name + \" \" + (.optional | tostring) + \" \" + .items[].key + \" \" + .items[].path" \
+  "vauban-pull true .dockerconfigjson vauban-pull/.dockerconfigjson" \
   "${from_a_secret[@]}"
 expect "the Secrets are mounted read-only where the setting says" \
   "$declare | .containers[0] | (.env[] | select(.name == \"VAUBAN_PULL_SECRETS\") | .value) + \" \" + (.volumeMounts[] | select(.name == \"pull-secrets\") | .mountPath + \" \" + (.readOnly | tostring))" \
@@ -426,6 +426,11 @@ expect "nothing but the Job reads them" \
   "${from_a_secret[@]}"
 expect "the Job mounts no Secret while no account names one" \
   "$declare | .volumes[] | select(.name == \"pull-secrets\") | .name" "" "${granted[@]}"
+for token in null '"vauban-pull"' '{}'; do
+  refuses "a token that names no Secret is refused by its account: ${token}" \
+    "registry.access.service-accounts.cluster.token must name a Secret, as {secret: <name>}" \
+    --set-json "registry.access={\"service-accounts\":{\"cluster\":{\"token\":${token}}}}"
+done
 refuses "access is refused while no repository is declared" \
   "registry.access gives rights on repositories, but registry.repositories declares none" \
   "${granted[@]}" --set-json 'registry.repositories=[]'

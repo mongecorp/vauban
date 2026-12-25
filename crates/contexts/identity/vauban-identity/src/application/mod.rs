@@ -47,8 +47,7 @@ pub use declared_service_accounts::{
 };
 pub use declared_tokens::{
     DeclaredTokens, DeclaredTokensError, FormerToken, NotTaken, PullSecrets,
-    PullSecretsUnavailable, ReadToken, Taken, TakenToken, Taking, TokensApplied,
-    read_declared_tokens, take_declared_tokens,
+    PullSecretsUnavailable, Taken, TakenToken, Taking, TokensApplied, take_declared_tokens,
 };
 pub use due_enrolment::{
     DueEnrolmentError, DueTotpConfirmation, EnrolledSession, begin_due_passkey_enrolment,

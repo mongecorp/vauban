@@ -18,10 +18,7 @@ impl PullSecrets for MountedPullSecrets {
         match tokio::fs::read_to_string(file).await {
             Ok(text) => Ok((!text.trim().is_empty()).then_some(text)),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(PullSecretsUnavailable {
-                secret: secret.clone(),
-                why: error.to_string(),
-            }),
+            Err(error) => Err(PullSecretsUnavailable(error.to_string())),
         }
     }
 }

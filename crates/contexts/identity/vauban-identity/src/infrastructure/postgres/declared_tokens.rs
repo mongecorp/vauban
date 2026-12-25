@@ -29,22 +29,6 @@ fn stored(name: &str) -> Result<PrincipalName, IdentityStoreError> {
 }
 
 impl DeclaredTokens for PostgresDeclaredTokens {
-    async fn owner_of(
-        &self,
-        token: &TokenHash,
-    ) -> Result<Option<PrincipalName>, IdentityStoreError> {
-        sqlx::query_scalar!(
-            "SELECT principal.name FROM token JOIN principal ON principal.id = token.owner_id
-             WHERE token.secret_hash = $1",
-            &token.0[..]
-        )
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(store_error)?
-        .map(|name| stored(&name))
-        .transpose()
-    }
-
     async fn take(
         &self,
         account: &PrincipalName,
@@ -60,13 +44,12 @@ impl DeclaredTokens for PostgresDeclaredTokens {
         .await
         .map_err(store_error)?;
         let known = sqlx::query!(
-            r#"SELECT id, is_declared, revoked_at IS NOT NULL AS "is_revoked!",
+            r#"SELECT id, owner_id, is_declared, revoked_at IS NOT NULL AS "is_revoked!",
                       first_expires_at IS NOT NULL AS "is_replaced!",
                       expires_at <= now() AS "has_ended!",
                       EXTRACT(EPOCH FROM coalesce(first_expires_at, expires_at))::float8 AS "expires!"
-               FROM token WHERE secret_hash = $1 AND owner_id = $2 FOR UPDATE"#,
-            &token.0[..],
-            owner
+               FROM token WHERE secret_hash = $1 FOR UPDATE"#,
+            &token.0[..]
         )
         .fetch_optional(&mut *transaction)
         .await
@@ -76,6 +59,7 @@ impl DeclaredTokens for PostgresDeclaredTokens {
                 let (id, expires) = received(&mut transaction, owner, token).await?;
                 (id, Taken::Received, expires)
             }
+            Some(known) if known.owner_id != owner => return Ok(Taking::HeldByAnother),
             Some(known) if known.is_revoked => {
                 return Ok(Taking::Revoked {
                     token: known.id,

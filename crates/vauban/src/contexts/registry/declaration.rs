@@ -29,7 +29,7 @@ use vauban_registry::domain::{DeclaredKind, RepositoryDeclaration, RepositoryNam
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::postgres::{PostgresDeclarationTurns, PostgresRepositories};
 
-use super::declared_tokens::{read_tokens, take_tokens};
+use super::declared_tokens::{mounted_secrets, take_tokens};
 
 /// The access declaration in `file`, if one is named; none gives no right beyond the repositories'
 /// own lines.
@@ -51,7 +51,7 @@ pub fn access_in(file: Option<&Path>) -> Result<AccessDeclaration, Box<dyn std::
 /// grants, from their lines and from `access`, and the install's grants `access` gives. A
 /// declaration naming no repository applies nothing, and neither does one `access` does not match.
 /// Last, has service accounts take their tokens from the Secrets mounted in `secrets`, and answers a
-/// sentence for each Secret that gave none.
+/// sentence for each that took none.
 pub async fn apply_repository_declaration(
     pool: &PgPool,
     audit: &PostgresAudit,
@@ -77,7 +77,7 @@ pub async fn apply_repository_declaration(
     refuse_names_people_hold(&accounts, access.service_accounts().unwrap_or_default()).await?;
     let install_holders = install_holders(access);
     refuse_service_accounts(pool, access, &install_holders).await?;
-    let tokens = read_tokens(pool, access, secrets).await?;
+    let secrets = mounted_secrets(access, secrets)?;
     let below = reached_below_a_remote(&repositories, declared).await?;
     let new = not_kept_yet(&repositories, declared).await?;
     take_over_trusts(pool, audit, &repositories, &below).await?;
@@ -111,7 +111,7 @@ pub async fn apply_repository_declaration(
              holds; skipped"
         );
     }
-    let not_taken = take_tokens(pool, audit, access, tokens).await?;
+    let not_taken = take_tokens(pool, audit, access, &secrets).await?;
     drop(turn);
     Ok(not_taken)
 }

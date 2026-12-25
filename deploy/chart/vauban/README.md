@@ -584,7 +584,8 @@ registry:
 ```
 
 **1. Make the Secret,** before the upgrade that names it. Its user name is the account's, and its
-password a token of your own making:
+password a token of your own making, 32 random bytes in URL-safe base64 as this command makes them.
+Any other password is refused, one of 43 characters that a vault generates included:
 
 ```sh
 TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
@@ -592,7 +593,8 @@ kubectl -n vauban create secret docker-registry vauban-pull \
   --docker-server=vauban.example --docker-username=cluster --docker-password="$TOKEN"
 ```
 
-Or have an external secret store write it, from the token your vault keeps:
+Or make the token with the same command, keep it in your vault, and have an external secret store write
+the Secret from it:
 
 ```yaml
 apiVersion: external-secrets.io/v1
@@ -643,9 +645,8 @@ the Secret in the other namespaces within that time. The Job's log says until wh
 **A token somebody else may know is revoked, not replaced.** Revoke it in Settings, under the service
 account, which ends it at once; then change the Secret and upgrade.
 
-**When the Job fails** over a Secret that is missing or empty, or that holds a token revoked or ended, the
-rest of the declaration is applied, and its log names the Secret. Mend the Secret, then upgrade or sync
-again. A password too weak, or a token given to two accounts, refuses the whole declaration instead.
+**When the Job fails over a Secret,** its log names the Secret and says why. The rest of the declaration is
+applied, and the account's tokens are left as they are. Mend the Secret, then upgrade or sync again.
 
 ## Configuring
 

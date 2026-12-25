@@ -7,54 +7,53 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::macros::format_description;
 use vauban_identity::application::{
-    FormerToken, LocalAuthorisation, NotTaken, ReadToken, Taken, TakenToken, read_declared_tokens,
-    take_declared_tokens,
+    FormerToken, LocalAuthorisation, NotTaken, Taken, TakenToken, take_declared_tokens,
 };
 use vauban_identity::domain::{AccessDeclaration, DeclaredToken};
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::mounted_pull_secrets::MountedPullSecrets;
 use vauban_identity::infrastructure::postgres::{PostgresDeclaredTokens, PostgresGrants};
 
-/// Reads the tokens `access` declares from the Secrets mounted in `secrets`, before anything is
-/// applied.
-pub async fn read_tokens(
-    pool: &PgPool,
+/// The Secrets mounted in `folder`, refused where `access` names one and no folder is set.
+pub fn mounted_secrets(
     access: &AccessDeclaration,
-    secrets: Option<&Path>,
-) -> Result<Vec<ReadToken>, Box<dyn std::error::Error>> {
-    let declared = access.tokens();
-    let Some(first) = declared.first() else {
-        return Ok(Vec::new());
-    };
-    let Some(folder) = secrets else {
-        return Err(format!(
+    folder: Option<&Path>,
+) -> Result<MountedPullSecrets, Box<dyn std::error::Error>> {
+    match (folder, access.tokens().first()) {
+        (None, Some(first)) => Err(format!(
             "service account `{}` takes its token from the Secret `{}`, and VAUBAN_PULL_SECRETS does \
              not say where Secrets are mounted; nothing applied",
             first.account, first.secret
         )
-        .into());
-    };
-    let secrets = MountedPullSecrets {
-        folder: folder.to_owned(),
-    };
-    let tokens = PostgresDeclaredTokens::new(pool.clone());
-    Ok(read_declared_tokens(&secrets, &tokens, declared).await?)
+        .into()),
+        (folder, _) => Ok(MountedPullSecrets {
+            folder: folder.unwrap_or(Path::new("")).to_owned(),
+        }),
+    }
 }
 
-/// Has the accounts `access` lists take the tokens read for them, and answers a sentence for each
-/// Secret that gave none.
+/// Has the accounts `access` lists take their tokens from `secrets`, and answers a sentence for each
+/// that took none.
 pub async fn take_tokens(
     pool: &PgPool,
     audit: &PostgresAudit,
     access: &AccessDeclaration,
-    read: Vec<ReadToken>,
+    secrets: &MountedPullSecrets,
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let Some(accounts) = access.service_accounts() else {
         return Ok(Vec::new());
     };
     let tokens = PostgresDeclaredTokens::new(pool.clone());
     let authorisation = LocalAuthorisation::new(PostgresGrants::new(pool.clone()));
-    let applied = take_declared_tokens(&tokens, &authorisation, audit, accounts, read).await?;
+    let applied = take_declared_tokens(
+        secrets,
+        &tokens,
+        &authorisation,
+        audit,
+        accounts,
+        access.tokens(),
+    )
+    .await?;
     for (declared, taken) in &applied.taken {
         say_taken(declared, taken);
     }
@@ -67,7 +66,7 @@ pub async fn take_tokens(
     }
     let not_taken = applied.not_taken.iter();
     Ok(not_taken
-        .map(|(declared, why)| refusal(declared, *why))
+        .map(|(declared, why)| refusal(declared, why))
         .collect())
 }
 
@@ -97,16 +96,24 @@ fn say_former(former: &FormerToken) {
     );
 }
 
-fn refusal(declared: &DeclaredToken, why: NotTaken) -> String {
+fn refusal(declared: &DeclaredToken, why: &NotTaken) -> String {
     let DeclaredToken { account, secret } = declared;
     let why = match why {
-        NotTaken::SecretMissing => "is missing or empty: create it",
-        NotTaken::Revoked => "holds a token that was revoked: put a new one there",
-        NotTaken::Ended => "holds a token that has ended: put a new one there",
+        NotTaken::SecretMissing => "is missing or empty: create it".to_owned(),
+        NotTaken::SecretUnreadable(error) => format!("cannot be read ({error})"),
+        NotTaken::NoToken(why) => why.to_string(),
+        NotTaken::Shared(other) => {
+            format!("holds the same token as the Secret of `{other}`: give each its own")
+        }
+        NotTaken::HeldByAnother => {
+            "holds a token another principal has: put a new one there".to_owned()
+        }
+        NotTaken::Revoked => "holds a token that was revoked: put a new one there".to_owned(),
+        NotTaken::Ended => "holds a token that has ended: put a new one there".to_owned(),
     };
     format!(
-        "the Secret `{secret}`, which service account `{account}` takes its token from, {why}, then \
-         apply again; the rest is applied, and any other token of the account is left as it is"
+        "the Secret `{secret}`, which service account `{account}` takes its token from, {why}. \
+         Then apply again: the rest is applied, and the tokens the account has are left as they are"
     )
 }
 

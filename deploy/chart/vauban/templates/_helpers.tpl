@@ -184,9 +184,13 @@ the collector, and trusting the operator's certificate authority beside the imag
 {{/* The Secrets service accounts take their tokens from, each once, as JSON. */}}
 {{- define "vauban.pullSecrets" -}}
 {{- $names := list }}
-{{- range $account := values (dig "service-accounts" dict (.Values.registry.access | default dict)) }}
-{{- with dig "token" "secret" "" ($account | default dict) }}
-{{- $names = append $names . }}
+{{- range $name, $account := dig "service-accounts" dict (.Values.registry.access | default dict) }}
+{{- if hasKey ($account | default dict) "token" }}
+{{- $token := $account.token }}
+{{- if not (and (kindIs "map" $token) (get ($token | default dict) "secret")) }}
+{{- fail (printf "registry.access.service-accounts.%s.token must name a Secret, as {secret: <name>}" $name) }}
+{{- end }}
+{{- $names = append $names $token.secret }}
 {{- end }}
 {{- end }}
 {{- $names | uniq | sortAlpha | toJson }}

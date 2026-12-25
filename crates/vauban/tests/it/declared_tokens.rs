@@ -391,7 +391,7 @@ async fn a_missing_secret_holds_back_nothing_else_of_the_declaration() {
 }
 
 #[tokio::test]
-async fn a_token_anybody_could_guess_is_refused_before_anything_is_applied() {
+async fn a_token_anybody_could_guess_is_refused_and_the_rest_applied() {
     let install = Install::new().await;
     install.holds("vauban-pull", "cluster", "hunter2");
 
@@ -403,13 +403,34 @@ async fn a_token_anybody_could_guess_is_refused_before_anything_is_applied() {
             said.contains("openssl rand") && said.contains("`cluster`"),
             said.contains("hunter2")
         ),
-        (0, true, false),
+        (1, true, false),
         "{said}"
     );
 }
 
 #[tokio::test]
-async fn a_token_another_principal_holds_is_refused_before_anything_is_applied() {
+async fn a_secret_gone_wrong_holds_back_no_right_taken_away() {
+    let install = Install::new().await;
+    let in_use = install.holds_a_new_token();
+    install.said_applying(FROM_THE_SECRET);
+    install.holds_text("vauban-pull", "rotated badly");
+
+    install.said_refusing(
+        r#"{"service-accounts": {"cluster": {"token": {"secret": "vauban-pull"}}}}"#,
+    );
+
+    let may_read: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM permission_grant)")
+        .fetch_one(&install.pool)
+        .await
+        .expect("the grants are readable");
+    assert_eq!(
+        (may_read, install.is_accepted(&in_use).await),
+        (false, true)
+    );
+}
+
+#[tokio::test]
+async fn a_token_another_principal_holds_is_refused_and_the_rest_applied() {
     let install = Install::new().await;
     PostgresPrincipals::new(install.pool.clone())
         .create_service(&"ci".parse().expect("a name"))
@@ -426,13 +447,13 @@ async fn a_token_another_principal_holds_is_refused_before_anything_is_applied()
             said.contains("another principal"),
             said.contains("`ci`")
         ),
-        (0, true, false),
+        (1, true, false),
         "{said}"
     );
 }
 
 #[tokio::test]
-async fn two_accounts_given_one_token_are_refused_naming_both() {
+async fn two_accounts_given_one_token_take_none_of_it() {
     let install = Install::new().await;
     let token = install.holds_a_new_token();
     install.holds("ci-pull", "ci", &token.to_text());
@@ -445,9 +466,10 @@ async fn two_accounts_given_one_token_are_refused_naming_both() {
     assert_eq!(
         (
             install.repositories().await,
-            said.contains("`ci` and `cluster`")
+            install.is_accepted(&token).await,
+            said.contains("the Secret of `ci`") && said.contains("the Secret of `cluster`")
         ),
-        (0, true),
+        (1, false, true),
         "{said}"
     );
 }

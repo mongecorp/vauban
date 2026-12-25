@@ -1082,7 +1082,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_PULLS_WAITING_AT_ONCE` | `serve` | How many pulls each `serve` holds so at once, 64 by default; one more is answered that 503 at once. `vauban_pulls_waiting` counts those held. `registry.pullsWaitingAtOnce` in the chart |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, and an untagged manifest nothing lists stays out of retention's count, a day by default; `maintain.gcGraceSeconds` in the chart |
 | `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. A Java archive, deployed to a Maven repository or found in a layer, and a jar inside it, are read whole up to the package database size or 128 MiB, whichever is smaller. Everything one archive inflates is bounded by four times that, past which nothing of the archive is recorded. A larger jar in a layer leaves the image's composition partial, naming the outermost archive that holds it; a larger deployed jar is recorded unknown, so the default policy's `known-composition` rule refuses it. Not set by the chart |
-| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared, and what is known from a feed taken off the list still counts in verdicts. A run without it takes every feed off the list |
+| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared, and what is known from a feed taken off the list still counts in verdicts. |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
 | `VAUBAN_ADVISORY_STALE_AFTER_HOURS` | `serve` | How old, in hours, the advisories of the oldest feed may be before the Overview says so: 24 by default. The chart sets it from `maintain.advisories.staleAfterHours`, which `VaubanAdvisoryFeedStale` also waits for |
@@ -1443,7 +1443,9 @@ cluster already pulls with, so nobody has to issue it in Settings and copy it:
 ```
 
 Vauban reads the entry whose user name is the account's, in the folder `VAUBAN_PULL_SECRETS` names,
-and keeps only its hash. The password is a token of your own making, 43 characters long:
+and keeps only its hash. The password is a token of your own making, 32 random bytes in URL-safe base64.
+A password a vault generates is refused, even one of 43 characters: make it with this command, and keep
+it in the vault:
 
 ```sh
 openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
@@ -1457,12 +1459,11 @@ openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
   line out does the same to the token it declared.
 - **A token somebody else may know is revoked, not replaced:** revoke it in Settings, which ends it at
   once, whether you change the Secret or take the line out.
-- **Refused before anything is applied:** a password of another shape, or one anybody could guess, a
-  token another principal holds, and two accounts given the same one.
-- **Refused by itself, once the rest is applied:** a Secret that is missing or empty, or that holds a
-  token revoked or ended. `maintain --apply-declaration` then ends in failure and names the Secret, and
-  the account's other tokens are left as they are. An account listed again after it was taken off
-  needs a new token in its Secret.
+- **What a Secret holds never holds back the rest.** One that is missing or cannot be read, or that holds
+  no token for the account, one revoked or ended, or one another account has, is refused by its name
+  once the rest is applied: `maintain --apply-declaration` then ends in failure, and the account's
+  tokens are left as they are. An account listed again after it was taken off needs a new token in its
+  Secret.
 
 A token received, one that ends within a day because it is no longer declared, and a revoked one still
 found in a Secret are audited, each with its account.

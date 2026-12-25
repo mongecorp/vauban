@@ -3,7 +3,9 @@ use std::fmt;
 use std::str::FromStr;
 
 use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
+use base64::alphabet;
+use base64::engine::DecodePaddingMode;
+use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
 use serde::Deserialize;
 
 use super::{PrincipalName, TokenSecret};
@@ -18,6 +20,12 @@ pub struct SecretName(String);
      digit, and is 253 characters long at most"
 )]
 pub struct InvalidSecretName;
+
+/// How `auth` is encoded, whether its padding was kept or not.
+const AUTH: GeneralPurpose = GeneralPurpose::new(
+    &alphabet::STANDARD,
+    GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
+);
 
 const LONGEST_SECRET_NAME: usize = 253;
 
@@ -55,7 +63,8 @@ pub enum NoTokenInSecret {
     #[error("holds different passwords for the account")]
     SeveralPasswords,
     #[error(
-        "holds a password that is no token Vauban accepts: make one of 43 characters with \
+        "holds a password that is no token Vauban accepts: a token is 32 random bytes in URL-safe \
+         base64, which another password of 43 characters is not; make one with \
          `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`"
     )]
     Weak,
@@ -77,12 +86,13 @@ struct Entry {
 }
 
 impl Entry {
-    /// Its user name and password: from `auth` where it is given, as a cluster reads it.
+    /// Its user name and password, from `auth` where it is given, as a cluster reads it; none where
+    /// that cannot be read.
     fn credentials(self) -> Option<(String, String)> {
         if self.auth.is_empty() {
             return Some((self.username, self.password));
         }
-        let decoded = String::from_utf8(STANDARD.decode(self.auth).ok()?).ok()?;
+        let decoded = String::from_utf8(AUTH.decode(self.auth).ok()?).ok()?;
         let (username, password) = decoded.split_once(':')?;
         Some((username.to_owned(), password.to_owned()))
     }
@@ -96,8 +106,7 @@ pub fn token_in_pull_secret(
     let secret: PullSecret = serde_json::from_str(text).map_err(|_| NoTokenInSecret::Unreadable)?;
     let account = account.to_string();
     let mut passwords = Vec::new();
-    for entry in secret.auths.into_values() {
-        let (username, password) = entry.credentials().ok_or(NoTokenInSecret::Unreadable)?;
+    for (username, password) in secret.auths.into_values().filter_map(Entry::credentials) {
         if username == account && !passwords.contains(&password) {
             passwords.push(password);
         }
@@ -123,6 +132,7 @@ fn strong(password: &str, account: &str) -> Option<TokenSecret> {
 
 #[cfg(test)]
 mod tests {
+    use base64::engine::general_purpose::STANDARD;
     use serde_json::json;
 
     use super::*;
@@ -201,6 +211,47 @@ mod tests {
         let read = guessed.map(|password| read(json!({ "v": encoded("cluster", password) })));
 
         assert_eq!(read, [const { Err(NoTokenInSecret::Weak) }; 3]);
+    }
+
+    #[test]
+    fn says_what_makes_a_token_of_a_password_as_long_as_one() {
+        let generated = "Z".to_owned() + &"a7".repeat(21);
+
+        let refused = read(json!({ "v": encoded("cluster", &generated) })).unwrap_err();
+
+        let said = refused.to_string();
+        assert_eq!(generated.len(), 43);
+        assert!(
+            said.contains("32 random bytes") && said.contains("openssl"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn passes_over_the_entries_it_cannot_read() {
+        let token = TokenSecret::generate();
+
+        let read = read(json!({
+            "ghcr.io": { "auth": "%%%" },
+            "quay.io": { "identitytoken": "theirs" },
+            "vauban.example": encoded("cluster", &token.to_text()),
+        }));
+
+        assert_eq!(read, Ok(token));
+    }
+
+    #[test]
+    fn reads_an_entry_encoded_without_its_padding() {
+        let token = TokenSecret::generate();
+        let padded = STANDARD.encode(format!("ci:{}", token.to_text()));
+        let auth = padded.trim_end_matches('=');
+        let text = json!({ "auths": { "v": { "auth": auth } } }).to_string();
+
+        assert_ne!(auth, padded);
+        assert_eq!(
+            token_in_pull_secret(&text, &"ci".parse().unwrap()),
+            Ok(token)
+        );
     }
 
     #[test]
