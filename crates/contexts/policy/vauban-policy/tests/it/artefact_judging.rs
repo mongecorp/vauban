@@ -502,6 +502,60 @@ async fn an_artefact_is_not_judged_for_its_signature_until_what_is_attached_to_i
 }
 
 #[tokio::test]
+async fn an_artefact_judged_before_is_not_refused_for_its_signature_until_what_is_attached_since_is_read()
+ {
+    let cache = Cache {
+        was_judged: true,
+        ..Cache::default()
+    };
+    let judging = with_an_unread_attachment(&cache, only(Rule::SignatureRequired));
+
+    assert_eq!(
+        judged(&judging).await,
+        Verdict::Unevaluable {
+            key: key(),
+            reason: UnevaluableReason::AttachmentsNotRead
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_kept_before_something_was_attached_waits_until_it_is_read() {
+    let refused = judged(&judging(
+        &Cache::default(),
+        only(Rule::SignatureRequired),
+        vec![],
+    ))
+    .await;
+    let cache = Cache {
+        was_judged: true,
+        held: Some(refused),
+        ..Cache::default()
+    };
+    let judging = with_an_unread_attachment(&cache, only(Rule::SignatureRequired));
+
+    assert_eq!(
+        judged(&judging).await,
+        Verdict::Unevaluable {
+            key: key(),
+            reason: UnevaluableReason::AttachmentsNotRead
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_compliant_artefact_is_answered_so_while_something_attached_to_it_is_still_to_be_read() {
+    let cache = Cache {
+        was_judged: true,
+        held: Some(Verdict::Compliant { key: key() }),
+        ..Cache::default()
+    };
+    let judging = with_an_unread_attachment(&cache, only(Rule::SignatureRequired));
+
+    assert_eq!(judged(&judging).await, Verdict::Compliant { key: key() });
+}
+
+#[tokio::test]
 async fn an_artefact_is_not_judged_for_its_provenance_until_what_is_attached_to_it_is_read() {
     let cache = Cache::default();
     let provenance = Rule::ProvenanceRequired {
@@ -538,17 +592,6 @@ async fn an_artefact_waits_on_no_rule_disabled_for_its_repository() {
     let verdict = judged(&with_an_unread_attachment(&cache, disabled_here)).await;
 
     assert_eq!(verdict, Verdict::Compliant { key: key() });
-}
-
-#[tokio::test]
-async fn an_artefact_judged_before_is_judged_again_without_waiting_for_what_was_attached_since() {
-    let cache = Cache {
-        was_judged: true,
-        ..Cache::default()
-    };
-    let judging = with_an_unread_attachment(&cache, only(Rule::SignatureRequired));
-
-    assert_eq!(refusing_rule(&judged(&judging).await), Some("the-rule"));
 }
 
 #[tokio::test]
@@ -996,6 +1039,32 @@ async fn foreseeing_a_promotion_promotes_what_nothing_composes_as_promoting_woul
         .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, None)
         .await;
     assert_eq!(foreseen, PromotionDecision::Promote);
+}
+
+#[tokio::test]
+async fn foreseeing_a_promotion_refused_before_says_to_ask_later_while_something_attached_since_is_unread()
+ {
+    let refused = judged(&judging(
+        &Cache::default(),
+        only(Rule::SignatureRequired),
+        vec![],
+    ))
+    .await;
+    let cache = Cache {
+        was_judged: true,
+        held: Some(refused),
+        ..Cache::default()
+    };
+    let judging = with_an_unread_attachment(&cache, only(Rule::SignatureRequired));
+
+    let foreseen = judging
+        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, None)
+        .await;
+
+    assert_eq!(
+        foreseen,
+        PromotionDecision::RefuseUnevaluable(Unevaluable::AttachmentsNotRead)
+    );
 }
 
 #[tokio::test]

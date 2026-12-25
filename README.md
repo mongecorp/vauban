@@ -1506,6 +1506,13 @@ curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
   "$VAUBAN/api/promotions"
 ```
 
+A script asks a promotion again after a 403 `promotion-unevaluable` whose `reason` is
+`composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `being-fetched` or
+`too-many-fetches-waiting`: the artefact is still being judged, the third while a signature or an
+attestation pushed for it is not read yet, even where the target refused it before. Every other
+answer stands until the artefact, what is attached to it or the target's rules change:
+`promotion-refused` names its rule in `rule` and what clears it in `explanation`.
+
 ### What a pull would meet
 
 `GET /api/verdict?repository=<repository>&reference=<tag or digest>`, with the bearer token

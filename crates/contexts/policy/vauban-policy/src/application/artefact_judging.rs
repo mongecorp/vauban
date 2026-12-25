@@ -82,6 +82,54 @@ where
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> Result<Verdict, JudgingError> {
+        let verdict = self
+            .kept_or_judged(repository, authority, digest, pushed_at, now)
+            .await?;
+        self.refusal_unless_attachments_unread(verdict, repository, authority, digest)
+            .await
+    }
+
+    /// `verdict`, unless it refuses the artefact while something attached to it, which its
+    /// repository's policy judges, is still to be read: the refusal may not stand once it is.
+    pub(super) async fn refusal_unless_attachments_unread(
+        &self,
+        verdict: Verdict,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+    ) -> Result<Verdict, JudgingError> {
+        let Verdict::NonCompliant { key, .. } = &verdict else {
+            return Ok(verdict);
+        };
+        let (_, policy) = self.policies.current().await.map_err(failed)?;
+        if !policy
+            .by_reached(repository, authority)
+            .judges_attachments()
+        {
+            return Ok(verdict);
+        }
+        let has_unread = self
+            .provenance
+            .has_unread_attachments(digest, &key.repository)
+            .await
+            .map_err(failed)?;
+        if !has_unread {
+            return Ok(verdict);
+        }
+        Ok(Verdict::Unevaluable {
+            key: key.clone(),
+            reason: UnevaluableReason::AttachmentsNotRead,
+        })
+    }
+
+    async fn kept_or_judged(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
         let key = self
             .keys
             .current(repository, authority, digest)
@@ -503,13 +551,16 @@ where
             .current(repository, authority, digest)
             .await
             .map_err(failed)?;
-        if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
-            return Ok(cached);
-        }
-        Ok(self
-            .judged(key, repository, authority, digest, pushed_at, now, None)
-            .await?
-            .verdict)
+        let verdict = match self.cache.find(&key).await.map_err(failed)? {
+            Some(cached) => cached,
+            None => {
+                self.judged(key, repository, authority, digest, pushed_at, now, None)
+                    .await?
+                    .verdict
+            }
+        };
+        self.refusal_unless_attachments_unread(verdict, repository, authority, digest)
+            .await
     }
 }
 
