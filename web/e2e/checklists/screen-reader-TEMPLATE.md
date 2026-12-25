@@ -62,6 +62,7 @@
 | "Refused by repository" and its list          |                             |                   |      |
 | Cancelled: focus back                         |                             |                   |      |
 | Saved: focus first, then the version said     |                             |                   |      |
+| A comment only: "Nothing to save"             |                             |                   |      |
 
 ## Principals
 

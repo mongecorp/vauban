@@ -108,6 +108,9 @@ names, by the way it gives, or by hand on the candidate. Then record four things
 5. Cancel, and listen for focus returning where it was.
 6. Save a draft. Listen for focus moving first, then "Policy saved: version N in force." said
    once, after the focus has landed.
+7. Change only a comment, and save. In the dialog, listen for "Comments are not kept: a saved
+   policy holds its rules only." After saving, listen for "Nothing to save: version N stays in
+   force." said once, with focus on "Save…".
 
 ### 6. Principals (`/supply/settings/principals`). Checklist: `principals.md`
 
