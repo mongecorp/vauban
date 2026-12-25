@@ -30,18 +30,18 @@ use crate::served_registry::ServedRegistry;
 pub const MIRROR: &str = "team/mirror";
 const LOCAL: &str = "team/local";
 pub const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
-const INDEX: &str = "application/vnd.oci.image.index.v1+json";
+pub(crate) const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 const BUNDLE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
-const LAYER: &str = "application/vnd.oci.image.layer.v1.tar";
+pub(crate) const LAYER: &str = "application/vnd.oci.image.layer.v1.tar";
 const EMPTY: &[u8] = b"{}";
 
 /// A layer that adds nothing.
-fn no_file() -> Vec<u8> {
+pub(crate) fn no_file() -> Vec<u8> {
     let empty = tar::Builder::new(Vec::new());
     empty.into_inner().expect("a layer")
 }
 
-fn digest_of(content: &[u8]) -> String {
+pub(crate) fn digest_of(content: &[u8]) -> String {
     let hash = Sha256::digest(content);
     let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
     format!("sha256:{hex}")
@@ -76,14 +76,14 @@ impl Upstream {
     }
 
     /// Holds `content` as a blob, and answers its descriptor.
-    fn blob(&mut self, media_type: &str, content: &[u8]) -> Value {
+    pub(crate) fn blob(&mut self, media_type: &str, content: &[u8]) -> Value {
         let digest = digest_of(content);
         let held = ("application/octet-stream", content.to_vec());
         self.held.insert(format!("/v2/app/blobs/{digest}"), held);
         json!({ "mediaType": media_type, "digest": digest, "size": content.len() })
     }
 
-    fn manifest(&mut self, tag: &str, media_type: &'static str, content: &[u8]) {
+    pub(crate) fn manifest(&mut self, tag: &str, media_type: &'static str, content: &[u8]) {
         for reference in [tag, &digest_of(content)] {
             let path = format!("/v2/app/manifests/{reference}");
             self.held.insert(path, (media_type, content.to_vec()));
@@ -91,7 +91,7 @@ impl Upstream {
     }
 
     /// Holds an index tagged `1.0` listing an image, and answers both manifests.
-    fn holding_an_index() -> (Self, Vec<u8>, Vec<u8>) {
+    pub(crate) fn holding_an_index() -> (Self, Vec<u8>, Vec<u8>) {
         let (mut upstream, image) = Self::holding_an_image();
         let index = json!({
             "schemaVersion": 2, "mediaType": INDEX,
@@ -211,7 +211,7 @@ fn signature_tag(image: &[u8]) -> String {
 /// own signer.
 pub struct Mirroring {
     pub registry: ServedRegistry,
-    upstream: Arc<Mutex<Upstream>>,
+    pub(crate) upstream: Arc<Mutex<Upstream>>,
     _trusted_root: NamedTempFile,
 }
 
@@ -270,7 +270,7 @@ impl Mirroring {
         }
     }
 
-    fn pulled(&self, reference: &str) -> (u16, String) {
+    pub(crate) fn pulled(&self, reference: &str) -> (u16, String) {
         let path = format!("/v2/{MIRROR}/manifests/{reference}");
         let answer = self.registry.asks("GET", &path, IMAGE, b"");
         (answer.status, answer.body)
