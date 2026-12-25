@@ -742,21 +742,35 @@ async fn listed(install: &Install, administrator: &str, name: &str) -> (Option<V
     (in_use, named("outOfUse").contains(&json!(name)))
 }
 
-#[tokio::test]
-async fn a_declared_service_account_is_listed_as_such_and_apart_once_out_of_use() {
-    let install = install().await;
-    let administrator = install.administrator().await;
+/// A service account the access declaration lists; answers its name.
+async fn declared_account(install: &Install) -> String {
     let name = format!("ci-{}", uuid::Uuid::now_v7().simple());
     PostgresDeclaredServiceAccounts::new(install.pool.clone())
         .declare(&name.parse().unwrap())
         .await
         .unwrap();
+    name
+}
+
+#[tokio::test]
+async fn a_declared_service_account_in_use_is_listed_as_declared() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = declared_account(&install).await;
+
     let (in_use, is_out_of_use) = listed(&install, &administrator, &name).await;
+
     assert_eq!(
         (&in_use.expect("listed")["isDeclared"], is_out_of_use),
         (&json!(true), false)
     );
+}
 
+#[tokio::test]
+async fn a_declared_service_account_taken_out_of_use_is_named_apart() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = declared_account(&install).await;
     sqlx::query("UPDATE principal SET state = 'ended' WHERE name = $1")
         .bind(&name)
         .execute(&install.pool)
