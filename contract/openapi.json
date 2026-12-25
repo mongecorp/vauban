@@ -14603,6 +14603,7 @@
           "name",
           "kind",
           "expiresAt",
+          "isDeclared",
           "affordances"
         ],
         "properties": {
@@ -14616,6 +14617,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "isDeclared": {
+            "type": "boolean",
+            "description": "Whether it is the one the access declaration takes from its account's Secret."
           },
           "kind": {
             "type": "string",

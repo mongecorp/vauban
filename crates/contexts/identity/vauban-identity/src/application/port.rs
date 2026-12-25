@@ -184,6 +184,8 @@ pub struct HeldToken {
     pub scope: TokenScope,
     pub expires_at: SystemTime,
     pub revoked_at: Option<SystemTime>,
+    /// The one last taken from its account's Secret, while it is accepted.
+    pub is_declared: bool,
 }
 
 /// Where sessions are kept, found by the hash of their secret; none opens or is found for a

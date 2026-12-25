@@ -27,6 +27,7 @@ const LAPTOP = {
   scope: null,
   expiresAt: '2027-03-01T09:30:00Z',
   revokedAt: null,
+  isDeclared: false,
   affordances: { revoke: { method: 'DELETE', href: '/api/tokens/offered/c1' } },
 };
 
@@ -37,6 +38,7 @@ const OLD_CI = {
   scope: [{ repository: 'team-a/api', action: 'read' }],
   expiresAt: '2026-09-01T09:30:00Z',
   revokedAt: '2026-06-01T10:00:00Z',
+  isDeclared: false,
   affordances: { revoke: null },
 };
 

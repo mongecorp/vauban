@@ -26,7 +26,7 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
   template: `
     <div class="flex flex-col gap-2 p-3">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-col">
+        <div class="flex flex-1 basis-60 flex-col">
           <span [class.text-muted-foreground]="token().revokedAt">{{ token().name }}</span>
           <span #state tabindex="-1" class="text-muted-foreground text-sm" i18n>
             @if (token().revokedAt; as revokedAt) {
@@ -39,6 +39,9 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
               expires {{ day(token().expiresAt) }}
             }
             · {{ reach() }}
+            @if (token().isDeclared) {
+              · from the Secret the access declaration names
+            }
           </span>
         </div>
         @if (token().affordances.revoke) {
@@ -55,8 +58,7 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
           </button>
           <vb-confirmation
             [question]="revokeQuestion()"
-            consequence="Anything still using it is refused from its next request."
-            i18n-consequence
+            [consequence]="revokeConsequence()"
             action="Revoke"
             i18n-action
             [isAsking]="isAskingToRevoke()"
@@ -113,6 +115,12 @@ export class TokenRow {
 
   protected revokeQuestion(): string {
     return $localize`Revoke the token ${this.token().name}:name:?`;
+  }
+
+  protected revokeConsequence(): string {
+    return this.token().isDeclared
+      ? $localize`Anything still using it is refused from its next request. The access declaration takes it from a Secret: put a new token in that Secret, or the next upgrade fails.`
+      : $localize`Anything still using it is refused from its next request.`;
   }
 
   protected day(instant: string): string {

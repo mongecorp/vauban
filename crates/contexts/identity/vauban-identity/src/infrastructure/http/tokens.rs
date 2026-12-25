@@ -106,6 +106,8 @@ pub struct TokenView {
     #[schema(example = "2027-03-01T09:30:00Z")]
     pub expires_at: String,
     pub revoked_at: Option<String>,
+    /// Whether it is the one the access declaration takes from its account's Secret.
+    pub is_declared: bool,
     pub affordances: TokenAffordances,
 }
 
@@ -398,6 +400,7 @@ where
             scope,
             expires_at: rfc3339(token.expires_at),
             revoked_at: token.revoked_at.map(rfc3339),
+            is_declared: token.is_declared,
             affordances: TokenAffordances {
                 revoke: revoke_href.filter(|_| is_live).map(Affordance::delete),
             },

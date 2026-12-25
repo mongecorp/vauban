@@ -27,6 +27,7 @@ const PIPELINE = {
   scope: [{ repository: 'released/api', action: 'read' }],
   expiresAt: '2099-03-23T09:30:00Z',
   revokedAt: null,
+  isDeclared: false,
   affordances: { revoke: { method: 'DELETE', href: '/offered/ci-releases/tokens/d1' } },
 };
 
@@ -479,6 +480,39 @@ describe('ServiceAccounts', () => {
     );
     expect(control('Copy error code')).toBeDefined();
     expect(field('Token name (required)').getAttribute('aria-invalid')).not.toBe('true');
+  });
+
+  it('says which token is declared and when it ends, and not of one issued by hand', async () => {
+    const declared = { ...NIGHTLY, name: 'declared-1', isDeclared: true };
+    await opened({ 'ci-releases': { ...HELD, tokens: [declared, PIPELINE] } });
+
+    expect(
+      Array.from(document.querySelectorAll('vb-token-row'), ({ textContent }) =>
+        textContent?.replace(/\s+/g, ' '),
+      ),
+    ).toEqual([
+      expect.stringMatching(/expires 2099-03-23 .* · from the Secret the access declaration names/),
+      expect.not.stringContaining('Secret'),
+    ]);
+  });
+
+  it.each([
+    [
+      'the next upgrade fails unless its Secret holds a new one, of a declared token',
+      { ...NIGHTLY, isDeclared: true },
+      'Anything still using it is refused from its next request. The access declaration takes it from a Secret: put a new token in that Secret, or the next upgrade fails.',
+    ],
+    [
+      'only that it is refused, of one issued by hand',
+      NIGHTLY,
+      'Anything still using it is refused from its next request.',
+    ],
+  ])('warns before revoking: %s', async (_, token, consequence) => {
+    const fixture = await opened({ 'ci-releases': { ...HELD, tokens: [token] } });
+
+    await press(fixture, 'Revoke nightly…');
+
+    expect(document.querySelector('[role="dialog"] p')?.textContent?.trim()).toBe(consequence);
   });
 
   it('revokes a token as offered, and says so where a screen reader listens', async () => {

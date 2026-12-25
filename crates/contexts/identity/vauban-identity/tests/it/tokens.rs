@@ -11,19 +11,19 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::{
-    DeclaredMember, DeclaredRepository, DeclaredServiceAccounts, Holder, IdentityStoreError,
-    LocalAuthorisation, RepositoryDirectory, appoint_install_administrator, bootstrap_principal,
-    declare_repository_grants,
+    DeclaredMember, DeclaredRepository, DeclaredServiceAccounts, DeclaredTokens, Holder,
+    IdentityStoreError, LocalAuthorisation, RepositoryDirectory, appoint_install_administrator,
+    bootstrap_principal, declare_repository_grants,
 };
 use vauban_identity::domain::{
-    ClientEcosystem, Password, RegistryHost, RepositoryShape, SessionLifetime,
+    ClientEcosystem, Password, RegistryHost, RepositoryShape, SessionLifetime, TokenSecret,
 };
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{self, SessionApi, TokensApi, TrustedProxies};
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresDeclaredServiceAccounts, PostgresGrants, PostgresPrincipals, PostgresSessions,
-    PostgresSignInThrottle, PostgresTokens,
+    PostgresDeclaredServiceAccounts, PostgresDeclaredTokens, PostgresGrants, PostgresPrincipals,
+    PostgresSessions, PostgresSignInThrottle, PostgresTokens,
 };
 use vauban_identity_contract::{Action, Resource};
 
@@ -742,21 +742,35 @@ async fn listed(install: &Install, administrator: &str, name: &str) -> (Option<V
     (in_use, named("outOfUse").contains(&json!(name)))
 }
 
-#[tokio::test]
-async fn a_declared_service_account_is_listed_as_such_and_apart_once_out_of_use() {
-    let install = install().await;
-    let administrator = install.administrator().await;
+/// A service account the access declaration lists; answers its name.
+async fn declared_account(install: &Install) -> String {
     let name = format!("ci-{}", uuid::Uuid::now_v7().simple());
     PostgresDeclaredServiceAccounts::new(install.pool.clone())
         .declare(&name.parse().unwrap())
         .await
         .unwrap();
+    name
+}
+
+#[tokio::test]
+async fn a_declared_service_account_in_use_is_listed_as_declared() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = declared_account(&install).await;
+
     let (in_use, is_out_of_use) = listed(&install, &administrator, &name).await;
+
     assert_eq!(
         (&in_use.expect("listed")["isDeclared"], is_out_of_use),
         (&json!(true), false)
     );
+}
 
+#[tokio::test]
+async fn a_declared_service_account_taken_out_of_use_is_named_apart() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = declared_account(&install).await;
     sqlx::query("UPDATE principal SET state = 'ended' WHERE name = $1")
         .bind(&name)
         .execute(&install.pool)
@@ -764,6 +778,100 @@ async fn a_declared_service_account_is_listed_as_such_and_apart_once_out_of_use(
         .unwrap();
 
     assert_eq!(listed(&install, &administrator, &name).await, (None, true));
+}
+
+/// Whether each token of the service account `name` is said to be declared, by the token's name.
+async fn said_declared(install: &Install, administrator: &str, name: &str) -> Value {
+    let path = format!("/api/service-accounts/{name}/tokens");
+    let held = install.send(Method::GET, &path, administrator, None).await;
+    held.body["tokens"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|token| {
+            (
+                token["name"].as_str().expect("a name").to_owned(),
+                token["isDeclared"].clone(),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
+#[tokio::test]
+async fn the_token_a_service_account_s_secret_holds_is_listed_as_declared_until_replaced() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = install.service_account(&administrator).await;
+    let by_hand = format!("/api/service-accounts/{name}/tokens");
+    install
+        .send(
+            Method::POST,
+            &by_hand,
+            &administrator,
+            Some(token("by-hand")),
+        )
+        .await;
+    let declared = PostgresDeclaredTokens::new(install.pool.clone());
+    let account = name.parse().unwrap();
+
+    declared
+        .take(&account, &TokenSecret::generate().hash())
+        .await
+        .unwrap();
+    assert_eq!(
+        said_declared(&install, &administrator, &name).await,
+        json!({ "by-hand": false, "declared-1": true })
+    );
+
+    declared
+        .take(&account, &TokenSecret::generate().hash())
+        .await
+        .unwrap();
+    assert_eq!(
+        said_declared(&install, &administrator, &name).await,
+        json!({ "by-hand": false, "declared-1": false, "declared-2": true })
+    );
+}
+
+/// What is said of an account's tokens once `ended` ends the declared one, in SQL, and its Secret
+/// holds another.
+async fn said_declared_after(ended: &'static str) -> Value {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = install.service_account(&administrator).await;
+    let account = name.parse().unwrap();
+    let declared = PostgresDeclaredTokens::new(install.pool.clone());
+    let former = TokenSecret::generate().hash();
+    declared.take(&account, &former).await.unwrap();
+    sqlx::query(ended)
+        .bind(&former.0[..])
+        .execute(&install.pool)
+        .await
+        .unwrap();
+
+    declared
+        .take(&account, &TokenSecret::generate().hash())
+        .await
+        .unwrap();
+
+    said_declared(&install, &administrator, &name).await
+}
+
+#[tokio::test]
+async fn a_revoked_token_is_no_longer_listed_as_declared() {
+    let said =
+        said_declared_after("UPDATE token SET revoked_at = now() WHERE secret_hash = $1").await;
+
+    assert_eq!(said, json!({ "declared-1": false, "declared-2": true }));
+}
+
+#[tokio::test]
+async fn an_expired_token_is_no_longer_listed_as_declared() {
+    let said =
+        said_declared_after("UPDATE token SET expires_at = now() WHERE secret_hash = $1").await;
+
+    assert_eq!(said, json!({ "declared-1": false, "declared-2": true }));
 }
 
 #[tokio::test]

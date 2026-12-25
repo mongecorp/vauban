@@ -73,84 +73,88 @@ type TokenView = components['schemas']['TokenView'];
           <h2 id="accounts" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             Service accounts
           </h2>
-          @for (account of accounts.serviceAccounts; track account.name) {
-            <section [attr.aria-label]="account.name" class="flex flex-col gap-3">
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <h3 class="font-medium break-all">{{ account.name }}</h3>
-                @if (issuingTo() !== account.name) {
-                  <button
-                    #issueButton
-                    hlmBtn
-                    variant="outline"
-                    size="sm"
-                    type="button"
-                    [attr.aria-label]="issueTokenSaid(account.name)"
-                    (click)="issuingTo.set(account.name)"
-                    i18n
-                  >
-                    Issue a token
-                  </button>
-                }
-              </div>
-              @if (account.isDeclared) {
-                <p class="text-muted-foreground text-sm" i18n>
-                  Listed by the access declaration. Taken off the list, it goes out of use.
-                </p>
-              }
-              @if (install.issued(); as issued) {
-                @if (issued.account === account.name) {
-                  <div
-                    class="flex flex-col gap-2 rounded-md border p-4"
-                    [vbKeepsSecret]="leavingQuestion()"
-                  >
-                    <p #issuedStatement tabindex="-1" class="font-medium break-all" i18n>
-                      {{ account.name }} / {{ issued.minted.token.name }} — shown once, here, now
-                    </p>
-                    <vb-snippet
-                      [text]="issued.minted.secret"
-                      [names]="tokenSaid(issued.minted.token.name)"
-                    />
-                    <p class="text-muted-foreground text-sm" i18n>
-                      Expires {{ day(issued.minted.token.expiresAt) }}. Leaving this page loses it,
-                      and the page asks before you leave.
-                    </p>
+          <div class="divide-y">
+            @for (account of accounts.serviceAccounts; track account.name) {
+              <section [attr.aria-label]="account.name" class="flex flex-col gap-3 py-4 first:pt-0">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                  <div class="flex flex-1 basis-60 flex-col gap-1">
+                    <h3 class="font-medium break-all">{{ account.name }}</h3>
+                    @if (account.isDeclared) {
+                      <p class="text-muted-foreground text-sm" i18n>
+                        Listed by the access declaration. Taken off the list, it goes out of use.
+                      </p>
+                    }
                   </div>
-                }
-              }
-              @if (install.tokens()[account.name]; as held) {
-                @if (issuingTo() === account.name) {
-                  <vb-issue-token
-                    [account]="account"
-                    [reachable]="held.reachable"
-                    (issued)="showIssued()"
-                    (cancelled)="cancelIssuing(account.name)"
-                  />
-                }
-                <ul class="divide-y rounded-md border">
-                  @for (token of held.tokens; track token.id) {
-                    <li>
-                      <vb-token-row
-                        [token]="token"
-                        [unnarrowed]="everythingGrantedTo(account.name)"
-                        [revoking]="revoke"
-                      />
-                    </li>
-                  } @empty {
-                    <li class="text-muted-foreground p-3 text-sm" i18n>No token yet.</li>
+                  @if (issuingTo() !== account.name) {
+                    <button
+                      #issueButton
+                      hlmBtn
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      [attr.aria-label]="issueTokenSaid(account.name)"
+                      (click)="issuingTo.set(account.name)"
+                      i18n
+                    >
+                      Issue a token
+                    </button>
                   }
-                </ul>
-              }
-            </section>
-          }
-          @for (name of accounts.outOfUse; track name) {
-            <section [attr.aria-label]="name" class="flex flex-col gap-3">
-              <h3 class="font-medium break-all">{{ name }}</h3>
-              <p class="text-muted-foreground text-sm" i18n>
-                Out of use: the access declaration no longer lists it, and its tokens are refused.
-                Listed again, it needs new ones.
-              </p>
-            </section>
-          }
+                </div>
+                @if (install.issued(); as issued) {
+                  @if (issued.account === account.name) {
+                    <div
+                      class="flex flex-col gap-2 rounded-md border p-4"
+                      [vbKeepsSecret]="leavingQuestion()"
+                    >
+                      <p #issuedStatement tabindex="-1" class="font-medium break-all" i18n>
+                        {{ account.name }} / {{ issued.minted.token.name }} — shown once, here, now
+                      </p>
+                      <vb-snippet
+                        [text]="issued.minted.secret"
+                        [names]="tokenSaid(issued.minted.token.name)"
+                      />
+                      <p class="text-muted-foreground text-sm" i18n>
+                        Expires {{ day(issued.minted.token.expiresAt) }}. Leaving this page loses
+                        it, and the page asks before you leave.
+                      </p>
+                    </div>
+                  }
+                }
+                @if (install.tokens()[account.name]; as held) {
+                  @if (issuingTo() === account.name) {
+                    <vb-issue-token
+                      [account]="account"
+                      [reachable]="held.reachable"
+                      (issued)="showIssued()"
+                      (cancelled)="cancelIssuing(account.name)"
+                    />
+                  }
+                  <ul class="divide-y rounded-md border">
+                    @for (token of held.tokens; track token.id) {
+                      <li>
+                        <vb-token-row
+                          [token]="token"
+                          [unnarrowed]="everythingGrantedTo(account.name)"
+                          [revoking]="revoke"
+                        />
+                      </li>
+                    } @empty {
+                      <li class="text-muted-foreground p-3 text-sm" i18n>No token yet.</li>
+                    }
+                  </ul>
+                }
+              </section>
+            }
+            @for (name of accounts.outOfUse; track name) {
+              <section [attr.aria-label]="name" class="flex flex-col gap-1 py-4 first:pt-0">
+                <h3 class="font-medium break-all">{{ name }}</h3>
+                <p class="text-muted-foreground text-sm" i18n>
+                  Out of use: the access declaration no longer lists it, and its tokens are refused.
+                  Listed again, it needs new ones.
+                </p>
+              </section>
+            }
+          </div>
           @if (accounts.serviceAccounts.length === 0 && accounts.outOfUse.length === 0) {
             <p class="text-muted-foreground rounded-md border p-3 text-sm" i18n>
               No service account yet. A pipeline that pulls or pushes gets one here, with a token of

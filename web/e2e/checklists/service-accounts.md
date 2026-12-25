@@ -24,6 +24,7 @@ does yet.
 | Granted nothing       | "{account} is granted nothing yet, so a token would reach nothing." | `scenarios/service-account-granted-nothing.spec.ts` › "a token for a service account…"            |
 | Declared              | "Listed by the access declaration…"                                 | `scenarios/service-account-states.spec.ts` › "an account the access declaration lists…"           |
 | Out of use            | "Out of use: the access declaration no longer lists it…"            | the same                                                                                          |
+| Declared token        | "from the Secret the access declaration names", at the row's end    | `service-accounts.spec.ts`                                                                        |
 | Name taken            | "That name is taken."                                               | `scenarios/service-account-states.spec.ts` › "a service account’s name already held…"             |
 | Token's name taken    | the server's words beside the name, which holds the focus           | `service-accounts.spec.ts`                                                                        |
 | Proof asked           | "Prove it is you"                                                   | `scenarios/service-account-states.spec.ts` › "creating a service account more than five minutes…" |
