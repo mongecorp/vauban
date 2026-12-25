@@ -17,8 +17,8 @@ use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::{Affordance, Problem};
 use super::{TokensApi, cookie};
 use crate::application::{
-    self, FreshProofRequired, HeldSession, HeldToken, Principals, RepositoryDirectory, Sessions,
-    TokenError, TokenRequest, Tokens,
+    self, FreshProofRequired, HeldSession, HeldToken, ListedServiceAccount, Principals,
+    RepositoryDirectory, Sessions, TokenError, TokenRequest, Tokens,
 };
 use crate::domain::{
     ClientEcosystem, PrincipalName, RegistryHost, RepositoryShape, TokenKind, TokenScope,
@@ -212,12 +212,17 @@ pub struct CreateServiceAccount {
 #[serde(rename_all = "camelCase")]
 pub struct ServiceAccountsView {
     pub service_accounts: Vec<ServiceAccountView>,
+    /// The names the access declaration no longer lists, whose tokens are refused.
+    pub out_of_use: Vec<String>,
     pub affordances: ServiceAccountsAffordances,
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ServiceAccountView {
     pub name: String,
+    /// Whether the access declaration lists it, which taken off the list goes out of use.
+    pub is_declared: bool,
     pub affordances: ServiceAccountAffordances,
 }
 
@@ -622,6 +627,19 @@ pub async fn revoke<S: Sessions, P, K: Tokens, Z, A, D: RepositoryDirectory>(
     }
 }
 
+fn service_account_view(account: ListedServiceAccount) -> ServiceAccountView {
+    let name = account.name.to_string();
+    let tokens = SERVICE_TOKENS.replace("{name}", &name);
+    ServiceAccountView {
+        name,
+        is_declared: account.is_declared,
+        affordances: ServiceAccountAffordances {
+            mint_token: Affordance::post(tokens.clone()),
+            tokens: Affordance::get(tokens),
+        },
+    }
+}
+
 /// The service accounts; only an install administrator may list them.
 #[utoipa::path(
     get,
@@ -649,25 +667,21 @@ pub async fn list_service_accounts<
         Err(problem) => return problem.into_response(),
     };
     match application::service_accounts(&api.principals, &api.authorisation, caller).await {
-        Ok(names) => Json(ServiceAccountsView {
-            service_accounts: names
-                .into_iter()
-                .map(|name| {
-                    let tokens = SERVICE_TOKENS.replace("{name}", &name.to_string());
-                    ServiceAccountView {
-                        name: name.to_string(),
-                        affordances: ServiceAccountAffordances {
-                            mint_token: Affordance::post(tokens.clone()),
-                            tokens: Affordance::get(tokens),
-                        },
-                    }
-                })
-                .collect(),
-            affordances: ServiceAccountsAffordances {
-                create: Affordance::post(SERVICE_ACCOUNTS),
-            },
-        })
-        .into_response(),
+        Ok(accounts) => {
+            let (in_use, out_of_use): (Vec<_>, Vec<_>) =
+                accounts.into_iter().partition(|account| account.is_in_use);
+            Json(ServiceAccountsView {
+                service_accounts: in_use.into_iter().map(service_account_view).collect(),
+                out_of_use: out_of_use
+                    .into_iter()
+                    .map(|account| account.name.to_string())
+                    .collect(),
+                affordances: ServiceAccountsAffordances {
+                    create: Affordance::post(SERVICE_ACCOUNTS),
+                },
+            })
+            .into_response()
+        }
         Err(error) => refused(error).into_response(),
     }
 }
