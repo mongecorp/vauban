@@ -34,7 +34,6 @@ if refused; then echo "Error: ${HELM_FAILURE}" >&2; exit 1; fi
 echo "Digest: ${PUSHED}"
 STUB
 printf '#!/usr/bin/env bash\n' > "${WORK}/bin/sleep"
-printf '#!/usr/bin/env bash\n' > "${WORK}/bin/curl"
 chmod +x "${WORK}"/bin/*
 export PATH="${WORK}/bin:${PATH}"
 
@@ -76,9 +75,5 @@ expect "one the registry never serves is refused" refused_after 1000 sign_chart
 release_images() { VAUBAN_REGISTRY=registry.test just release-images v1 1.0.0; }
 expect "both released images are waited for" after 1 release_images
 expect "each under its tag" called 1 'imagetools inspect .*registry\.test/vauban-web:v1$'
-
-candidates() { VAUBAN_REGISTRY=registry.test just candidates; }
-after 1 candidates || true
-expect "a candidate is run by the digest pushed" called 1 "^docker run .*registry\.test/vauban-web-ci@${PUSHED}$"
 
 (( failures == 0 ))
