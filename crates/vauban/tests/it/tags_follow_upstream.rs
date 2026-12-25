@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use uuid::Uuid;
+use vauban_composition::infrastructure::COMPOSITION;
+use vauban_registry::contract::ARTEFACT_INGESTED;
 
 use crate::own_sigstore::OwnSigstore;
 use crate::signed_upstream::{
@@ -114,4 +116,143 @@ async fn is_judged(mirroring: &Mirroring, digest: &str) -> bool {
     .fetch_one(&pool)
     .await
     .expect("the verdicts are readable")
+}
+
+/// A chart of its own.
+fn chart(upstream: &mut Upstream) -> Vec<u8> {
+    let config = json!({ "name": "app", "version": Uuid::now_v7() });
+    let config = config.to_string().into_bytes();
+    let manifest = json!({
+        "schemaVersion": 2, "mediaType": IMAGE,
+        "config": upstream.blob("application/vnd.cncf.helm.config.v1+json", &config),
+        "layers": [
+            upstream.blob("application/vnd.cncf.helm.chart.content.v1.tar+gzip", &no_file()),
+        ],
+    });
+    let manifest = manifest.to_string().into_bytes();
+    upstream.manifest(&digest_of(&manifest), IMAGE, &manifest);
+    manifest
+}
+
+/// Tags `1.0` an index listing each of `listed` without a platform; answers the index.
+fn tagged_an_index_of(upstream: &mut Upstream, listed: &[&[u8]]) -> Vec<u8> {
+    let listed: Vec<_> = listed
+        .iter()
+        .map(|listed| json!({ "mediaType": IMAGE, "digest": digest_of(listed), "size": listed.len() }))
+        .collect();
+    let index = json!({ "schemaVersion": 2, "mediaType": INDEX, "manifests": listed });
+    let index = index.to_string().into_bytes();
+    upstream.manifest("1.0", INDEX, &index);
+    index
+}
+
+/// Has the remote of `mirroring` serve what policy would refuse.
+async fn without_enforcing(mirroring: &Mirroring) {
+    let pool = mirroring.registry.database.pool().await;
+    sqlx::query("UPDATE repository SET is_enforcement_enabled = false WHERE name = $1")
+        .bind(MIRROR)
+        .execute(&pool)
+        .await
+        .expect("the remote no longer enforces policy");
+}
+
+/// Has the remote hold `artefact`, once there is nothing left to read of it.
+async fn held_and_read(mirroring: &Mirroring, artefact: &[u8]) {
+    let digest = digest_of(artefact);
+    mirroring.pulled(&digest);
+    let pool = mirroring.registry.database.pool().await;
+    let asked = Instant::now();
+    loop {
+        let digests = std::slice::from_ref(&digest);
+        let unsettled =
+            vauban_outbox::unsettled_among(&pool, ARTEFACT_INGESTED, COMPOSITION, digests).await;
+        if unsettled.expect("the outbox is readable").is_empty() {
+            return;
+        }
+        assert!(
+            asked.elapsed() < Duration::from_secs(60),
+            "{digest} is read"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Whether `1.0` names `artefact` in the remote within 30 s, an hour going by between pulls.
+async fn follows_onto(mirroring: &Mirroring, artefact: &[u8]) -> bool {
+    let pool = mirroring.registry.database.pool().await;
+    let asked = Instant::now();
+    while asked.elapsed() < Duration::from_secs(30) {
+        an_hour_goes_by(mirroring).await;
+        mirroring.pulled("1.0");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let named: String = sqlx::query_scalar(
+            "SELECT artefact.digest FROM tag
+             JOIN artefact ON artefact.id = tag.artefact_id
+             JOIN repository ON repository.id = tag.repository_id
+             WHERE repository.name = $1 AND tag.name = '1.0'",
+        )
+        .bind(MIRROR)
+        .fetch_one(&pool)
+        .await
+        .expect("the remote holds the tag");
+        if named == digest_of(artefact) {
+            return true;
+        }
+    }
+    false
+}
+
+/// A remote holding the chart `1.0` names, and another its upstream then tags `1.0`.
+async fn a_chart_and_the_next_one_held(is_enforcing: bool) -> (Mirroring, Vec<u8>) {
+    let mut upstream = Upstream::default();
+    let first = chart(&mut upstream);
+    upstream.manifest("1.0", IMAGE, &first);
+    let next = chart(&mut upstream);
+    let mirroring = Mirroring::of(upstream, &OwnSigstore::new()).await;
+    if !is_enforcing {
+        without_enforcing(&mirroring).await;
+    }
+    mirroring.pulled("1.0");
+    held_and_read(&mirroring, &next).await;
+    mirroring
+        .upstream
+        .lock()
+        .expect("no spec panics holding it")
+        .manifest("1.0", IMAGE, &next);
+    (mirroring, next)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tag_moves_onto_a_chart_the_remote_already_holds() {
+    let (mirroring, next) = a_chart_and_the_next_one_held(false).await;
+
+    assert!(follows_onto(&mirroring, &next).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tag_moves_onto_a_chart_already_held_where_policy_is_enforced() {
+    let (mirroring, next) = a_chart_and_the_next_one_held(true).await;
+
+    assert!(follows_onto(&mirroring, &next).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tag_on_an_index_moves_though_the_charts_it_lists_were_held_already() {
+    let mut upstream = Upstream::default();
+    let held = chart(&mut upstream);
+    tagged_an_index_of(&mut upstream, &[&held]);
+    let mirroring = Mirroring::of(upstream, &OwnSigstore::new()).await;
+    without_enforcing(&mirroring).await;
+    mirroring.pulled("1.0");
+    held_and_read(&mirroring, &held).await;
+    let index = {
+        let mut upstream = mirroring
+            .upstream
+            .lock()
+            .expect("no spec panics holding it");
+        let new = chart(&mut upstream);
+        tagged_an_index_of(&mut upstream, &[&held, &new])
+    };
+
+    assert!(follows_onto(&mirroring, &index).await);
 }

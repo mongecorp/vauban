@@ -70,7 +70,7 @@ pub use named_refusals::NamedRefusals;
 pub use newly_enforced_judging::NewlyEnforcedJudging;
 pub use page_judging::JUDGED_AT_ONCE;
 pub use page_verdicts::PageVerdicts;
-pub use pending_asked_for::{PendingAskedFor, VERDICTS_WANTED_AT_ONCE};
+pub use pending_asked_for::{PendingAskedFor, UnjudgedAskedFor, VERDICTS_WANTED_AT_ONCE};
 pub use policies_under_names::PoliciesUnderNames;
 pub use policy_change::{
     PolicyChangeError, PolicyInForce, PolicySaved, change_policy, policy_in_force,

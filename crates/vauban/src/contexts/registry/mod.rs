@@ -11,7 +11,7 @@ use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
 use vauban_outbox::Worker;
 use vauban_policy::application::PULLS_WAITING_AT_ONCE;
-use vauban_policy::application::{PageVerdicts, PendingAskedFor};
+use vauban_policy::application::{PageVerdicts, UnjudgedAskedFor};
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresVerdictCache, PostgresVerdictRequests, PostgresWaivers,
 };
@@ -246,7 +246,7 @@ pub fn subscribed(
 
 /// The verdicts kept for what a remote holds, a judgement asked for where none is yet.
 fn kept_verdicts(pool: &PgPool) -> impl VerdictStates + use<> {
-    PendingAskedFor {
+    UnjudgedAskedFor {
         states: PageVerdicts::new(
             PostgresCompositionRecords::new(pool.clone()),
             PostgresFindings::new(pool.clone()),
