@@ -119,7 +119,7 @@ export class TokenRow {
 
   protected revokeConsequence(): string {
     return this.token().isDeclared
-      ? $localize`Anything still using it is refused from its next request. It is declared from a Secret: put a new token there, or the next upgrade fails.`
+      ? $localize`Anything still using it is refused from its next request. The access declaration takes it from a Secret: put a new token in that Secret, or the next upgrade fails.`
       : $localize`Anything still using it is refused from its next request.`;
   }
 

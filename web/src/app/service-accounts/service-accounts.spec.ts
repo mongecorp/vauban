@@ -500,7 +500,7 @@ describe('ServiceAccounts', () => {
     [
       'the next upgrade fails unless its Secret holds a new one, of a declared token',
       { ...NIGHTLY, isDeclared: true },
-      'Anything still using it is refused from its next request. It is declared from a Secret: put a new token there, or the next upgrade fails.',
+      'Anything still using it is refused from its next request. The access declaration takes it from a Secret: put a new token in that Secret, or the next upgrade fails.',
     ],
     [
       'only that it is refused, of one issued by hand',
