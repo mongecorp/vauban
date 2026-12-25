@@ -134,11 +134,12 @@ fn chart(upstream: &mut Upstream) -> Vec<u8> {
     manifest
 }
 
-/// Tags `1.0` an index listing each of `listed` without a platform; answers the index.
-fn tagged_an_index_of(upstream: &mut Upstream, listed: &[&[u8]]) -> Vec<u8> {
+/// Tags `1.0` an index listing each of `listed`, of `media_type`, without a platform; answers the
+/// index.
+fn tagged_an_index_of(upstream: &mut Upstream, media_type: &str, listed: &[&[u8]]) -> Vec<u8> {
     let listed: Vec<_> = listed
         .iter()
-        .map(|listed| json!({ "mediaType": IMAGE, "digest": digest_of(listed), "size": listed.len() }))
+        .map(|listed| json!({ "mediaType": media_type, "digest": digest_of(listed), "size": listed.len() }))
         .collect();
     let index = json!({ "schemaVersion": 2, "mediaType": INDEX, "manifests": listed });
     let index = index.to_string().into_bytes();
@@ -244,7 +245,7 @@ async fn a_tag_moves_onto_a_chart_already_held_where_policy_is_enforced() {
 async fn a_tag_on_an_index_moves_though_the_charts_it_lists_were_held_already() {
     let mut upstream = Upstream::default();
     let held = chart(&mut upstream);
-    tagged_an_index_of(&mut upstream, &[&held]);
+    tagged_an_index_of(&mut upstream, IMAGE, &[&held]);
     let mirroring = Mirroring::of(upstream, &OwnSigstore::new()).await;
     without_enforcing(&mirroring).await;
     mirroring.pulled("1.0");
@@ -255,7 +256,43 @@ async fn a_tag_on_an_index_moves_though_the_charts_it_lists_were_held_already() 
             .lock()
             .expect("no spec panics holding it");
         let new = chart(&mut upstream);
-        tagged_an_index_of(&mut upstream, &[&held, &new])
+        tagged_an_index_of(&mut upstream, IMAGE, &[&held, &new])
+    };
+
+    assert!(follows_onto(&mirroring, &index).await);
+}
+
+/// An index of an image of its own for amd64.
+fn index_of_an_image(upstream: &mut Upstream) -> Vec<u8> {
+    let image = image_for(upstream, "amd64");
+    let index = json!({
+        "schemaVersion": 2, "mediaType": INDEX,
+        "manifests": [{
+            "mediaType": IMAGE, "digest": digest_of(&image), "size": image.len(),
+            "platform": { "architecture": "amd64", "os": "linux" },
+        }],
+    });
+    let index = index.to_string().into_bytes();
+    upstream.manifest(&digest_of(&index), INDEX, &index);
+    index
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tag_on_an_index_of_indexes_moves_though_one_it_lists_was_held_already() {
+    let mut upstream = Upstream::default();
+    let held = index_of_an_image(&mut upstream);
+    tagged_an_index_of(&mut upstream, INDEX, &[&held]);
+    let mirroring = Mirroring::of(upstream, &OwnSigstore::new()).await;
+    without_enforcing(&mirroring).await;
+    mirroring.pulled("1.0");
+    held_and_read(&mirroring, &held).await;
+    let index = {
+        let mut upstream = mirroring
+            .upstream
+            .lock()
+            .expect("no spec panics holding it");
+        let new = index_of_an_image(&mut upstream);
+        tagged_an_index_of(&mut upstream, INDEX, &[&held, &new])
     };
 
     assert!(follows_onto(&mirroring, &index).await);
@@ -265,7 +302,7 @@ async fn a_tag_on_an_index_moves_though_the_charts_it_lists_were_held_already() 
 async fn one_refresh_has_every_artefact_a_tag_waits_for_judged() {
     let mut upstream = Upstream::default();
     let held = chart(&mut upstream);
-    tagged_an_index_of(&mut upstream, &[&held]);
+    tagged_an_index_of(&mut upstream, IMAGE, &[&held]);
     let next = [chart(&mut upstream), chart(&mut upstream)];
     let mirroring = Mirroring::of(upstream, &OwnSigstore::new()).await;
     without_enforcing(&mirroring).await;
@@ -279,6 +316,7 @@ async fn one_refresh_has_every_artefact_a_tag_waits_for_judged() {
             .upstream
             .lock()
             .expect("no spec panics holding it"),
+        IMAGE,
         &[&next[0], &next[1]],
     );
     an_hour_goes_by(&mirroring).await;
