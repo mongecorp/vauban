@@ -54,7 +54,7 @@ async function saved(page: Page, text: string): Promise<void> {
     },
     data: text,
   });
-  expect(answer.status(), await answer.text()).toBe(204);
+  expect([200, 204], await answer.text()).toContain(answer.status());
   await untilVerdictInputChangesAreJudged();
 }
 
@@ -261,4 +261,24 @@ test('saving a draft after someone else changed the policy is refused in the dia
   } finally {
     await saved(page, kept.text);
   }
+});
+
+test('a draft that only adds a comment says comments are not kept, and that nothing was saved', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const { etag } = await inForce(page);
+  const version = etag.replaceAll('"', '');
+  const preview = await drafted(page, '\n# kept for the audit\n');
+  await expect(preview).toContainText(
+    'Comments are not kept: a saved policy holds its rules only.',
+  );
+
+  await preview.getByRole('button', { name: 'Save policy' }).click();
+
+  await expect(page.getByRole('button', { name: 'Save…' })).toBeFocused();
+  await expect(page.getByRole('status').filter({ hasText: /\S/ })).toHaveText(
+    `Nothing to save: version ${version} stays in force.`,
+  );
+  expect((await inForce(page)).etag).toBe(etag);
 });

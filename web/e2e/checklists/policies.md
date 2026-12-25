@@ -25,17 +25,19 @@ does yet.
 | Pulled count unknown                                  | "How many were pulled in the last 7 days is unknown"                                                | not seeded: shown only when the pulls of a judged page cannot be read; walked by hand                                       |
 | A rule disabled for a repository not declared         | "No repository is declared as {name}, so disabling rules for it changes nothing yet."               | `scenarios/policy-states.spec.ts` › "a draft disabling a rule for a repository nobody declared…"                            |
 | Preview taller than the window, or a long name        | the preview scrolls, "Cancel" and "Save policy" in view; the name wraps                             | `scenarios/policy-states.spec.ts` › "a preview taller than the window…"; "a repository name longer…"                        |
+| A draft that changes nothing, such as a comment       | "Comments are not kept…" in the dialog, then "Nothing to save: version N stays in force."           | `scenarios/policy-states.spec.ts` › "a draft that only adds a comment…"                                                     |
 | Save refused                                          | the server's words in the save dialog                                                               | `scenarios/policy-states.spec.ts` › "saving a draft after someone else changed the policy…"                                 |
 | Came from an enforcement preview                      | "Back to the enforcement preview of {repository}"                                                   | `journeys/alex.spec.ts`                                                                                                     |
 
 ## Checks
 
-| Check                                                                                                    | Result | Note |
-| -------------------------------------------------------------------------------------------------------- | ------ | ---- |
-| Every check in `TEMPLATE.md`, in each state above                                                        |        |      |
-| The draft text area is labelled, and keyboard users can leave it (Tab is not trapped)                    |        |      |
-| The preview's counts are read as one sentence, and a refinement is announced politely, not on every read |        |      |
-| The save dialog takes focus, says what would change, and gives focus back on close                       |        |      |
-| A save is announced once, "Policy saved: version N in force.", with the focus back on Save…              |        |      |
+| Check                                                                                                                              | Result | Note |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------ | ---- |
+| Every check in `TEMPLATE.md`, in each state above                                                                                  |        |      |
+| The draft text area is labelled, and keyboard users can leave it (Tab is not trapped)                                              |        |      |
+| The preview's counts are read as one sentence, and a refinement is announced politely, not on every read                           |        |      |
+| The save dialog takes focus, says what would change, and gives focus back on close                                                 |        |      |
+| A save is announced once, "Policy saved: version N in force.", with the focus back on Save…                                        |        |      |
+| A draft that changes nothing is announced once as such, "Nothing to save: version N stays in force.", with the focus back on Save… |        |      |
 
 **Notes**

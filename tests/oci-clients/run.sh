@@ -54,7 +54,7 @@ put_policy() {
   etag="$(api -o /dev/null -D - "${BASE}/api/policy" | tr -d '\r' | sed -n 's/^etag: //Ip')"
   status="$(api -o /dev/null -w '%{http_code}' -X PUT -H "if-match: ${etag}" -H 'content-type: text/plain' \
     --data-binary @- "${BASE}/api/policy")"
-  [[ "${status}" == 204 ]] || { echo "oci-clients: the policy was not saved: ${status}" >&2; return 1; }
+  [[ "${status}" == 20[04] ]] || { echo "oci-clients: the policy was not saved: ${status}" >&2; return 1; }
 }
 
 restore() {

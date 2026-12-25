@@ -50,7 +50,7 @@ policy_restored() {
   status="$(jq -r .text "${WORK}/policy.json" \
     | api -o /dev/null -w '%{http_code}' -X PUT -H "if-match: ${etag}" -H 'content-type: text/plain' \
       --data-binary @- "${BASE}/api/policy")" || true
-  [[ "${status}" == 204 ]] \
+  [[ "${status}" == 20[04] ]] \
     || echo "acceptance: the policy in force before the run was not put back (${status:-no answer})" >&2
 }
 
