@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use vauban_outbox::Settlement;
+use vauban_provenance::contract::PROVENANCE_CHANGED;
 use vauban_registry::contract::{ARTEFACT_INGESTED, OCI_INDEX_TYPES};
 use vauban_storage::contract::Digest;
 
@@ -20,7 +21,7 @@ use crate::contract::{
     CompositionRecorded, CompositionSource, CompositionUndetermined, CompositionsEnded,
     FactsVersions, IncompleteComposition, Licence, NamedComponent, Occurrence, PackageKind,
     PackageKinds, PackageName, PackageOccurrences, ReadModelError, RecordedCompositions,
-    SuppliedSbom, SuppliedSboms, UndeterminedCompositions, UnknownReason,
+    SuppliedSbom, SuppliedSboms, SupplyReading, UndeterminedCompositions, UnknownReason,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 use crate::infrastructure::artefact_ingested::COMPOSITION;
@@ -1024,6 +1025,27 @@ impl FactsVersions for PostgresCompositionRecords {
             .iter()
             .map(|digest| recorded.get(digest).copied().unwrap_or(0))
             .collect())
+    }
+}
+
+impl SupplyReading for PostgresCompositionRecords {
+    async fn is_any_unread(&self, manifests: &[Digest]) -> Result<bool, ReadModelError> {
+        if manifests.is_empty() {
+            return Ok(false);
+        }
+        let manifests: Vec<String> = manifests.iter().map(Digest::to_string).collect();
+        let ingested =
+            vauban_outbox::unsettled_among(&self.pool, ARTEFACT_INGESTED, COMPOSITION, &manifests)
+                .await
+                .map_err(unreadable)?;
+        let revised =
+            vauban_outbox::unsettled_about(&self.pool, PROVENANCE_CHANGED, COMPOSITION, &manifests)
+                .await
+                .map_err(unreadable)?;
+        Ok(ingested
+            .values()
+            .chain(revised.values())
+            .any(|settlement| *settlement == Settlement::Awaited))
     }
 }
 

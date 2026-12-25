@@ -341,6 +341,90 @@ impl ProvenanceEvidence for Unsigned {
     }
 }
 
+/// No signature verified, nothing attached unread, and something referring to the artefact still
+/// to be read.
+struct ReferrerUnread;
+
+impl ProvenanceEvidence for ReferrerUnread {
+    async fn has_unread_attachments(
+        &self,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, ProvenanceEvidenceError> {
+        Ok(false)
+    }
+
+    async fn has_unread_referrers(
+        &self,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, ProvenanceEvidenceError> {
+        Ok(true)
+    }
+
+    async fn of(
+        &self,
+        digest: &Digest,
+        repository: &str,
+        authority: Uuid,
+    ) -> Result<Evidence, ProvenanceEvidenceError> {
+        ALL_READ.of(digest, repository, authority).await
+    }
+}
+
+/// The key, its provenance revision moved once read again: a signature was read meanwhile.
+#[derive(Default)]
+struct RevisedMeanwhile(AtomicUsize);
+
+impl VerdictKeys for RevisedMeanwhile {
+    async fn current(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+    ) -> Result<VerdictKey, VerdictKeysError> {
+        let reads = self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(VerdictKey {
+            provenance_revision: i64::from(reads > 0),
+            ..key()
+        })
+    }
+}
+
+/// Unsigned when first read, signed by a trusted signer since, nothing left to read once asked.
+#[derive(Default)]
+struct SignedMeanwhile(AtomicUsize);
+
+impl ProvenanceEvidence for SignedMeanwhile {
+    async fn has_unread_attachments(
+        &self,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, ProvenanceEvidenceError> {
+        Ok(false)
+    }
+
+    async fn of(
+        &self,
+        digest: &Digest,
+        repository: &str,
+        authority: Uuid,
+    ) -> Result<Evidence, ProvenanceEvidenceError> {
+        let unsigned = ALL_READ.of(digest, repository, authority).await?;
+        if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Ok(unsigned);
+        }
+        Ok(Evidence {
+            signature: SignatureStanding::Trusted {
+                identity: "release".to_owned(),
+                issuer: "https://token.actions.githubusercontent.com".to_owned(),
+                is_promised_only: false,
+            },
+            ..unsigned
+        })
+    }
+}
+
 fn only(rule: Rule) -> Policy {
     Policy::new(vec![AuthoredRule {
         id: "the-rule".to_owned(),
@@ -502,6 +586,67 @@ async fn an_artefact_is_not_judged_for_its_signature_until_what_is_attached_to_i
 }
 
 #[tokio::test]
+async fn an_image_is_refused_at_once_for_a_critical_finding_whatever_is_still_to_be_read() {
+    let cache = Cache {
+        was_judged: true,
+        ..Cache::default()
+    };
+    let signed_and_below_high = Policy::new(vec![
+        AuthoredRule {
+            id: "signed".to_owned(),
+            author: "alice".to_owned(),
+            modified_at: datetime!(2026-12-01 09:00 UTC),
+            disabled_for: vec![],
+            rule: Rule::SignatureRequired,
+        },
+        AuthoredRule {
+            id: "below-high".to_owned(),
+            author: "alice".to_owned(),
+            modified_at: datetime!(2026-12-01 09:00 UTC),
+            disabled_for: vec![],
+            rule: Rule::SeverityThreshold {
+                minimum: Severity::High,
+            },
+        },
+    ])
+    .expect("two rules");
+    let judging = Judging {
+        provenance: Unsigned { has_unread: true },
+        ..judging(&cache, signed_and_below_high, vec![critical_finding()])
+    };
+
+    assert_eq!(refusing_rule(&judged(&judging).await), Some("signed"));
+}
+
+#[tokio::test]
+async fn an_artefact_is_not_refused_for_its_signature_once_one_was_read_while_it_was_judged() {
+    let cache = Cache {
+        was_judged: true,
+        ..Cache::default()
+    };
+    let judging = judging(&cache, only(Rule::SignatureRequired), vec![]);
+    let judging = ArtefactJudging {
+        keys: RevisedMeanwhile::default(),
+        cache: judging.cache,
+        compositions: judging.compositions,
+        awaited: judging.awaited,
+        findings: judging.findings,
+        advisory_set: judging.advisory_set,
+        policies: judging.policies,
+        waivers: judging.waivers,
+        provenance: SignedMeanwhile::default(),
+        supply: judging.supply,
+    };
+
+    let verdict = judging
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(refusing_rule(&verdict), None, "{verdict:?}");
+}
+
+#[tokio::test]
 async fn an_artefact_judged_before_is_not_refused_for_its_signature_until_what_is_attached_since_is_read()
  {
     let cache = Cache {
@@ -553,6 +698,97 @@ async fn a_compliant_artefact_is_answered_so_while_something_attached_to_it_is_s
     let judging = with_an_unread_attachment(&cache, only(Rule::SignatureRequired));
 
     assert_eq!(judged(&judging).await, Verdict::Compliant { key: key() });
+}
+
+/// A chart nothing composes, with something referring to it still to be read, judged by `policy`.
+fn uncomposed_with_an_unread_referrer(
+    cache: &Cache,
+    policy: Policy,
+) -> ArtefactJudging<
+    Keys,
+    &Cache,
+    Compositions,
+    Awaited,
+    Findings,
+    AdvisorySet,
+    Install,
+    Register,
+    ReferrerUnread,
+    NothingSupplied,
+> {
+    let judging = judging(cache, policy, vec![]);
+    ArtefactJudging {
+        keys: judging.keys,
+        cache: judging.cache,
+        compositions: Compositions::of(None),
+        awaited: Awaited(Ok(Uncomposed::Never)),
+        findings: judging.findings,
+        advisory_set: judging.advisory_set,
+        policies: judging.policies,
+        waivers: judging.waivers,
+        provenance: ReferrerUnread,
+        supply: judging.supply,
+    }
+}
+
+#[tokio::test]
+async fn an_artefact_whose_components_must_be_known_is_not_refused_while_what_refers_to_it_is_unread()
+ {
+    let cache = Cache::default();
+    let judging = uncomposed_with_an_unread_referrer(&cache, only(Rule::ComponentsKnown));
+
+    let verdict = judging
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(
+        verdict,
+        Verdict::Unevaluable {
+            key: key(),
+            reason: UnevaluableReason::AttachmentsNotRead
+        }
+    );
+}
+
+#[tokio::test]
+async fn foreseeing_a_promotion_refused_for_unknown_components_says_to_ask_later_while_what_refers_to_it_is_unread()
+ {
+    let refused = judged(&ArtefactJudging {
+        compositions: Compositions::of(None),
+        awaited: Awaited(Ok(Uncomposed::Never)),
+        ..judging(&Cache::default(), only(Rule::ComponentsKnown), vec![])
+    })
+    .await;
+    let cache = Cache {
+        was_judged: true,
+        held: Some(refused),
+        ..Cache::default()
+    };
+    let judging = uncomposed_with_an_unread_referrer(&cache, only(Rule::ComponentsKnown));
+
+    let foreseen = judging
+        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, None)
+        .await;
+
+    assert_eq!(
+        foreseen,
+        PromotionDecision::RefuseUnevaluable(Unevaluable::AttachmentsNotRead)
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_refused_under_a_rule_reading_no_sbom_is_refused_while_what_refers_to_it_is_unread()
+ {
+    let cache = Cache::default();
+    let judging = uncomposed_with_an_unread_referrer(&cache, only(Rule::SignatureRequired));
+
+    let verdict = judging
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(refusing_rule(&verdict), Some("the-rule"));
 }
 
 #[tokio::test]

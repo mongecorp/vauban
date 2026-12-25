@@ -50,6 +50,7 @@ mod signed_supply;
 mod standing_evidence;
 mod standing_verdicts;
 mod superseded_verdicts;
+mod supply_read;
 mod verdict_by_reference_api;
 mod verdict_cache;
 mod verdict_inputs_published;

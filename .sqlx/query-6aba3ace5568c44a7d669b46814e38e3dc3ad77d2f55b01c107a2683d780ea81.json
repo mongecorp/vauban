@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT asked.artefact AS \"artefact!\",\n                  bool_or(CASE WHEN d.is_opened THEN d.parked_at ELSE o.parked_at END IS NULL)\n                      AS \"is_awaited!\"\n           FROM unnest($3::text[]) AS asked(artefact)\n           CROSS JOIN LATERAL (\n             SELECT id, parked_at FROM outbox\n             WHERE topic = $1 AND payload ->> 'artefact' = asked.artefact\n             OFFSET 0\n           ) o\n           CROSS JOIN LATERAL (\n             SELECT count(*) > 0 AS is_opened, max(parked_at) AS parked_at,\n                    count(delivered_at) > 0 AS is_delivered\n             FROM outbox_delivery\n             WHERE event_id = o.id AND subscriber = $2\n           ) d\n           WHERE NOT d.is_delivered\n           GROUP BY asked.artefact",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "artefact!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_awaited!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "6aba3ace5568c44a7d669b46814e38e3dc3ad77d2f55b01c107a2683d780ea81"
+}
