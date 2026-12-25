@@ -50,6 +50,8 @@ pub struct Repository {
     rules: RepositoryRules,
     declared_by: Option<RepositoryId>,
     is_retired: bool,
+    /// Whether the declared repository it was reached below is immutable.
+    is_immutable_above: bool,
 }
 
 impl Repository {
@@ -65,6 +67,7 @@ impl Repository {
             rules: RepositoryRules::default(),
             declared_by: None,
             is_retired: false,
+            is_immutable_above: false,
         }
     }
 
@@ -109,6 +112,7 @@ impl Repository {
             rules: RepositoryRules::default(),
             declared_by: None,
             is_retired: false,
+            is_immutable_above: false,
         }
     }
 
@@ -119,8 +123,23 @@ impl Repository {
             declared_by: Some(declared.authority()),
             is_enforcement_enabled: declared.is_enforcement_enabled,
             is_retired: declared.is_retired,
+            is_immutable_above: declared.rules.is_immutable,
             ..self
         }
+    }
+
+    /// The same repository, below a declared one that is immutable or not.
+    pub fn with_immutable_above(self, is_immutable_above: bool) -> Self {
+        Self {
+            is_immutable_above,
+            ..self
+        }
+    }
+
+    /// Whether its tags never follow their upstream: it is immutable, or reached below a declared
+    /// repository that is.
+    pub fn are_tags_immutable(&self) -> bool {
+        self.rules.is_immutable || self.is_immutable_above
     }
 
     /// The declared repository whose grants decide who may use this one: itself, unless it was

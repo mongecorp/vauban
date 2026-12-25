@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::exempted_repositories::of_the_whole_upstream;
 use crate::own_sigstore::OwnSigstore;
 use crate::signed_upstream::{
     IMAGE, INDEX, LAYER, MIRROR, Mirroring, Upstream, digest_of, no_file,
@@ -50,6 +51,11 @@ fn tagged_a_new_index(upstream: &mut Upstream) -> (Vec<u8>, Vec<u8>) {
 
 /// What the remote knows of where its tags point upstream, an hour old.
 async fn an_hour_goes_by(mirroring: &Mirroring) {
+    an_hour_goes_by_in(mirroring, MIRROR).await;
+}
+
+/// What `repository` knows of where its tags point upstream, an hour old.
+async fn an_hour_goes_by_in(mirroring: &Mirroring, repository: &str) {
     let pool = mirroring.registry.database.pool().await;
     for aging in [
         "UPDATE tag SET updated_at = updated_at - interval '1 hour'
@@ -59,7 +65,7 @@ async fn an_hour_goes_by(mirroring: &Mirroring) {
           WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
     ] {
         sqlx::query(aging)
-            .bind(MIRROR)
+            .bind(repository)
             .execute(&pool)
             .await
             .expect("an hour goes by");
@@ -114,4 +120,42 @@ async fn is_judged(mirroring: &Mirroring, digest: &str) -> bool {
     .fetch_one(&pool)
     .await
     .expect("the verdicts are readable")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tag_below_an_immutable_remote_of_a_whole_registry_stays_where_its_upstream_moved_it_from()
+ {
+    let sigstore = OwnSigstore::new();
+    let (mut upstream, image) = Upstream::holding_an_image();
+    upstream.sign_by_a_referrer(&sigstore, &image);
+    let mirroring = Mirroring::of(upstream, &sigstore).await;
+    of_the_whole_upstream(&mirroring).await;
+    let pool = mirroring.registry.database.pool().await;
+    sqlx::query("UPDATE repository SET is_immutable = true WHERE name = $1")
+        .bind(MIRROR)
+        .execute(&pool)
+        .await
+        .expect("the remote is immutable");
+    let below = format!("{MIRROR}/app");
+    let pulled = || {
+        let path = format!("/v2/{below}/manifests/1.0");
+        mirroring.registry.asks("GET", &path, IMAGE, b"").body
+    };
+    pulled();
+    {
+        let mut upstream = mirroring
+            .upstream
+            .lock()
+            .expect("no spec panics holding it");
+        let moved = image_for(&mut upstream, "amd64");
+        upstream.manifest("1.0", IMAGE, &moved);
+    }
+
+    for _ in 0..3 {
+        an_hour_goes_by_in(&mirroring, &below).await;
+        pulled();
+        mirroring.registry.database.all_delivered().await;
+    }
+
+    assert_eq!(pulled().as_bytes(), image);
 }
