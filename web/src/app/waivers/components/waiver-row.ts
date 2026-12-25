@@ -1,8 +1,14 @@
-import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
-import { WaiverRegister } from '../waiver-register.service';
 
 type Problem = components['schemas']['Problem'];
 type ScopeView = components['schemas']['ScopeView'];
@@ -40,6 +46,7 @@ type WaiverView = components['schemas']['WaiverView'];
         </div>
         @if (waiver().revoke) {
           <button
+            #revokeButton
             hlmBtn
             variant="outline"
             size="sm"
@@ -59,9 +66,11 @@ type WaiverView = components['schemas']['WaiverView'];
   `,
 })
 export class WaiverRow {
-  private readonly register = inject(WaiverRegister);
-
   public readonly waiver = input.required<WaiverView>();
+  /** Revokes it, answering why when that is refused. */
+  public readonly revoking = input.required<(waiver: WaiverView) => Promise<Problem | undefined>>();
+
+  private readonly revokeButton = viewChild<ElementRef<HTMLElement>>('revokeButton');
 
   protected readonly refusal = signal<Problem | undefined>(undefined);
 
@@ -103,7 +112,12 @@ export class WaiverRow {
   }
 
   protected async revoke() {
-    this.refusal.set(await this.register.revoke(this.waiver()));
+    this.refusal.set(await this.revoking()(this.waiver()));
+  }
+
+  /** Moves focus to its Revoke. */
+  focus(): void {
+    this.revokeButton()?.nativeElement.focus();
   }
 }
 

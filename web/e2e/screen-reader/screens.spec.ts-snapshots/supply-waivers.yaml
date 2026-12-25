@@ -49,6 +49,7 @@
 - main:
   - heading "Waivers" [level=1]
   - paragraph: The exceptions in force, those about to expire, and those that have ended.
+  - status
   - region "Expiring within <n> days":
     - heading "Expiring within <n> days" [level=2]
     - list:

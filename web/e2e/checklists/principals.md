@@ -21,10 +21,12 @@ does yet.
 | No invitation pending                    | "No invitation is pending."                                                         | `scenarios/principal-states.spec.ts` › "with no invitation pending and no request waiting…" |
 | Invitation link shown once               | "The link for {name} — shown once, here, now"                                       | `journeys/principals.spec.ts`                                                               |
 | Invitation refused                       | the rule, as a sentence                                                             | `scenarios/refusal-copy.spec.ts` › "an invitation refused for its name…"                    |
+| An invitation withdrawn                  | "{name}’s invitation is withdrawn."                                                 | `journeys/principals.spec.ts`                                                               |
 | Sign-up closed, or open                  | "Sign-up is closed." / "Sign-up is open."                                           | `scenarios/fresh-proof.spec.ts`; `scenarios/sign-up.spec.ts`                                |
 | A request waiting                        | "Approve {name}" / "Decline {name}"                                                 | `scenarios/sign-up.spec.ts` (Approve only)                                                  |
 | A request the declaration grants         | "Approving gives {name} …", and "{n} more repositories, read only"                  | `scenarios/sign-up-grants.spec.ts`                                                          |
 | A request approved                       | "{name} is approved.", or "…, with what the repositories’ declaration grants them." | `scenarios/sign-up-grants.spec.ts`                                                          |
+| A request declined                       | "{name}’s request is declined."                                                     | `principals.spec.ts`                                                                        |
 | No request waiting                       | "No request is waiting."                                                            | `scenarios/principal-states.spec.ts` › "with no invitation pending and no request waiting…" |
 | Second factors required, or left to each | "Required of everyone." / "Left to each."                                           | `scenarios/fresh-proof.spec.ts`                                                             |
 | Proof asked                              | "Prove it is you"                                                                   | `scenarios/fresh-proof.spec.ts` (password only)                                             |
@@ -35,6 +37,7 @@ does yet.
 | Only those whose access ended            | the people, or "Nobody’s access has ended."                                         | `scenarios/end-access.spec.ts`                                                              |
 | Asked before restoring access            | "Restore {name}’s access?"                                                          | `scenarios/end-access.spec.ts`                                                              |
 | Access restored                          | the reset link, shown once                                                          | `scenarios/end-access.spec.ts`                                                              |
+| A reset link withdrawn                   | "{name}’s reset link is withdrawn."                                                 | `principals.spec.ts`                                                                        |
 | A switch or reset refused                | the server's words                                                                  | `scenarios/principal-states.spec.ts` › "a switch the server cannot answer…"                 |
 
 ## Checks

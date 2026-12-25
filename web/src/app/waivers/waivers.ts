@@ -1,10 +1,14 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   ElementRef,
   inject,
+  Injector,
   OnInit,
+  signal,
   viewChild,
+  viewChildren,
 } from '@angular/core';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
@@ -16,6 +20,8 @@ import { WaiverRegister } from './waiver-register.service';
 
 type Affordance = components['schemas']['Affordance'];
 type GrantWaiver = components['schemas']['GrantWaiver'];
+type Problem = components['schemas']['Problem'];
+type WaiverView = components['schemas']['WaiverView'];
 
 /** Waivers: the exceptions in force, those about to expire, and those ended. */
 @Component({
@@ -38,24 +44,35 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
         <vb-refusal [problem]="refusal" />
       }
       @if (register.register(); as kept) {
+        <p role="status" id="waiver-revoked" class="text-sm" [class.sr-only]="!revoked()">
+          {{ revoked() }}
+        </p>
         <section aria-labelledby="expiring" class="flex flex-col gap-3">
-          <h2 id="expiring" class="flex items-center gap-2 text-lg font-semibold" i18n>
+          <h2
+            #expiringHeading
+            id="expiring"
+            tabindex="-1"
+            class="flex items-center gap-2 text-lg font-semibold"
+            i18n
+          >
             <ng-icon name="lucideClock" aria-hidden="true" />
             Expiring within 7 days
           </h2>
           <ul class="divide-y rounded-md border">
             @for (waiver of register.expiring(); track waiver.id) {
-              <li><vb-waiver-row [waiver]="waiver" /></li>
+              <li><vb-waiver-row [waiver]="waiver" [revoking]="revoke" /></li>
             } @empty {
               <li class="text-muted-foreground p-3 text-sm" i18n>None expires within 7 days.</li>
             }
           </ul>
         </section>
         <section aria-labelledby="in-force" class="flex flex-col gap-3">
-          <h2 id="in-force" class="text-lg font-semibold" i18n>In force</h2>
+          <h2 #inForceHeading id="in-force" tabindex="-1" class="text-lg font-semibold" i18n>
+            In force
+          </h2>
           <ul class="divide-y rounded-md border">
             @for (waiver of register.inForce(); track waiver.id) {
-              <li><vb-waiver-row [waiver]="waiver" /></li>
+              <li><vb-waiver-row [waiver]="waiver" [revoking]="revoke" /></li>
             } @empty {
               <li class="text-muted-foreground p-3 text-sm" i18n>No other waiver is in force.</li>
             }
@@ -92,7 +109,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
           <h2 id="ended" class="text-lg font-semibold" i18n>Ended</h2>
           <ul class="divide-y rounded-md border">
             @for (waiver of register.ended(); track waiver.id) {
-              <li><vb-waiver-row [waiver]="waiver" /></li>
+              <li><vb-waiver-row [waiver]="waiver" [revoking]="revoke" /></li>
             } @empty {
               <li class="text-muted-foreground p-3 text-sm" i18n>No waiver has ended.</li>
             }
@@ -104,6 +121,12 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
 })
 export class Waivers implements OnInit {
   protected readonly register = inject(WaiverRegister);
+  /** That the last waiver revoked here is, in words. */
+  protected readonly revoked = signal('');
+  private readonly injector = inject(Injector);
+  private readonly rows = viewChildren(WaiverRow);
+  private readonly expiringHeading = viewChild<ElementRef<HTMLElement>>('expiringHeading');
+  private readonly inForceHeading = viewChild<ElementRef<HTMLElement>>('inForceHeading');
   private readonly grantHeading = viewChild<ElementRef<HTMLElement>>('grantHeading');
 
   ngOnInit(): Promise<void> {
@@ -117,4 +140,26 @@ export class Waivers implements OnInit {
       this.grantHeading()?.nativeElement.focus();
     }
   }
+
+  /** Revokes `waiver`, moves focus to the next one's Revoke in its section, then says it is revoked. */
+  protected readonly revoke = async (waiver: WaiverView): Promise<Problem | undefined> => {
+    const isExpiring = waiver.standing === 'expiring';
+    const section = isExpiring ? this.register.expiring : this.register.inForce;
+    const heading = isExpiring ? this.expiringHeading : this.inForceHeading;
+    const place = section().indexOf(waiver);
+    this.revoked.set('');
+    const refusal = await this.register.revoke(waiver);
+    if (!refusal) {
+      afterNextRender(
+        () => {
+          const next = section().at(place);
+          const row = this.rows().find((row) => row.waiver() === next && next?.revoke);
+          (row ?? heading()?.nativeElement)?.focus();
+          this.revoked.set($localize`The waiver of ${waiver.advisory}:advisory: is revoked.`);
+        },
+        { injector: this.injector },
+      );
+    }
+    return refusal;
+  };
 }

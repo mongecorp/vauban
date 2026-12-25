@@ -43,12 +43,20 @@ export function withdrawSaid(name: string): string {
   return $localize`:@@invitation.withdraw:Withdraw the invitation for ${name}:name:`;
 }
 
+export function withdrawnSaid(name: string): string {
+  return $localize`:@@invitation.withdrawn:${name}:name:’s invitation is withdrawn.`;
+}
+
 export function approveSaid(name: string): string {
   return $localize`:@@sign-up-request.approve:Approve ${name}:name:`;
 }
 
 export function declineSaid(name: string): string {
   return $localize`:@@sign-up-request.decline:Decline ${name}:name:`;
+}
+
+export function declinedSaid(name: string): string {
+  return $localize`:@@sign-up-request.declined:${name}:name:’s request is declined.`;
 }
 
 export function resetFactorsSaid(name: string): string {
@@ -70,6 +78,10 @@ export function issueResetLinkSaid(name: string): string {
 
 export function withdrawResetLinkSaid(name: string): string {
   return $localize`:@@password-reset.withdraw:Withdraw the reset link for ${name}:name:`;
+}
+
+export function resetLinkWithdrawnSaid(name: string): string {
+  return $localize`:@@password-reset.withdrawn:${name}:name:’s reset link is withdrawn.`;
 }
 
 export function resetLinkSaid(name: string): string {

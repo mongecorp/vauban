@@ -493,6 +493,52 @@ describe('Waivers', () => {
     expect(section('ended')).toContain('revoked 2026-12-06 · kept for audit');
   });
 
+  const NEXT_IN_FORCE = {
+    ...IN_FORCE,
+    id: '0190c8f0-0000-7000-8000-0000000000w5',
+    advisory: 'CVE-2026-9012',
+    revoke: { method: 'DELETE', href: '/api/waivers/0190c8f0-0000-7000-8000-0000000000w5' },
+  };
+  const ENDED_BY_REVOKING = {
+    standing: 'revoked',
+    endedAt: '2026-12-06T16:00:00Z',
+    revoke: null,
+  };
+
+  /** Revokes the waiver of CVE-2026-5678, after which the register holds `left`. */
+  async function revoked(fixture: ComponentFixture<Waivers>, left: object[]) {
+    control(`Revoke the waiver of CVE-2026-5678 for every finding in ${ARTEFACT}`)!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'DELETE', url: IN_FORCE.revoke.href }).flush(null, NO_CONTENT);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: REGISTER.href }).flush(register({ waivers: left }), OK);
+    await settled(fixture);
+  }
+
+  it('says once that a waiver is revoked, once focus is on the next one’s Revoke', async () => {
+    const fixture = await opened(register({ waivers: [EXPIRING, IN_FORCE, NEXT_IN_FORCE] }));
+    const status = document.querySelector('#waiver-revoked')!;
+    const focusedWhenSaid: (string | null)[] = [];
+    new MutationObserver(() =>
+      focusedWhenSaid.push(document.activeElement?.getAttribute('aria-label') ?? null),
+    ).observe(status, { childList: true, characterData: true, subtree: true });
+
+    await revoked(fixture, [EXPIRING, { ...IN_FORCE, ...ENDED_BY_REVOKING }, NEXT_IN_FORCE]);
+
+    expect(status.textContent?.trim()).toBe('The waiver of CVE-2026-5678 is revoked.');
+    expect(focusedWhenSaid).toEqual([
+      `Revoke the waiver of CVE-2026-9012 for every finding in ${ARTEFACT}`,
+    ]);
+  });
+
+  it('moves focus to the section’s heading once its last waiver is revoked', async () => {
+    const fixture = await opened(register({ waivers: [EXPIRING, IN_FORCE] }));
+
+    await revoked(fixture, [EXPIRING, { ...IN_FORCE, ...ENDED_BY_REVOKING }]);
+
+    expect(document.activeElement?.id).toBe('in-force');
+  });
+
   it('says the waiver register cannot be read for now when the home cannot be read', async () => {
     const unreading = TestBed.inject(ApiHome).load();
     server.expectOne('/api').flush(null, { status: 502, statusText: 'Bad Gateway' });
