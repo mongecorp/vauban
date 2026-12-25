@@ -27,6 +27,7 @@ const PIPELINE = {
   scope: [{ repository: 'released/api', action: 'read' }],
   expiresAt: '2099-03-23T09:30:00Z',
   revokedAt: null,
+  isDeclared: false,
   affordances: { revoke: { method: 'DELETE', href: '/offered/ci-releases/tokens/d1' } },
 };
 
@@ -479,6 +480,20 @@ describe('ServiceAccounts', () => {
     );
     expect(control('Copy error code')).toBeDefined();
     expect(field('Token name (required)').getAttribute('aria-invalid')).not.toBe('true');
+  });
+
+  it('says which token is declared and when it ends, and not of one issued by hand', async () => {
+    const declared = { ...NIGHTLY, name: 'declared-1', isDeclared: true };
+    await opened({ 'ci-releases': { ...HELD, tokens: [declared, PIPELINE] } });
+
+    expect(
+      Array.from(document.querySelectorAll('vb-token-row'), ({ textContent }) =>
+        textContent?.replace(/\s+/g, ' '),
+      ),
+    ).toEqual([
+      expect.stringMatching(/expires 2099-03-23 .* · from the Secret the access declaration names/),
+      expect.not.stringContaining('Secret'),
+    ]);
   });
 
   it('revokes a token as offered, and says so where a screen reader listens', async () => {

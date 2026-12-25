@@ -1584,8 +1584,8 @@ openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
 ```
 
 - **It reaches** everything the account is granted, and ends a year after Vauban first receives it.
-  Applying again never extends it, and says each time when it ends. One already issued to the account
-  in Settings is taken as it is, with its scope and its end.
+  Applying again never extends it, and says each time when it ends, as **Service accounts** does
+  beside it. One already issued to the account in Settings is taken as it is, with its scope and its end.
 - **To replace it,** change the Secret and apply again. The former token is accepted for 24 hours more,
   unless it ends sooner, so a cluster moves to the new one without a failed pull. Taking the `token`
   line out does the same to the token it declared.

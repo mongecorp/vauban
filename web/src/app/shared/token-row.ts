@@ -39,6 +39,9 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
               expires {{ day(token().expiresAt) }}
             }
             · {{ reach() }}
+            @if (token().isDeclared) {
+              · from the Secret the access declaration names
+            }
           </span>
         </div>
         @if (token().affordances.revoke) {
