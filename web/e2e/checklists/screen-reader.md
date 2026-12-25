@@ -1,6 +1,6 @@
 # The screen-reader pass, for a release
 
-A person walks five screens of the release candidate with two screen readers, and records what
+A person walks six screens of the release candidate with two screen readers, and records what
 each announces in a copy of `screen-reader-TEMPLATE.md`. AXE and the scenarios check what a
 machine can see. This pass checks what a person hears.
 
@@ -10,6 +10,8 @@ machine can see. This pass checks what a person hears.
   `serve` and `work`. The build is what `git describe` names on the candidate's commit.
 - **Accounts:** an administrator, and a principal who may push and pull in one repository that
   enforces policy. Neither is the bootstrap principal.
+- **Held:** in the enforcing repository, an image Vauban could not read with a signed SBOM
+  pushed as its referrer, and a Helm chart with none. On the install, a sign-up request waiting.
 - **Pairs:** NVDA, latest, with Firefox, latest, on Windows; and VoiceOver with Safari, both
   current, on macOS. Walk every screen with both pairs. Each pair gets its own record.
 - **Settings:** default verbosity and speech rate. Turn off any browser extension. Leave zoom at
@@ -71,6 +73,13 @@ names, by the way it gives, or by hand on the candidate. Then record four things
 3. Listen for "Not evaluated" being said as **not** a refusal.
 4. Open the promotion dialog, if offered. Listen for focus moving into it and returning on
    close.
+5. Preview a promotion into a target, and listen for what policy would say there, as one
+   sentence. Promote, and listen for "Promoted into <repository> as <tag>." said once.
+6. Open an image Vauban could not read whose SBOM was supplied and signed. Listen for "Vauban
+   could not read its composition; it was supplied as an SBOM, signed by …", and for the way to
+   that SBOM.
+7. Open a Helm chart, or any artefact that is not an image, and listen for its promotion being
+   offered by the target's rules, as for an image.
 
 ### 4. A denial (`/supply/denials/dn_…`). Checklist: `denial.md`
 
@@ -80,7 +89,10 @@ names, by the way it gives, or by hand on the candidate. Then record four things
    still stands.
 3. Listen for the rule, its author and when it was set, as one fact; the advisory with its
    severity in words; and the component and where it was found, in full.
-4. As a principal who may waive, fill the waiver form by keyboard. Leave the justification
+4. Pull a Helm chart that has no signed SBOM from the enforcing repository, and open its
+   denial. Listen for "Vauban does not know its components.", then what clears it, said as
+   **not** a known vulnerability.
+5. As a principal who may waive, fill the waiver form by keyboard. Leave the justification
    empty first, and listen for the refusal. Then grant, and listen for "Waiver granted." said
    once.
 
@@ -91,7 +103,23 @@ names, by the way it gives, or by hand on the candidate. Then record four things
 3. Draft a rule that would refuse some artefacts. Open the save dialog and listen for focus
    moving in, the counts read as one sentence, and any refinement said politely, not on every
    read.
-4. Cancel, and listen for focus returning where it was.
+4. Move to the heading "Refused by repository", a level 3 heading, and read its list: each
+   repository with its count, then what is refused in repositories you may not read.
+5. Cancel, and listen for focus returning where it was.
+6. Save a draft. Listen for focus moving first, then "Policy saved: version N in force." said
+   once, after the focus has landed.
+
+### 6. Principals (`/supply/settings/principals`). Checklist: `principals.md`
+
+1. As the administrator, read the page: the heading "Principals", then each section's heading.
+2. Invite a person by keyboard. Listen for the link being said as shown once, and for the
+   prompt when leaving the page while it is shown.
+3. With a sign-up request waiting, press "Approve <name>". Listen for focus moving to the next
+   request's Approve, then "<name> is approved." said once, or "…, with what the repositories'
+   declaration grants them." when it grants something.
+4. Under "Everyone", press "End access for <name>…" and confirm, then restore it. Listen for
+   "<name>'s access has ended." and "<name>'s access is restored.", each said once.
+5. Press "Reset second factors of <name>", and listen for "The second factors of <name> are reset."
 
 ## After
 
