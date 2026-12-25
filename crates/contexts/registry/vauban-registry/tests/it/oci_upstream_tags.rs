@@ -966,6 +966,20 @@ async fn waits_on_an_index_for_every_image_it_lists_for_a_platform_held() {
 }
 
 #[tokio::test]
+async fn waits_on_an_index_for_the_images_it_lists_without_a_platform_where_one_such_was_held() {
+    let amd64 = json!({ "architecture": "amd64", "os": "linux" });
+    let (_served, mirror, held, now) = mirrored_index_of(
+        &[serde_json::Value::Null, amd64.clone()],
+        &[amd64, serde_json::Value::Null],
+    )
+    .await;
+
+    delivered_judging_each(&mirror, vec![(now[0].clone(), VerdictState::Compliant)]).await;
+
+    assert_eq!(tagged(&mirror.manifest("v1").await), Some(held.as_str()));
+}
+
+#[tokio::test]
 async fn keeps_a_tag_on_an_index_while_the_index_it_names_cannot_be_read() {
     let (_served, mirror, now) = mirrored_index(&["amd64"]).await;
     let held = tagged(&mirror.manifest("v1").await).map(str::to_owned);

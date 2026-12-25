@@ -3,7 +3,7 @@
 use std::sync::Mutex;
 
 use vauban_policy::application::port::{VerdictRequests, VerdictsUnasked};
-use vauban_policy::application::{PendingAskedFor, VERDICTS_WANTED_AT_ONCE};
+use vauban_policy::application::{PendingAskedFor, UnjudgedAskedFor, VERDICTS_WANTED_AT_ONCE};
 use vauban_policy_contract::WantedVerdict;
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
 
@@ -120,6 +120,36 @@ async fn asks_for_nothing_when_no_verdict_is_pending() {
     states.of(&page(2)).await.expect("the states are readable");
 
     assert!(asked_for(&asked).is_empty());
+}
+
+#[tokio::test]
+async fn asks_for_no_verdict_of_what_a_page_shows_as_given_up() {
+    let asked = Asked::default();
+    let states = PendingAskedFor {
+        states: Judged(vec![VerdictState::GivenUp]),
+        requests: &asked,
+    };
+
+    states.of(&page(1)).await.expect("the states are readable");
+
+    assert!(asked_for(&asked).is_empty());
+}
+
+#[tokio::test]
+async fn asks_for_the_verdict_of_whatever_none_is_kept_for_where_one_is_waited_for() {
+    let asked = Asked::default();
+    let states = UnjudgedAskedFor {
+        states: Judged(vec![
+            VerdictState::GivenUp,
+            VerdictState::Unevaluable,
+            VerdictState::Pending,
+        ]),
+        requests: &asked,
+    };
+
+    states.of(&page(3)).await.expect("the states are readable");
+
+    assert_eq!(asked_for(&asked), [[held(0).digest, held(2).digest]]);
 }
 
 #[tokio::test]
