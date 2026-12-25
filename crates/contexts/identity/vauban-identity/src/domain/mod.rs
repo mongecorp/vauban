@@ -10,6 +10,7 @@ mod password_reset;
 mod principal_group;
 mod principal_name;
 mod provider_identity;
+mod pull_secret;
 mod recovery_code;
 mod registry_host;
 mod session_lifetime;
@@ -21,7 +22,7 @@ mod token_secret;
 mod totp;
 mod totp_keyring;
 
-pub use access_declaration::{AccessDeclaration, InvalidAccess};
+pub use access_declaration::{AccessDeclaration, DeclaredToken, InvalidAccess};
 pub use chosen_password::{
     ChosenPassword, LONGEST_PASSWORD, SHORTEST_CHOSEN_PASSWORD, WeakPassword,
 };
@@ -39,6 +40,7 @@ pub use password_reset::{RESET_LINK_LIFETIME, ResetHash, ResetSecret};
 pub use principal_group::{GROUP_MARK, InvalidPrincipalGroup, PrincipalGroups};
 pub use principal_name::{InvalidPrincipalName, PrincipalName};
 pub use provider_identity::{ExternalIdentity, ProviderClaims, ProviderSignIn, ProviderStateHash};
+pub use pull_secret::{InvalidSecretName, NoTokenInSecret, SecretName, token_in_pull_secret};
 pub use recovery_code::{RECOVERY_CODES_ISSUED, RecoveryCode, RecoveryCodeHash};
 pub use registry_host::RegistryHost;
 pub use session_lifetime::{

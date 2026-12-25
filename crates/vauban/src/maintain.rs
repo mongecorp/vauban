@@ -42,6 +42,10 @@ pub struct Settings {
     /// The access declaration, as serve's `VAUBAN_ACCESS_FILE` names it.
     #[arg(long, env = "VAUBAN_ACCESS_FILE")]
     access_file: Option<std::path::PathBuf>,
+    /// Where the Secrets service accounts take their tokens from are mounted, as serve's
+    /// `VAUBAN_PULL_SECRETS` names it.
+    #[arg(long, env = "VAUBAN_PULL_SECRETS")]
+    pull_secrets: Option<std::path::PathBuf>,
 }
 
 pub async fn maintain(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
@@ -81,5 +85,13 @@ async fn declare(settings: &Settings) -> Result<(), Box<dyn std::error::Error>> 
             .connect(&settings.audit.audit_database_url)
             .await?,
     );
-    registry::declaration::apply_repository_declaration(&pool, &audit, &declared, &access).await
+    let secrets = settings.pull_secrets.as_deref();
+    let not_taken = registry::declaration::apply_repository_declaration(
+        &pool, &audit, &declared, &access, secrets,
+    )
+    .await?;
+    if not_taken.is_empty() {
+        return Ok(());
+    }
+    Err(not_taken.join("; ").into())
 }

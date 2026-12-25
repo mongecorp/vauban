@@ -1,4 +1,5 @@
 {{- if and .Values.registry.enabled .Values.registry.repositories }}
+{{- $pullSecrets := include "vauban.pullSecrets" . | fromJsonArray }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -45,6 +46,10 @@ spec:
             - name: VAUBAN_ACCESS_FILE
               value: /etc/vauban/access/access.json
             {{- end }}
+            {{- if $pullSecrets }}
+            - name: VAUBAN_PULL_SECRETS
+              value: /etc/vauban/pull-secrets
+            {{- end }}
             {{- include "vauban.telemetryEnv" . | nindent 12 }}
             {{- include "vauban.outboundEnv" . | nindent 12 }}
           {{- if or .Values.registry.access (include "vauban.certificateAuthorityMount" .) }}
@@ -55,6 +60,11 @@ spec:
             {{- if .Values.registry.access }}
             - name: access
               mountPath: /etc/vauban/access
+              readOnly: true
+            {{- end }}
+            {{- if $pullSecrets }}
+            - name: pull-secrets
+              mountPath: /etc/vauban/pull-secrets
               readOnly: true
             {{- end }}
           {{- end }}
@@ -69,6 +79,19 @@ spec:
         - name: access
           configMap:
             name: {{ .Release.Name }}-access
+        {{- end }}
+        {{- if $pullSecrets }}
+        - name: pull-secrets
+          projected:
+            sources:
+              {{- range $pullSecrets }}
+              - secret:
+                  name: {{ . }}
+                  optional: true
+                  items:
+                    - key: .dockerconfigjson
+                      path: {{ . }}/.dockerconfigjson
+              {{- end }}
         {{- end }}
       {{- end }}
 {{- end }}

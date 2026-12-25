@@ -21,7 +21,7 @@ impl PostgresTokens {
 
 const UNIQUE_VIOLATION: &str = "23505";
 
-fn at(seconds: f64) -> SystemTime {
+pub(super) fn at(seconds: f64) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs_f64(seconds.max(0.0))
 }
 

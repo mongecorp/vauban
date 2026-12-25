@@ -3,6 +3,7 @@ mod arrivals;
 mod audit_reading;
 mod authorise;
 mod declared_service_accounts;
+mod declared_tokens;
 mod due_enrolment;
 mod exchange;
 mod fresh_proof;
@@ -43,6 +44,10 @@ pub use authorise::{
 pub use declared_service_accounts::{
     DeclaredServiceAccount, DeclaredServiceAccounts, ServiceAccountsApplied, ServiceAccountsError,
     declare_service_accounts, refuse_names_people_hold,
+};
+pub use declared_tokens::{
+    DeclaredTokens, DeclaredTokensError, FormerToken, NotTaken, PullSecrets,
+    PullSecretsUnavailable, Taken, TakenToken, Taking, TokensApplied, take_declared_tokens,
 };
 pub use due_enrolment::{
     DueEnrolmentError, DueTotpConfirmation, EnrolledSession, begin_due_passkey_enrolment,

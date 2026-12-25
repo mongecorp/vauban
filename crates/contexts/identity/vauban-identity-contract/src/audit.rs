@@ -11,6 +11,11 @@ pub enum AuditCode {
     AccessEnded,
     AccessRestored,
     DeclaredGrantsReceived,
+    /// The token named is no longer declared, and ends a day after the record at the latest.
+    DeclaredTokenEndsInADay,
+    DeclaredTokenReceived,
+    /// The token named was revoked, and a Secret still holds it.
+    DeclaredTokenRefused,
     EnforcementDisabled,
     EnforcementEnabled,
     FreshProofRequired,
@@ -74,6 +79,9 @@ impl AuditCode {
             Self::AccessEnded => "access_ended",
             Self::AccessRestored => "access_restored",
             Self::DeclaredGrantsReceived => "declared_grants_received",
+            Self::DeclaredTokenEndsInADay => "declared_token_ends_in_a_day",
+            Self::DeclaredTokenReceived => "declared_token_received",
+            Self::DeclaredTokenRefused => "declared_token_refused",
             Self::EnforcementDisabled => "enforcement_disabled",
             Self::EnforcementEnabled => "enforcement_enabled",
             Self::FreshProofRequired => "fresh_proof_required",
@@ -142,7 +150,7 @@ pub struct AuditEvent {
     pub principal: Option<PrincipalId>,
     /// The waiver acted on, for an event about one.
     pub waiver: Option<uuid::Uuid>,
-    /// The Vauban token the actor presented, for an action taken through one.
+    /// The Vauban token the actor presented, for an action taken through one, or the one acted on.
     pub token: Option<uuid::Uuid>,
     /// The package acted on, as its ecosystem names it, for an event about one.
     pub package: Option<String>,

@@ -1215,6 +1215,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
 | `VAUBAN_ACCESS_FILE` | `serve` · `maintain --apply-declaration` | A JSON file of who may do what on the repositories declared and on the install, applied with them — see below. `registry.access` in the chart |
+| `VAUBAN_PULL_SECRETS` | `serve` · `maintain --apply-declaration` | Where the Secrets service accounts take their tokens from are mounted: a folder for each, named as the Secret and holding its `.dockerconfigjson`. Required once the access file names one. The chart sets it on the declare Job alone |
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` · `work` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, or less than 1 KiB over 30 seconds of waiting for a layer, is given up on; a download that goes on faster has no limit |
 | `VAUBAN_UPSTREAM_DOWNLOADS` | `serve` | How many layers each `serve` downloads at once from one upstream registry, 8 by default, shared by every pull and promotion. Several upstreams share these too, but for one place kept for each, so a slow one never holds up another: each upstream beyond the first can add one, up to four in all. Each download takes about 20 MiB of memory on S3, so raise the memory limit with it. `registry.upstreamDownloads` in the chart |
 | `VAUBAN_TRUSTED_ROOT` | `work` · `maintain` | The Sigstore `trusted_root.json` signatures are checked against, in place of the one built in; neither command starts on one it cannot use. Unset, the one built in. `registry.trustedRootConfigMap` in the chart — see [Renewing the trusted root](#renewing-the-trusted-root) |
@@ -1603,6 +1604,40 @@ listed before out of use. An account created by hand is left alone until it is l
 its tokens, and belongs to the list from there on, so taking it off puts it out of use too. A name a
 person holds refuses the whole declaration. **Settings › Service accounts** says which accounts are
 listed, and which are out of use.
+
+An account can take its token from a Kubernetes Secret, the `kubernetes.io/dockerconfigjson` one a
+cluster already pulls with, so nobody has to issue it in Settings and copy it:
+
+```json
+{"service-accounts": {"cluster": {"token": {"secret": "vauban-pull"}}},
+ "repositories": {"web": {"read": ["cluster"]}}}
+```
+
+Vauban reads the entry whose user name is the account's, in the folder `VAUBAN_PULL_SECRETS` names,
+and keeps only its hash. The password is a token of your own making, 32 random bytes in URL-safe base64.
+A password a vault generates by itself is usually refused, even at 43 characters: make it with this
+command, and keep it in the vault:
+
+```sh
+openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
+```
+
+- **It reaches** everything the account is granted, and ends a year after Vauban first receives it.
+  Applying again never extends it, and says each time when it ends. One already issued to the account
+  in Settings is taken as it is, with its scope and its end.
+- **To replace it,** change the Secret and apply again. The former token is accepted for 24 hours more,
+  unless it ends sooner, so a cluster moves to the new one without a failed pull. Taking the `token`
+  line out does the same to the token it declared.
+- **A token somebody else may know is revoked, not replaced:** revoke it in Settings, which ends it at
+  once, whether you change the Secret or take the line out.
+- **What a Secret holds never holds back the rest.** One that is missing or cannot be read, or that holds
+  no token for the account, one revoked or ended, or one another account has, is refused by its name
+  once the rest is applied: `maintain --apply-declaration` then ends in failure, and the account's
+  tokens are left as they are. An account listed again after it was taken off needs a new token in its
+  Secret.
+
+A token received, one that ends within a day because it is no longer declared, and a revoked one still
+found in a Secret are audited, each with its account.
 
 The four together, for a list declaring `web`:
 
