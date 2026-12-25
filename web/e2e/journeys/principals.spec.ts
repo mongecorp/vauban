@@ -26,6 +26,9 @@ test('an administrator invites a person, copies the link once, and withdraws the
   expect(await accessibilityViolations(page), 'AXE violations on Principals').toEqual([]);
   await page.getByRole('button', { name: `Withdraw the invitation for ${name}` }).click();
   await expect(
+    page.getByRole('status').filter({ hasText: `${name}’s invitation is withdrawn.` }),
+  ).toBeVisible();
+  await expect(
     page.getByRole('button', { name: `Withdraw the invitation for ${name}` }),
   ).toBeHidden();
 });

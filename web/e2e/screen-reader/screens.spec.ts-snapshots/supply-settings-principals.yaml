@@ -57,10 +57,12 @@
     - text: Name of the person to invite
     - textbox "Name of the person to invite"
     - button "Invite"
+    - status
     - list:
       - listitem: No invitation is pending.
   - region "Password resets":
     - heading "Password resets" [level=2]
+    - status
     - list:
       - listitem: No reset link is waiting.
   - region "Sign-up":

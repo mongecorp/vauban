@@ -10,6 +10,7 @@ import {
   signal,
   viewChild,
   viewChildren,
+  WritableSignal,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
@@ -33,6 +34,7 @@ import {
   approveSaid,
   approvingGives,
   approvingGivesSaid,
+  declinedSaid,
   declineSaid,
   endAccessSaid,
   endingSaid,
@@ -45,16 +47,28 @@ import {
   resetFactorsSaid,
   resetLinkLeavingQuestion,
   resetLinkSaid,
+  resetLinkWithdrawnSaid,
   restoreAccessSaid,
   restoringSaid,
   signUpSaid,
   signUpSwitchSaid,
+  withdrawnSaid,
   withdrawResetLinkSaid,
   withdrawSaid,
 } from './words';
 
+type InvitationView = components['schemas']['InvitationView'];
 type Problem = components['schemas']['Problem'];
+type ResetLinkView = components['schemas']['ResetLinkView'];
 type SignUpRequestView = components['schemas']['SignUpRequestView'];
+
+/** A row a change takes away: where focus goes from it, and what is said of it. */
+interface LeftRow {
+  readonly refusal: WritableSignal<Problem | undefined>;
+  readonly next: () => ElementRef<HTMLElement> | undefined;
+  readonly status: WritableSignal<string>;
+  readonly said: string;
+}
 
 /** Principals: who joins the install, and how everyone signs in. */
 @Component({
@@ -86,7 +100,13 @@ type SignUpRequestView = components['schemas']['SignUpRequestView'];
       }
       @if (install.invitations(); as invitations) {
         <section aria-labelledby="invitations" class="flex flex-col gap-3">
-          <h2 id="invitations" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
+          <h2
+            #invitationsHeading
+            id="invitations"
+            tabindex="-1"
+            class="text-muted-foreground text-xs font-semibold uppercase"
+            i18n
+          >
             Invitations
           </h2>
           <form class="flex flex-wrap items-end gap-3" (submit)="invite($event)">
@@ -114,17 +134,21 @@ type SignUpRequestView = components['schemas']['SignUpRequestView'];
               </p>
             </div>
           }
+          <p role="status" class="text-sm" [class.sr-only]="!invitationWithdrawn()">
+            {{ invitationWithdrawn() }}
+          </p>
           <ul class="divide-y rounded-md border">
             @for (invitation of invitations.invitations; track invitation.name) {
               <li class="flex items-center justify-between gap-3 p-3 text-sm">
                 <span>{{ invitation.name }}</span>
                 <button
+                  #invitationWithdrawal
                   hlmBtn
                   variant="outline"
                   size="sm"
                   type="button"
                   [attr.aria-label]="said.withdraw(invitation.name)"
-                  (click)="settle(inviteRefusal, install.withdraw(invitation))"
+                  (click)="withdraw(invitation)"
                   i18n
                 >
                   Withdraw
@@ -139,7 +163,9 @@ type SignUpRequestView = components['schemas']['SignUpRequestView'];
       @if (install.resetLinks(); as resetLinks) {
         <section aria-labelledby="password-resets" class="flex flex-col gap-3">
           <h2
+            #resetsHeading
             id="password-resets"
+            tabindex="-1"
             class="text-muted-foreground text-xs font-semibold uppercase"
             i18n
           >
@@ -178,17 +204,21 @@ type SignUpRequestView = components['schemas']['SignUpRequestView'];
           @if (resetRefusal(); as refusal) {
             <vb-refusal [problem]="refusal" />
           }
+          <p role="status" class="text-sm" [class.sr-only]="!resetLinkWithdrawn()">
+            {{ resetLinkWithdrawn() }}
+          </p>
           <ul class="divide-y rounded-md border">
             @for (link of resetLinks.resetLinks; track link.name) {
               <li class="flex items-center justify-between gap-3 p-3 text-sm">
                 <span>{{ link.name }}</span>
                 <button
+                  #resetLinkWithdrawal
                   hlmBtn
                   variant="outline"
                   size="sm"
                   type="button"
                   [attr.aria-label]="said.withdrawResetLink(link.name)"
-                  (click)="settle(resetRefusal, install.withdrawResetLink(link))"
+                  (click)="withdrawResetLink(link)"
                   i18n
                 >
                   Withdraw
@@ -226,7 +256,7 @@ type SignUpRequestView = components['schemas']['SignUpRequestView'];
           @if (signUpRefusal(); as refusal) {
             <vb-refusal [problem]="refusal" />
           }
-          <p role="status" id="sign-up-approved" class="text-sm">{{ approval() }}</p>
+          <p role="status" id="sign-up-answered" class="text-sm">{{ requestAnswered() }}</p>
           <ul class="divide-y rounded-md border">
             @for (request of signUp.requests; track request.name) {
               <li class="flex flex-col gap-2 p-3 text-sm">
@@ -248,12 +278,13 @@ type SignUpRequestView = components['schemas']['SignUpRequestView'];
                       Approve
                     </button>
                     <button
+                      #declining
                       hlmBtn
                       variant="outline"
                       size="sm"
                       type="button"
                       [attr.aria-label]="said.decline(request.name)"
-                      (click)="settle(signUpRefusal, install.decline(request))"
+                      (click)="decline(request)"
                       i18n
                     >
                       Decline
@@ -502,7 +533,9 @@ export class Principals implements OnInit, ShowsASecret {
   protected readonly inviteRefusal = signal<Problem | undefined>(undefined);
   protected readonly resetRefusal = signal<Problem | undefined>(undefined);
   protected readonly signUpRefusal = signal<Problem | undefined>(undefined);
-  protected readonly approval = signal('');
+  protected readonly invitationWithdrawn = signal('');
+  protected readonly resetLinkWithdrawn = signal('');
+  protected readonly requestAnswered = signal('');
   protected readonly policyRefusal = signal<Problem | undefined>(undefined);
   protected readonly principalRefusal = signal<Problem | undefined>(undefined);
 
@@ -511,7 +544,13 @@ export class Principals implements OnInit, ShowsASecret {
   private readonly everyone = viewChild<ElementRef<HTMLElement>>('everyone');
   private readonly accessButtons = viewChildren<ElementRef<HTMLElement>>('access');
   private readonly resetLink = viewChild<Snippet>('resetLink');
+  private readonly withdrawButtons = viewChildren<ElementRef<HTMLElement>>('invitationWithdrawal');
+  private readonly invitationsHeading = viewChild<ElementRef<HTMLElement>>('invitationsHeading');
+  private readonly withdrawResetLinkButtons =
+    viewChildren<ElementRef<HTMLElement>>('resetLinkWithdrawal');
+  private readonly resetsHeading = viewChild<ElementRef<HTMLElement>>('resetsHeading');
   private readonly approveButtons = viewChildren<ElementRef<HTMLElement>>('approval');
+  private readonly declineButtons = viewChildren<ElementRef<HTMLElement>>('declining');
   private readonly signUpHeading = viewChild<ElementRef<HTMLElement>>('signUpHeading');
 
   constructor() {
@@ -545,19 +584,58 @@ export class Principals implements OnInit, ShowsASecret {
     }
   }
 
-  /** Approves `request`, moves focus to the next request's Approve, then says it is approved. */
-  protected async approve(request: SignUpRequestView): Promise<void> {
+  protected withdraw(invitation: InvitationView): Promise<void> {
+    const place = this.install.invitations()?.invitations.indexOf(invitation) ?? 0;
+    return this.leaveRow(this.install.withdraw(invitation), {
+      refusal: this.inviteRefusal,
+      next: () => this.withdrawButtons().at(place) ?? this.invitationsHeading(),
+      status: this.invitationWithdrawn,
+      said: withdrawnSaid(invitation.name),
+    });
+  }
+
+  protected withdrawResetLink(link: ResetLinkView): Promise<void> {
+    const place = this.install.resetLinks()?.resetLinks.indexOf(link) ?? 0;
+    return this.leaveRow(this.install.withdrawResetLink(link), {
+      refusal: this.resetRefusal,
+      next: () => this.withdrawResetLinkButtons().at(place) ?? this.resetsHeading(),
+      status: this.resetLinkWithdrawn,
+      said: resetLinkWithdrawnSaid(link.name),
+    });
+  }
+
+  protected approve(request: SignUpRequestView): Promise<void> {
     const place = this.install.signUp()?.requests.indexOf(request) ?? 0;
-    const refusal = await this.install.approve(request);
-    this.signUpRefusal.set(refusal);
+    return this.leaveRow(this.install.approve(request), {
+      refusal: this.signUpRefusal,
+      next: () => this.approveButtons().at(place) ?? this.signUpHeading(),
+      status: this.requestAnswered,
+      said: approvedSaid(request.name, request.granted.length > 0),
+    });
+  }
+
+  protected decline(request: SignUpRequestView): Promise<void> {
+    const place = this.install.signUp()?.requests.indexOf(request) ?? 0;
+    return this.leaveRow(this.install.decline(request), {
+      refusal: this.signUpRefusal,
+      next: () => this.declineButtons().at(place) ?? this.signUpHeading(),
+      status: this.requestAnswered,
+      said: declinedSaid(request.name),
+    });
+  }
+
+  /** Once `change` has taken its row away, moves focus to `next`, then has `status` say so. */
+  private async leaveRow(change: Promise<Problem | undefined>, row: LeftRow): Promise<void> {
+    row.status.set('');
+    const refusal = await change;
+    row.refusal.set(refusal);
     if (refusal) {
       return;
     }
     afterNextRender(
       () => {
-        const next = this.approveButtons().at(place) ?? this.signUpHeading();
-        next?.nativeElement.focus();
-        this.approval.set(approvedSaid(request.name, request.granted.length > 0));
+        row.next()?.nativeElement.focus();
+        row.status.set(row.said);
       },
       { injector: this.injector },
     );

@@ -72,6 +72,9 @@ test('a person waives a finding of an artefact once shown what it suppresses, th
     .getByRole('link', { name: /^Waivers/ })
     .click();
   await page.getByRole('button', { name: `Revoke the waiver of ${RECORD}` }).click();
+  await expect(page.getByRole('status').filter({ hasText: /\S/ })).toHaveText(
+    `The waiver of ${RECORD} is revoked.`,
+  );
   const ended = page.locator('[aria-labelledby="ended"]');
   await expect(ended).toContainText(RECORD);
   await expect(ended.getByText(/revoked .* · kept for audit/).first()).toBeVisible();

@@ -186,6 +186,30 @@ describe('Principals', () => {
     );
   }
 
+  /** What the page says from now on, each time with the name of what holds focus. */
+  function listening() {
+    const heard: { said: string; focused: string | null }[] = [];
+    document.querySelectorAll('[role="status"]').forEach((status) =>
+      new MutationObserver(() => {
+        const said = status.textContent?.trim();
+        if (said) {
+          heard.push({ said, focused: document.activeElement?.getAttribute('aria-label') ?? null });
+        }
+      }).observe(status, { childList: true, characterData: true, subtree: true }),
+    );
+    return heard;
+  }
+
+  /** Withdraws sam's invitation, after which `left` are pending. */
+  async function withdrawn(fixture: ComponentFixture<Principals>, left: object) {
+    control('Withdraw the invitation for sam')!.click();
+    await settled(fixture);
+    answer(SAM.withdraw, null, NO_CONTENT);
+    await settled(fixture);
+    answer(INVITATIONS, left);
+    await settled(fixture);
+  }
+
   function type(label: string, value: string) {
     const labelled = Array.from(document.querySelectorAll('label')).find(
       (candidate) => candidate.textContent?.trim() === label,
@@ -443,7 +467,7 @@ describe('Principals', () => {
     const fixture = await opened({
       signUp: { isOpen: true, requests: [{ ...ROBIN, granted }, sam], switch: SWITCH },
     });
-    const status = (fixture.nativeElement as HTMLElement).querySelector('#sign-up-approved')!;
+    const status = (fixture.nativeElement as HTMLElement).querySelector('#sign-up-answered')!;
     const focusedWhenSaid: (string | null)[] = [];
     new MutationObserver(() =>
       focusedWhenSaid.push(document.activeElement?.getAttribute('aria-label') ?? null),
@@ -486,6 +510,131 @@ describe('Principals', () => {
     await settled(fixture);
 
     expect(text(fixture)).toContain('No request is waiting.');
+  });
+
+  const LEE_INVITED = {
+    ...SAM,
+    name: 'lee',
+    withdraw: { method: 'DELETE', href: '/api/invitations/lee' },
+  };
+  const LEE_RESET = {
+    ...WAITING_RESET,
+    name: 'lee',
+    withdraw: { method: 'DELETE', href: '/api/password-resets/lee' },
+  };
+  const LEE_REQUESTING = {
+    ...ROBIN,
+    name: 'lee',
+    decline: { method: 'DELETE', href: '/api/sign-up-requests/lee' },
+  };
+  const invitations = (...waiting: object[]) => ({ invitations: waiting, invite: INVITE });
+  const resets = (...waiting: object[]) => ({ resetLinks: waiting, issue: ISSUE_RESET });
+  const signUp = (...waiting: object[]) => ({ isOpen: true, requests: waiting, switch: SWITCH });
+
+  it.each([
+    {
+      gone: 'an invitation is withdrawn',
+      reads: { invitations: invitations(SAM, LEE_INVITED) },
+      pressed: 'Withdraw the invitation for sam',
+      change: SAM.withdraw,
+      read: INVITATIONS,
+      left: invitations(LEE_INVITED),
+      next: 'Withdraw the invitation for lee',
+      said: 'sam’s invitation is withdrawn.',
+    },
+    {
+      gone: 'a reset link is withdrawn',
+      reads: { resets: resets(WAITING_RESET, LEE_RESET) },
+      pressed: 'Withdraw the reset link for jordan',
+      change: WAITING_RESET.withdraw,
+      read: RESETS,
+      left: resets(LEE_RESET),
+      next: 'Withdraw the reset link for lee',
+      said: 'jordan’s reset link is withdrawn.',
+    },
+    {
+      gone: 'a request is declined',
+      reads: { signUp: signUp(ROBIN, LEE_REQUESTING) },
+      pressed: 'Decline robin',
+      change: ROBIN.decline,
+      read: SIGN_UP_REQUESTS,
+      left: signUp(LEE_REQUESTING),
+      next: 'Decline lee',
+      said: 'robin’s request is declined.',
+    },
+  ])(
+    'says once that $gone, once focus is on the next one',
+    async ({ reads, pressed, change, read, left, next, said }) => {
+      await served();
+      const fixture = await opened(reads);
+      const heard = listening();
+
+      control(pressed)!.click();
+      answer(change, null, NO_CONTENT);
+      await settled(fixture);
+      answer(read, left);
+      await settled(fixture);
+
+      expect(heard).toEqual([{ said, focused: next }]);
+    },
+  );
+
+  it.each([
+    {
+      section: 'Invitations',
+      reads: { invitations: invitations(SAM) },
+      pressed: 'Withdraw the invitation for sam',
+      change: SAM.withdraw,
+      read: INVITATIONS,
+      left: invitations(),
+      heading: 'invitations',
+    },
+    {
+      section: 'Password resets',
+      reads: { resets: resets(WAITING_RESET) },
+      pressed: 'Withdraw the reset link for jordan',
+      change: WAITING_RESET.withdraw,
+      read: RESETS,
+      left: resets(),
+      heading: 'password-resets',
+    },
+    {
+      section: 'Sign-up',
+      reads: { signUp: signUp(ROBIN) },
+      pressed: 'Decline robin',
+      change: ROBIN.decline,
+      read: SIGN_UP_REQUESTS,
+      left: signUp(),
+      heading: 'sign-up',
+    },
+  ])(
+    'moves focus to the $section heading once its last row is gone',
+    async ({ reads, pressed, change, read, left, heading }) => {
+      await served();
+      const fixture = await opened(reads);
+
+      control(pressed)!.click();
+      answer(change, null, NO_CONTENT);
+      await settled(fixture);
+      answer(read, left);
+      await settled(fixture);
+
+      expect(document.activeElement?.id).toBe(heading);
+    },
+  );
+
+  it('says so again when somebody invited again has that invitation withdrawn too', async () => {
+    await served();
+    const fixture = await opened();
+    const heard = listening();
+
+    await withdrawn(fixture, invitations(SAM));
+    await withdrawn(fixture, invitations());
+
+    expect(heard.map(({ said }) => said)).toEqual([
+      'sam’s invitation is withdrawn.',
+      'sam’s invitation is withdrawn.',
+    ]);
   });
 
   it('requires a second factor of everyone when it is left to each', async () => {
