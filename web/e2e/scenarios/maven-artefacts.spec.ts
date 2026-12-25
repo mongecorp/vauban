@@ -52,7 +52,7 @@ test('a deployed release is listed and titled by its group, artifact and version
   await page.goto(`/supply/artefacts?q=${encodeURIComponent(release)}`);
 
   const listed = page.getByRole('row').filter({ hasText: release });
-  await expect(listed).toContainText(`Maven · in ${REPOSITORY}`);
+  await expect(listed).toContainText(`Maven archive · in ${REPOSITORY}`);
   await expectAccessible(page, 'Artefacts, a Maven release');
 
   await listed.getByRole('link', { name: release }).click();

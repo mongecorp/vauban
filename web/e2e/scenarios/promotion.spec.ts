@@ -69,7 +69,7 @@ async function saved(page: Page, text: string): Promise<void> {
     },
     data: text,
   });
-  expect(answer.status(), await answer.text()).toBe(204);
+  expect([200, 204], await answer.text()).toContain(answer.status());
 }
 
 /** Runs `act` while a rule refuses what has a critical finding, then puts the policy back. */

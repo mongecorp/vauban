@@ -143,7 +143,7 @@ describe('Artefacts', () => {
 
     expect([links()[0].textContent?.trim(), rows()[0]]).toEqual([
       '@acme/ui@2.3.1',
-      '@acme/ui@2.3.1latestReleased sha256:e5b2e5b2e5b2 · npm · in npm-releasedPushed 2026-12-01 09:00 UTCCompliant 2026-12-01 09:00 UTC Compliant',
+      '@acme/ui@2.3.1latestReleased sha256:e5b2e5b2e5b2 · npm package tarball · in npm-releasedPushed 2026-12-01 09:00 UTCCompliant 2026-12-01 09:00 UTC Compliant',
     ]);
   });
 
@@ -152,7 +152,7 @@ describe('Artefacts', () => {
 
     expect([links()[0].textContent?.trim(), rows()[0]]).toEqual([
       'com.acme:billing-core:2.4.0',
-      'com.acme:billing-core:2.4.0Released sha256:a17ca17ca17c · Maven · in maven-releasesPushed 2026-12-01 09:00 UTCCompliant 2026-12-01 09:00 UTC Compliant',
+      'com.acme:billing-core:2.4.0Released sha256:a17ca17ca17c · Maven archive · in maven-releasesPushed 2026-12-01 09:00 UTCCompliant 2026-12-01 09:00 UTC Compliant',
     ]);
   });
 
@@ -228,9 +228,28 @@ describe('Artefacts', () => {
   });
 
   it('shows an artefact of an ecosystem this page has no name for, as the server names it', async () => {
-    await opened(page({ artefacts: [{ ...RELEASED, ecosystem: 'conda' }] }));
+    const conda = { ...RELEASED, ecosystem: 'conda', mediaType: 'application/vnd.conda.package' };
+    await opened(page({ artefacts: [conda] }));
 
     expect(rows()[0]).toContain('· conda');
+  });
+
+  it('says an image is an OCI manifest, and a multi-arch image an OCI index', async () => {
+    const index = { ...PENDING, mediaType: 'application/vnd.oci.image.index.v1+json' };
+    await opened(page({ artefacts: [RELEASED, index] }));
+
+    expect([rows()[0], rows()[1]]).toEqual([
+      expect.stringContaining('sha256:4f2a9c0e4f2a · OCI manifest'),
+      expect.stringContaining('sha256:b1d6b1d6b1d6 · OCI index'),
+    ]);
+  });
+
+  it('says a Maven release that holds only a pom is a Maven pom', async () => {
+    await opened(
+      page({ artefacts: [{ ...MAVEN, mediaType: 'application/vnd.vauban.maven.pom+xml' }] }),
+    );
+
+    expect(rows()[0]).toContain('· Maven pom · in maven-releases');
   });
 
   it('marks an artefact held by an immutable repository as released', async () => {
@@ -238,6 +257,80 @@ describe('Artefacts', () => {
 
     expect(rows()[0]).toContain('Released');
     expect(rows()[1]).not.toContain('Released');
+  });
+
+  /** Release notes pushed as a referrer of team/app:1.0, judged on their own. */
+  const NOTES = {
+    ...PENDING,
+    digest: `sha256:${'d07e'.repeat(16)}`,
+    referred: {
+      artifactType: 'application/vnd.example.release-notes',
+      subject: {
+        digest: PENDING.digest,
+        links: { self: { method: 'GET', href: `/api/artefacts/${PENDING.digest}` } },
+        tags: ['1.0'],
+      },
+    },
+  };
+
+  function referred() {
+    return document.querySelector<HTMLElement>('tbody tr p');
+  }
+
+  it('says what a listed referrer refers to, by its subject and tag, and the type it states', async () => {
+    await opened(page({ artefacts: [NOTES] }));
+
+    expect(referred()?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Refers to team/app:1.0, as application/vnd.example.release-notes',
+    );
+  });
+
+  it('opens the subject of a listed referrer on its own page', async () => {
+    await opened(page({ artefacts: [NOTES] }));
+
+    expect(referred()?.querySelector('a')?.getAttribute('href')).toBe(
+      `/supply/artefacts/${PENDING.digest}`,
+    );
+  });
+
+  it('names an untagged subject by its repository and digest', async () => {
+    const untagged = { ...NOTES.referred, subject: { ...NOTES.referred.subject, tags: [] } };
+    await opened(page({ artefacts: [{ ...NOTES, referred: untagged }] }));
+
+    expect(referred()?.textContent).toContain('Refers to team/app, sha256:b1d6b1d6b1d6,');
+  });
+
+  it('names a subject its repository no longer holds without a way to it', async () => {
+    const gone = { ...NOTES.referred, subject: { ...NOTES.referred.subject, links: null } };
+    await opened(page({ artefacts: [{ ...NOTES, referred: gone }] }));
+
+    expect([referred()?.textContent, referred()?.querySelector('a')]).toEqual([
+      expect.stringContaining('Refers to team/app:1.0'),
+      null,
+    ]);
+  });
+
+  it('says only what a referrer that states no type refers to', async () => {
+    const typeless = { ...NOTES.referred, artifactType: null };
+    await opened(page({ artefacts: [{ ...NOTES, referred: typeless }] }));
+
+    expect(referred()?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Refers to team/app:1.0');
+  });
+
+  it('says nothing of a subject for an artefact that refers to none', async () => {
+    await opened(page({ artefacts: [PENDING] }));
+
+    expect(referred()).toBeNull();
+  });
+
+  it('moves between artefacts with the arrow keys, past the subject a referrer names', async () => {
+    await opened(page({ artefacts: [NOTES, RELEASED] }));
+    const [notes, , released] = links();
+    notes.focus();
+
+    notes.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+
+    expect(document.activeElement).toBe(released);
   });
 
   it('narrows the list by search, repository, ecosystem and verdict, asking only for those chosen', async () => {

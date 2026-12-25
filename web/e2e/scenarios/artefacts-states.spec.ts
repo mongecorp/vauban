@@ -1,11 +1,19 @@
 import { Browser, Page } from '@playwright/test';
-import { pushedImage, pushedImageOfUnknownComposition } from '../fixtures/registry';
+import {
+  pushedImage,
+  pushedImageOfUnknownComposition,
+  pushedIndex,
+  pushedReferrerAbout,
+} from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
 import { applyDeclaration, expect, expectAccessible, test, whileWorkIsStopped } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 /** A repository that enforces policy from the moment it is declared. */
 const ENFORCED = 'scenarios/listed';
+/** A repository where release notes are pushed as a referrer of the image they are about. */
+const REFERRED = 'scenarios/referred';
+const RELEASE_NOTES = 'application/vnd.example.release-notes';
 
 test.use({
   refusals: ['400 GET /api/artefacts', '403 GET /api/getting-started'],
@@ -105,4 +113,41 @@ test('each row says its verdict in words: compliant, non-compliant or pending', 
     await expect(row(page, `pending-${at}`)).toContainText('Pending');
     await expectAccessible(page, 'Artefacts, a verdict in words on each row');
   });
+});
+
+test('a referrer judged on its own is listed, saying what it refers to and as what, with the way there', async ({
+  page,
+}) => {
+  const tag = `about-${Date.now()}`;
+  await signedIn(page);
+  applyDeclaration(`${REFERRED};read=${OPERATOR};write=${OPERATOR}`);
+  const image = await pushedImage(page.request, OPERATOR, REFERRED, tag, [
+    { name: 'scenarios-referred-lib', version: '1.0' },
+  ]);
+  await pushedReferrerAbout(page.request, OPERATOR, REFERRED, image, RELEASE_NOTES);
+  await page.goto('/supply/artefacts');
+
+  const said = page.getByText(`Refers to ${REFERRED}:${tag}, as ${RELEASE_NOTES}`);
+  await expect(said).toBeVisible();
+  await expectAccessible(page, 'Artefacts, a referrer listed');
+  await said.getByRole('link', { name: `${REFERRED}:${tag}` }).click();
+
+  await expect(page).toHaveURL(`/supply/artefacts/${image}`);
+});
+
+test('each row says what kind of artefact it is: an image an OCI manifest, a multi-arch image an OCI index', async ({
+  page,
+}) => {
+  const at = Date.now();
+  await signedIn(page);
+  applyDeclaration(`${REFERRED};read=${OPERATOR};write=${OPERATOR}`);
+  const image = await pushedImage(page.request, OPERATOR, REFERRED, `amd64-${at}`, [
+    { name: 'scenarios-referred-lib', version: '1.0' },
+  ]);
+  await pushedIndex(page.request, OPERATOR, REFERRED, `multi-${at}`, { amd64: image });
+  await page.goto('/supply/artefacts');
+
+  await expect(row(page, `amd64-${at}`)).toContainText('OCI manifest');
+  await expect(row(page, `multi-${at}`)).toContainText('OCI index');
+  await expectAccessible(page, 'Artefacts, the kind of each');
 });

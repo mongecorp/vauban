@@ -2679,6 +2679,7 @@ export interface components {
             package?: components["schemas"]["HeldPackageView"] | null;
             /** @example 2026-12-01T09:00:00Z */
             pushedAt: string;
+            referred?: components["schemas"]["ReferredView"] | null;
             /** @example released/app */
             repository: string;
             tags: string[];
@@ -2935,6 +2936,8 @@ export interface components {
         PolicyPreviewView: {
             /** Format: int64 */
             advisorySet: number;
+            /** @description The draft holds comments, which the policy does not keep. */
+            holdsComments: boolean;
             /** @description Every holding is judged: the counts are final. */
             isComplete: boolean;
             /** @description Still being judged, yet no page has been kept for a minute; counting may still resume. */
@@ -2989,6 +2992,14 @@ export interface components {
             /** @example 2026-12-01T09:00:00Z */
             modifiedAt: string;
             parameters: components["schemas"]["RuleParameterView"][];
+        };
+        /** @description A draft that changes nothing the policy keeps, such as a comment: no version is made. */
+        PolicyUnchangedView: {
+            /**
+             * Format: int64
+             * @description The version that stays in force.
+             */
+            version: number;
         };
         /** @description The policy in force. Its version is also the answer's `ETag`, which a save names in `If-Match`. */
         PolicyView: {
@@ -3245,6 +3256,25 @@ export interface components {
              *     its own verdict.
              */
             images?: components["schemas"]["ImageVerdictView"][] | null;
+        };
+        /**
+         * @description What a listed referrer is about: its digest, its tags in the referrer's repository, and, where
+         *     that repository holds it, the way to its page.
+         */
+        ReferredSubjectView: {
+            /** @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e */
+            digest: string;
+            links?: components["schemas"]["ListedArtefactLinks"] | null;
+            tags: string[];
+        };
+        /** @description The image a listed referrer is about, and the type of artefact it says it is. */
+        ReferredView: {
+            /**
+             * @description Its `artifactType`; absent where it states none.
+             * @example application/vnd.example.release-notes
+             */
+            artifactType?: string | null;
+            subject: components["schemas"]["ReferredSubjectView"];
         };
         /** @description What the draft refuses in the repositories its reader may not read, counted together. */
         RefusedElsewhereView: {
@@ -3632,6 +3662,8 @@ export interface components {
         };
         ServiceAccountView: {
             affordances: components["schemas"]["ServiceAccountAffordances"];
+            /** @description Whether the access declaration lists it, which taken off the list goes out of use. */
+            isDeclared: boolean;
             name: string;
         };
         ServiceAccountsAffordances: {
@@ -3639,6 +3671,8 @@ export interface components {
         };
         ServiceAccountsView: {
             affordances: components["schemas"]["ServiceAccountsAffordances"];
+            /** @description The names the access declaration no longer lists, whose tokens are refused. */
+            outOfUse: string[];
             serviceAccounts: components["schemas"]["ServiceAccountView"][];
         };
         SessionAffordances: {
@@ -6226,7 +6260,16 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The draft is in force, or already was; the ETag is the version in force */
+            /** @description The draft changes nothing the policy keeps: the version in force stays, and is the ETag */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyUnchangedView"];
+                };
+            };
+            /** @description The draft is in force as a new version, which is the ETag */
             204: {
                 headers: {
                     [name: string]: unknown;

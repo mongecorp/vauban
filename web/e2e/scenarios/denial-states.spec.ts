@@ -63,7 +63,7 @@ async function saved(page: Page, text: string): Promise<void> {
     },
     data: text,
   });
-  expect(answer.status(), await answer.text()).toBe(204);
+  expect([200, 204], await answer.text()).toContain(answer.status());
 }
 
 /** The address of the denial a pull of `digest` is refused with, once it is refused. */

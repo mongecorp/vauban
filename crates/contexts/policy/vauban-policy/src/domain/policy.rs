@@ -255,3 +255,10 @@ fn unreadable(text: &str, error: &toml::de::Error) -> InvalidPolicy {
     let column = before[line_start..].chars().count() + 1;
     InvalidPolicy::Unreadable(format!("line {line}, column {column}: {}", error.message()))
 }
+
+/// Whether `draft` holds a TOML comment, which a policy put in force does not keep.
+pub fn holds_comments(draft: &str) -> bool {
+    toml_parser::Source::new(draft)
+        .lex()
+        .any(|token| token.kind() == toml_parser::lexer::TokenKind::Comment)
+}

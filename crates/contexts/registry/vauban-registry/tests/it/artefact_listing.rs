@@ -72,16 +72,35 @@ async fn lists_nothing_held_outside_the_authorities_given() {
 }
 
 #[tokio::test]
-async fn leaves_out_what_is_attached_to_an_artefact() {
+async fn lists_a_referrer_with_the_subject_it_is_about_and_the_type_it_states() {
     let registry = Registry::start().await;
     let (subject, subject_digest) = registry.pushed_manifest("1.0.0").await;
     registry
         .pushed_referrer(&subject, &subject_digest, "application/spdx+json")
         .await;
 
-    let page = listed(&registry, everything(), None, 50).await;
+    let page = registry
+        .placements()
+        .listed(&[authority(&registry).await], &everything(), None, 50)
+        .await
+        .expect("the placements read");
 
-    assert_eq!(page, [(subject_digest, vec!["1.0.0".to_owned()])]);
+    let referred: Vec<_> = page
+        .iter()
+        .map(|listed| {
+            listed
+                .referred
+                .as_ref()
+                .map(|referred| (referred.subject.to_string(), referred.artifact_type.clone()))
+        })
+        .collect();
+    assert_eq!(
+        referred,
+        [
+            Some((subject_digest, Some("application/spdx+json".to_owned()))),
+            None
+        ]
+    );
 }
 
 #[tokio::test]

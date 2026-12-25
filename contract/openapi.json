@@ -2774,8 +2774,18 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The draft changes nothing the policy keeps: the version in force stays, and is the ETag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyUnchangedView"
+                }
+              }
+            }
+          },
           "204": {
-            "description": "The draft is in force, or already was; the ETag is the version in force"
+            "description": "The draft is in force as a new version, which is the ETag"
           },
           "400": {
             "description": "The request is malformed: a parameter or the body cannot be read",
@@ -11332,6 +11342,17 @@
             "type": "string",
             "example": "2026-12-01T09:00:00Z"
           },
+          "referred": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReferredView",
+                "description": "What it refers to, where it is a referrer judged on its own; absent otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "repository": {
             "type": "string",
             "example": "released/app"
@@ -11967,12 +11988,17 @@
           "isComplete",
           "isSuperseded",
           "isStalled",
+          "holdsComments",
           "links"
         ],
         "properties": {
           "advisorySet": {
             "type": "integer",
             "format": "int64"
+          },
+          "holdsComments": {
+            "type": "boolean",
+            "description": "The draft holds comments, which the policy does not keep."
           },
           "isComplete": {
             "type": "boolean",
@@ -12107,6 +12133,20 @@
             "items": {
               "$ref": "#/components/schemas/RuleParameterView"
             }
+          }
+        }
+      },
+      "PolicyUnchangedView": {
+        "type": "object",
+        "description": "A draft that changes nothing the policy keeps, such as a comment: no version is made.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version that stays in force."
           }
         }
       },
@@ -12893,6 +12933,56 @@
           }
         ],
         "description": "The verdict a pull of a reference would meet; for an index, with the verdict of each image it\nlists."
+      },
+      "ReferredSubjectView": {
+        "type": "object",
+        "description": "What a listed referrer is about: its digest, its tags in the referrer's repository, and, where\nthat repository holds it, the way to its page.",
+        "required": [
+          "digest",
+          "tags"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
+          },
+          "links": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListedArtefactLinks"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ReferredView": {
+        "type": "object",
+        "description": "The image a listed referrer is about, and the type of artefact it says it is.",
+        "required": [
+          "subject"
+        ],
+        "properties": {
+          "artifactType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its `artifactType`; absent where it states none.",
+            "example": "application/vnd.example.release-notes"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/ReferredSubjectView"
+          }
+        }
       },
       "RefusedElsewhereView": {
         "type": "object",
@@ -14021,11 +14111,16 @@
         "type": "object",
         "required": [
           "name",
+          "isDeclared",
           "affordances"
         ],
         "properties": {
           "affordances": {
             "$ref": "#/components/schemas/ServiceAccountAffordances"
+          },
+          "isDeclared": {
+            "type": "boolean",
+            "description": "Whether the access declaration lists it, which taken off the list goes out of use."
           },
           "name": {
             "type": "string"
@@ -14047,11 +14142,19 @@
         "type": "object",
         "required": [
           "serviceAccounts",
+          "outOfUse",
           "affordances"
         ],
         "properties": {
           "affordances": {
             "$ref": "#/components/schemas/ServiceAccountsAffordances"
+          },
+          "outOfUse": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names the access declaration no longer lists, whose tokens are refused."
           },
           "serviceAccounts": {
             "type": "array",
