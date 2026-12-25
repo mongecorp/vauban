@@ -420,3 +420,26 @@ async fn fetches_the_signatures_of_an_sbom_within_the_attachments_fetched_in_all
     }
     assert_eq!(held, 1);
 }
+
+#[tokio::test]
+async fn asks_nothing_about_what_signs_an_sbom_once_as_many_attachments_as_are_judged_are_fetched()
+{
+    let upstream = Registry::start().await;
+    let (image, digest) = upstream.pushed_manifest("v1").await;
+    for _ in 0..MOST_ATTACHMENTS - 1 {
+        let other = "application/vnd.example.scan";
+        upstream.pushed_referrer(&image, &digest, other).await;
+    }
+    let (_, sbom_digest) = upstream.pushed_referrer(&image, &digest, SBOM).await;
+    let signing = sbom_digest.replace(':', "-");
+    let served = upstream
+        .serve_refusing(StatusCode::INTERNAL_SERVER_ERROR, move |path| {
+            path.ends_with(&format!("/referrers/{sbom_digest}")) || path.contains(&signing)
+        })
+        .await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+
+    mirror.manifest("v1").await;
+
+    assert!(!is_still_to_ask(&mirror, &digest).await);
+}

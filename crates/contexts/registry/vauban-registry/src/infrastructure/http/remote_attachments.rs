@@ -110,20 +110,33 @@ impl<R: Repositories, M: Manifests, S: BlobStore + 'static> PullThrough<R, M, S>
         sboms: &[Digest],
         room: usize,
     ) -> (Vec<Found>, bool) {
-        let mut signing = Vec::new();
-        let mut is_answered = true;
-        for sbom in sboms {
-            let (referrers, stored) = tokio::join!(
-                self.referrers(upstream, sbom),
-                self.stored_under(upstream, sbom, "sig"),
-            );
-            is_answered &= referrers.is_ok() && stored.is_ok();
-            signing.extend(stored.into_iter().flatten());
-            let signatures = referrers.into_iter().flatten();
-            signing.extend(signatures.filter(|found| found.kind == Attached::Signature));
+        if room == 0 {
+            return (Vec::new(), true);
         }
+        let asked: Vec<_> = stream::iter(sboms.iter().cloned())
+            .map(|sbom| self.signing_of(upstream, sbom))
+            .buffer_unordered(FETCHED_AT_ONCE)
+            .collect()
+            .await;
+        let is_answered = asked.iter().all(|(_, is_answered)| *is_answered);
+        let mut signing: Vec<_> = asked.into_iter().flat_map(|(found, _)| found).collect();
         signing.truncate(room);
         (signing, is_answered)
+    }
+
+    /// What signs `sbom` in the upstream, and whether the upstream answered both questions.
+    async fn signing_of(&self, upstream: &Upstream, sbom: Digest) -> (Vec<Found>, bool) {
+        let (referrers, stored) = tokio::join!(
+            self.referrers(upstream, &sbom),
+            self.stored_under(upstream, &sbom, "sig"),
+        );
+        let is_answered = referrers.is_ok() && stored.is_ok();
+        let signatures = referrers.into_iter().flatten();
+        let signatures = signatures.filter(|found| found.kind == Attached::Signature);
+        (
+            stored.into_iter().flatten().chain(signatures).collect(),
+            is_answered,
+        )
     }
 
     /// Whether nothing is left to ask about `found`: it is held, already or from now on, or never
