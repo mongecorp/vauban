@@ -385,6 +385,7 @@ sign artefact source=("registry:" + artefact):
     [[ "{{ source }}" == sbom:* ]] || exit 0
     attached=$(run "$oras" attach ${RELEASE_PLAIN_HTTP:+--plain-http} --no-tty --format go-template='{{{{.digest}}' \
       --artifact-type application/vnd.cyclonedx+json "$subject" sbom.json:application/vnd.cyclonedx+json)
+    {{ just_executable() }} served "${artefact%:*}@$attached" "$attached"
     run "$cosign" sign "${signed[@]}" "${artefact%:*}@$attached"
 
 # The SBOM of the chart that installs the images pushed under `tag`: the two, by digest.
