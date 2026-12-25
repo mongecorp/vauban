@@ -121,9 +121,9 @@ Written to be understood on first read, by someone who knows the domain and not 
 tool directly when a recipe wraps it — CI runs the recipes, so anything else proves nothing.
 
 - `just` — lint + test, the loop. `just ci` — every gate, in CI's order, before pushing. The
-  images are gated apart: `just candidates` builds and pushes them, then `web-check`s the SPA's;
-  it needs the registry, so CI runs it on every ready pull request. `publish` on `main` builds its
-  own and never promotes a candidate.
+  images are gated apart: `just candidates` builds them and checks them where it built them, and
+  pushes neither; CI runs it on every ready pull request. `publish` on `main` builds its own and
+  never promotes a candidate.
 - `just up` / `just down` — PostgreSQL + Garage (S3), migrated. `just serve` — watch mode.
 - `just hooks` once per clone (`just up` runs it): the pre-commit hook refuses a commit without `gitleaks` installed.
 - `just api-spec` after touching a handler, `just check-sql` after touching a query — both are

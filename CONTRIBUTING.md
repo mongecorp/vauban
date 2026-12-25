@@ -43,8 +43,8 @@ Code sections before your first change. The ones a first pull request most often
 ## Pull requests
 
 Branch from `main`, keep one concern, and open once `just ci` is green; the template asks for
-the rest. A pull request from a fork does not run `candidates`, which pushes images to the
-project's registry: the maintainer runs it before merging.
+the rest. A pull request from a fork does not run `candidates`: the maintainer runs it before
+merging.
 
 ## Recipes
 
@@ -93,7 +93,7 @@ three do.
 
 | On images, which `ci` leaves out | What it does |
 | --- | --- |
-| `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then run the next three on them |
+| `candidates` | CI on a pull request: build the two images from this tree, from the cache `main` wrote, then run the next three on them. Neither is pushed |
 | `web-check <image>` | a `vauban-web` image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin |
 | `scenarios <web-image> <backend-image> [playwright args]` | what a person does, on a fresh install behind an edge, signed in for real. After the run it prints what `serve` and `work` logged during each attempt that failed, with every setting's value masked |
 | `try-check <web-image> <backend-image>` | `deploy/try/compose.yaml`: it starts, is signed in to, and takes a push and a pull |
@@ -101,7 +101,7 @@ three do.
 
 | By hand or on a schedule | What it does |
 | --- | --- |
-| `advisories` · `secret-check` · `prune-candidates` | nightly: the locked dependencies against the day's advisories, every branch for a secret, and the candidate images nobody has pushed to for 14 days, deleted |
+| `advisories` · `secret-check` | nightly: the locked dependencies against the day's advisories, and every branch for a secret |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest. Given a namespace, it fails on a `serve` pod that ended by itself, was evicted or restarted, and not on one the cluster deleted. Nightly for four hours where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, its log masked by `soak-masks` |
 | `budget-scale [artefacts]` | re-evaluation's budgets on a generated corpus of 500,000 artefacts, on a database emptied for it, some 22 GB. The `scale` workflow runs it by hand |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. `test` runs it on Garage |
