@@ -2,7 +2,7 @@ use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditEvent, Authorisation, PrincipalId, Resource,
 };
 
-use super::{Grants, IdentityStoreError, Principals};
+use super::{Grants, IdentityStoreError, InstallGrantChange, InstallGrantChanges, Principals};
 use crate::domain::PrincipalName;
 
 /// The service accounts among `names`, each once, in order: only a person holds a right on the
@@ -24,49 +24,39 @@ pub async fn service_accounts_among(
 }
 
 /// Makes the install's grants a declaration gave exactly those `declared`, each change audited
-/// under the decision `authorisation` makes for the declaration's actor. Answers the names no
-/// active person holds, which are given nothing.
+/// under the decision `authorisation` makes for the declaration's actor. Answers what changed,
+/// and the names no active person holds, which are given nothing.
 pub async fn declare_install_grants(
     grants: &impl Grants,
     authorisation: &impl Authorisation,
     audit: &impl Audit,
     declared: &[(Action, String)],
-) -> Result<Vec<String>, IdentityStoreError> {
+) -> Result<InstallGrantChanges, IdentityStoreError> {
     let changes = grants.declare_install(declared).await?;
-    for (action, principal) in changes.given {
-        record(
-            authorisation,
-            audit,
-            AuditCode::InstallRightGiven,
-            action,
-            principal,
-        )
-        .await;
+    for change in &changes.given {
+        record(authorisation, audit, AuditCode::InstallRightGiven, change).await;
     }
-    for (action, principal) in changes.taken_back {
+    for change in &changes.taken_back {
         record(
             authorisation,
             audit,
             AuditCode::InstallRightTakenBack,
-            action,
-            principal,
+            change,
         )
         .await;
     }
-    Ok(changes.unheld)
+    Ok(changes)
 }
 
-/// Records a change to `principal`'s right to do `action` on the install; an audit write never
-/// fails the declaration.
+/// Records `change`; an audit write never fails the declaration.
 async fn record(
     authorisation: &impl Authorisation,
     audit: &impl Audit,
     code: AuditCode,
-    action: Action,
-    principal: PrincipalId,
+    change: &InstallGrantChange,
 ) {
     let decision = match authorisation
-        .check(PrincipalId::SYSTEM, action, Resource::install())
+        .check(PrincipalId::SYSTEM, change.action, Resource::install())
         .await
     {
         Ok(decision) => decision,
@@ -78,7 +68,7 @@ async fn record(
     let event = AuditEvent {
         code,
         artefact: None,
-        principal: Some(principal),
+        principal: Some(change.principal),
         waiver: None,
         token: None,
         package: None,
