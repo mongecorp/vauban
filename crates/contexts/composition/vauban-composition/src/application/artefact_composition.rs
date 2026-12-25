@@ -4,7 +4,10 @@ use vauban_identity_contract::Caller;
 use vauban_registry::contract::{ArtefactPlacements, PlacementsError};
 use vauban_storage::contract::Digest;
 
-use crate::contract::{ArtefactCompositions, CompositionQuality, Occurrence, ReadModelError};
+use crate::contract::{
+    ArtefactCompositions, AwaitedCompositions, CompositionQuality, Occurrence, ReadModelError,
+    Uncomposed,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ArtefactCompositionError {
@@ -14,10 +17,10 @@ pub enum ArtefactCompositionError {
     ReadModel(#[from] ReadModelError),
 }
 
-/// The composition recorded for an artefact; `quality` is `None` until it is recorded.
+/// The composition recorded for an artefact; `quality` says why when none is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArtefactComposition {
-    pub quality: Option<CompositionQuality>,
+    pub quality: Result<CompositionQuality, Uncomposed>,
     pub occurrences: Vec<Occurrence>,
 }
 
@@ -25,15 +28,20 @@ pub struct ArtefactComposition {
 pub async fn artefact_composition(
     placements: &impl ArtefactPlacements,
     compositions: &impl ArtefactCompositions,
+    awaited: &impl AwaitedCompositions,
     caller: &Caller,
     digest: &Digest,
 ) -> Result<Option<ArtefactComposition>, ArtefactCompositionError> {
     if placements.readable(caller, digest).await?.is_empty() {
         return Ok(None);
     }
-    let digest = digest.to_string();
+    let named = digest.to_string();
+    let quality = match compositions.quality(&named).await? {
+        Some(quality) => Ok(quality),
+        None => Err(awaited.why_uncomposed(digest).await?),
+    };
     Ok(Some(ArtefactComposition {
-        quality: compositions.quality(&digest).await?,
-        occurrences: compositions.occurrences(&digest).await?,
+        quality,
+        occurrences: compositions.occurrences(&named).await?,
     }))
 }

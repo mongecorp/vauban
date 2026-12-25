@@ -77,7 +77,10 @@ import { mediaTypeSaid } from '@shared/named';
           </p>
         }
         @if (page.composition(); as composition) {
-          <vb-artefact-quality [composition]="composition" />
+          <vb-artefact-quality
+            [composition]="composition"
+            [isSupplied]="page.suppliedCompositions().length > 0"
+          />
         }
         <vb-artefact-repositories [holdings]="page.holdings()" />
         @if (page.images(); as listed) {
@@ -104,7 +107,10 @@ import { mediaTypeSaid } from '@shared/named';
             </hlm-tabs-list>
             <div [hlmTabsContent]="'composition'" class="flex flex-col gap-4">
               @for (supplied of page.suppliedCompositions(); track supplied.sbom) {
-                <vb-supplied-composition [supplied]="supplied" />
+                <vb-supplied-composition
+                  [supplied]="supplied"
+                  [isNeverRead]="page.composition()?.quality === 'not-read'"
+                />
               }
               @if (page.composition(); as composition) {
                 <vb-artefact-composition
