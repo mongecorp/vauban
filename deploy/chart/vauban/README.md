@@ -74,11 +74,17 @@ kubectl -n vauban create secret generic vauban-token-signing \
 kubectl -n vauban create secret generic vauban-s3 \
   --from-literal=access-key-id=… --from-literal=secret-access-key=…
 
+# Only if the registry asks you to sign in: what the cluster pulls the images with, named in imagePullSecrets.
+kubectl -n vauban create secret docker-registry ghcr-pull \
+  --docker-server=ghcr.io --docker-username=… --docker-password=…
+
 # The certificate the Gateway presents, unless a cert-manager Certificate writes this Secret.
 kubectl -n vauban create secret tls vauban-tls --cert=tls.crt --key=tls.key
 ```
 
-**3. Verify the chart.** It is signed keyless by the repository's `ci` workflow:
+**3. Verify the chart,** after `helm registry login ghcr.io` if the registry asks you to sign in, here and in step 4.
+Argo CD reads the chart with a repository Secret of its own instead. The chart is signed keyless by the
+repository's `ci` workflow:
 
 ```sh
 cosign verify \
@@ -446,21 +452,28 @@ registry:
       cluster:
         token:
           secret: vauban-pull
+  # If that registry asks you to sign in: the Secret the install pulls with, which the remote signs in with too.
+  upstreamCredentialsSecret:
+    name: ghcr-pull
+    key: .dockerconfigjson
 image:
   registry: vauban.example/vauban-images
 imagePullSecrets:
   - name: vauban-pull
+  - name: ghcr-pull
 ```
 
 The kubelet signs in as a service account granted `read` there, `cluster` here, which the same
 upgrade makes. It takes its token from the Secret the kubelet pulls with: make it before the upgrade,
-as [Tokens from a Secret](#tokens-from-a-secret) shows.
+as [Tokens from a Secret](#tokens-from-a-secret) shows. `upstreamCredentialsSecret` serves every remote: if
+others sign in too, name a Secret that holds all their registries.
 
 A node pulls an image only when it does not hold it yet, and while no `serve` pod is ready nothing
 answers that pull, Vauban's own included. Install from `ghcr.io/mongecorp` first and switch once
 `serve` is ready. An upgrade pulls through the pods it is about to replace, which keep serving
 until their replacements are ready. If `serve` is down on every node, point the chart back with
-`helm upgrade --reuse-values --set image.registry=ghcr.io/mongecorp`.
+`helm upgrade --reuse-values --set image.registry=ghcr.io/mongecorp`: `ghcr-pull`, kept beside
+`vauban-pull`, is what lets the nodes pull from there again.
 
 If Vauban refuses an image it needs itself, turn enforcement off on the **vauban-images** page: that
 takes effect at the next pull and needs no new pod. An upgrade whose new pods are refused leaves the
