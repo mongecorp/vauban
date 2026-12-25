@@ -58,9 +58,8 @@ is what ends it. A key added to a trust has what is held checked against it, a h
 at a time; until a signature is, its image is refused as a check under way, and judged again once
 it is.
 
-> **Status — before 1.0.** Vauban installs from its published Helm chart and works as a registry today.
-> [Releases](https://github.com/mongecorp/vauban/releases) say what each version brings, and its known
-> limits. [Installing](#installing) walks through a first install;
+> **Status — before the first release candidate.** Vauban installs from its published Helm chart
+> and works as a registry today. [Installing](#installing) walks through a first install;
 > [Try it on your machine](#try-it-on-your-machine) runs it from this repository.
 
 What it does, by ecosystem:
@@ -104,7 +103,7 @@ What it does not do yet:
 
 - PyPI, or any ecosystem besides these three.
 - Promotion of npm packages and Maven artefacts.
-- Provenance of npm and Maven packages: Vauban reads provenance for images, charts and other OCI artefacts, so a rule
+- Provenance of npm and Maven packages: Vauban reads provenance for images only, so a rule
   requiring one refuses every package (see [the provenance rule](#provenance-rule)).
 - Advisories for Go modules, Rust crates, RPM-based distributions, and Debian- or Alpine-like
   distributions such as Ubuntu and Wolfi: their packages are read inside images but not compared
