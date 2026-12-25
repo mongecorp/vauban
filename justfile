@@ -444,56 +444,18 @@ attest-provenance artefact:
 release-verify artefact:
     ./tests/release/verify.sh "{{ artefact }}"
 
-# The pull request's images, named for the content they were built from rather than the commit.
+# The pull request's images, built and checked on this machine; main's cache is read and none is written.
 candidates:
     #!/usr/bin/env bash
     set -euo pipefail
-    tree="tree-$(git rev-parse --short=12 'HEAD^{tree}')"
-    declare -A digest
-    pushed=$(mktemp)
-    trap 'rm -f "$pushed"' EXIT
     for image in vauban:. vauban-web:web; do
       name="${image%%:*}"
-      candidate="{{ REGISTRY }}/$name-ci:$tree"
-      if digest[$name]=$({{ just_executable() }} digest "$candidate" 2>/dev/null); then
-        echo "→ $candidate already built"
-        continue
-      fi
-      cache="type=registry,ref={{ REGISTRY }}/$name:buildcache"
-      docker buildx build --push --tag "$candidate" --build-context contract=contract/ts \
-        --metadata-file "$pushed" --cache-from "$cache" --cache-to "$cache,mode=max" "${image#*:}"
-      digest[$name]=$(jq -r '."containerimage.digest"' "$pushed")
-      {{ just_executable() }} served "$candidate" "${digest[$name]}"
+      docker buildx build --load --tag "$name:candidate" --build-context contract=contract/ts \
+        --cache-from "type=gha,scope=$name" "${image#*:}"
     done
-    web="{{ REGISTRY }}/vauban-web-ci@${digest[vauban-web]}"
-    {{ just_executable() }} web-check "$web"
-    {{ just_executable() }} scenarios "$web" "{{ REGISTRY }}/vauban-ci@${digest[vauban]}"
-    {{ just_executable() }} try-check "$web" "{{ REGISTRY }}/vauban-ci@${digest[vauban]}"
-
-# Deletes candidate images nobody has pushed to for `days`; released images live in other packages.
-prune-candidates days="14":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    owner="$(basename "{{ REGISTRY }}")"
-    cutoff=$(( $(date +%s) - {{ days }} * 86400 ))
-    for package in vauban-ci vauban-web-ci; do
-      versions="orgs/$owner/packages/container/$package/versions"
-      if ! gh api "orgs/$owner/packages/container/$package" >/dev/null 2>&1; then
-        echo "→ $package: not published yet"
-        continue
-      fi
-      expired=()
-      for page in $(seq 1 100); do
-        listed=$(gh api "$versions?per_page=100&page=$page")
-        [[ $(jq length <<<"$listed") == 0 ]] && break
-        expired+=($(jq -r --argjson cutoff "$cutoff" \
-          '.[] | select((.updated_at | fromdateiso8601) < $cutoff) | .id' <<<"$listed"))
-      done
-      for id in "${expired[@]}"; do
-        gh api -X DELETE "$versions/$id"
-      done
-      echo "→ $package: pruned ${#expired[@]}"
-    done
+    {{ just_executable() }} web-check vauban-web:candidate
+    {{ just_executable() }} scenarios vauban-web:candidate vauban:candidate
+    {{ just_executable() }} try-check vauban-web:candidate vauban:candidate
 
 # Main's and a version's images, built from this tree with a cache only main and tags write.
 release-images tag version:
