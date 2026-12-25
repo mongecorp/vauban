@@ -5,7 +5,7 @@
 {{- $lastRunFailed := printf `max(kube_job_status_start_time{%[1]s}
     and on (job_name) kube_job_status_failed{%[1]s} > 0)
   > (max(kube_cronjob_status_last_successful_time{%[2]s}) or vector(0))` $maintainJobs $maintain }}
-{{- $runbook := "https://github.com/mongecorp/vauban/blob/main/README.md#signals-and-alerts" }}
+{{- $runbook := "https://monge.build/vauban/docs/operate/alerts" }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -22,28 +22,28 @@ spec:
           labels: { severity: page }
           annotations:
             summary: The oldest undelivered outbox event has waited more than 15 minutes.
-            runbook_url: {{ $runbook }}
+            runbook_url: {{ $runbook }}#VaubanOutboxFallingBehind
         - alert: VaubanOutboxUnreachable
           expr: sum(increase(vauban_outbox_unreachable_total{ {{- $scraped -}} }[5m])) > 0
           for: 10m
           labels: { severity: page }
           annotations:
             summary: work has not reached the outbox for ten minutes; nothing is being delivered.
-            runbook_url: {{ $runbook }}
+            runbook_url: {{ $runbook }}#VaubanOutboxUnreachable
         - alert: VaubanOutboxParked
           expr: max(vauban_outbox_parked{ {{- $scraped -}} }) > 0
           for: 15m
           labels: { severity: ticket }
           annotations:
             summary: An outbox event failed every retry and waits for a person.
-            runbook_url: {{ $runbook }}
+            runbook_url: {{ $runbook }}#VaubanOutboxParked
         - alert: VaubanMaintainFailed
           expr: |
             {{- $lastRunFailed | nindent 12 }}
           labels: { severity: page }
           annotations:
             summary: The last vauban maintain run failed, and none has succeeded since.
-            runbook_url: {{ $runbook }}
+            runbook_url: {{ $runbook }}#VaubanMaintainFailed
         - alert: VaubanMaintainOverdue
           expr: |
             time() - (max(kube_cronjob_status_last_successful_time{ {{- $maintain -}} })
@@ -56,7 +56,7 @@ spec:
           labels: { severity: page }
           annotations:
             summary: No vauban maintain run has succeeded for three of its schedule's intervals.
-            runbook_url: {{ $runbook }}
+            runbook_url: {{ $runbook }}#VaubanMaintainOverdue
         # An upstream's failures, 502, are left out. Minutes that saw a failure are counted, as few
         # requests are made of a quiet install, and its share, as a busy one always has some.
         - alert: VaubanServeFailing
@@ -68,7 +68,7 @@ spec:
           labels: { severity: page }
           annotations:
             summary: serve keeps failing {{ "{{ $labels.protocol }}" }} requests.
-            runbook_url: {{ $runbook }}
+            runbook_url: {{ $runbook }}#VaubanServeFailing
         - alert: VaubanReadCacheBypassing
           expr: |
             sum(rate(vauban_read_cache_bypasses_total{ {{- $scraped -}} }[30m]))
@@ -79,21 +79,21 @@ spec:
           labels: { severity: ticket }
           annotations:
             summary: More than a tenth of reads bypass serve's read cache.
-            runbook_url: {{ $runbook }}
+            runbook_url: {{ $runbook }}#VaubanReadCacheBypassing
         - alert: VaubanAdvisoryFeedStale
           expr: max(vauban_feed_age_seconds{ {{- $scraped -}} }) > {{ mul (include "vauban.advisoriesStaleAfterHours" .) 3600 }}
           for: 15m
           labels: { severity: page }
           annotations:
             summary: The advisories of a feed are older than {{ include "vauban.advisoriesStaleAfterHours" . }} h; verdicts judge against them.
-            runbook_url: {{ $runbook }}
+            runbook_url: {{ $runbook }}#VaubanAdvisoryFeedStale
         - alert: VaubanPullsUnevaluated
           expr: sum(rate(vauban_pulls_unevaluated_total{ {{- $scraped -}} }[15m])) > 0
           for: 30m
           labels: { severity: ticket }
           annotations:
             summary: Pulls on enforcing repositories are served without a verdict, failing open.
-            runbook_url: {{ $runbook }}
+            runbook_url: {{ $runbook }}#VaubanPullsUnevaluated
         # A tag is refreshed only when pulled, once an interval at most: failures are looked for over
         # two windows of an hour, or of two intervals where they are longer.
         {{- $failed := printf `vauban_upstream_tag_refreshes_total{%s, outcome=~"failed|limited"}` $scraped }}
@@ -105,7 +105,7 @@ spec:
           labels: { severity: ticket }
           annotations:
             summary: "Refreshes of remote tags keep failing or being limited: those tags no longer follow their upstream."
-            runbook_url: {{ $runbook }}
+            runbook_url: {{ $runbook }}#VaubanUpstreamTagsFailing
         # Minutes that saw such a refusal, not refusals: few pulls are asked of a quiet install.
         - alert: VaubanPullsUnavailable
           expr: |
@@ -114,5 +114,5 @@ spec:
           labels: { severity: page }
           annotations:
             summary: Pulls that policy guards are refused, because serve cannot ask policy.
-            runbook_url: {{ $runbook }}
+            runbook_url: {{ $runbook }}#VaubanPullsUnavailable
 {{- end }}

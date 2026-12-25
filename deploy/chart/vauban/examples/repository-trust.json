@@ -1,0 +1,15 @@
+{
+  "signers": [
+    {
+      "identity": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main",
+      "issuer": "https://token.actions.githubusercontent.com"
+    },
+    {
+      "workflow": "https://github.com/acme/app/.github/workflows/release.yml",
+      "issuer": "https://token.actions.githubusercontent.com"
+    }
+  ],
+  "keys": [
+    "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJ0zV17pJY5lcrJjyWiPoGSBezCXX\n9NKV7UKHQjmSIIZk5UiVQtfrNu7xwUzjchFJsdPIttTevj4Rl8mmtquRLg==\n-----END PUBLIC KEY-----\n"
+  ]
+}

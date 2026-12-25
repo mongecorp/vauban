@@ -177,7 +177,7 @@ describe('Overview', () => {
     });
 
     expect(signals(fixture)[0]).toBe(
-      '⚠ Outbox 3 s behind; 2 deliveries were given up on: release them by the README’s steps for VaubanOutboxParked',
+      '⚠ Outbox 3 s behind; 2 deliveries were given up on: release them by the documentation’s steps for VaubanOutboxParked',
     );
   });
 

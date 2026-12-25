@@ -252,7 +252,7 @@ test('deliveries given up on are said in words, with how to release them', async
 
     await expect(page.getByRole('list', { name: 'Health' })).toMatchAriaSnapshot(`
       - list "Health":
-        - listitem: /Outbox .+ behind; .+ given up on. release .+ README’s steps for VaubanOutboxParked/
+        - listitem: /Outbox .+ behind; .+ given up on. release .+ documentation’s steps for VaubanOutboxParked/
     `);
   });
 });
