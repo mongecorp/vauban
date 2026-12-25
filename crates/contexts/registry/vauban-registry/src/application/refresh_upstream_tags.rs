@@ -1,6 +1,7 @@
 //! Where a remote OCI repository's tags point upstream, asked again once older than an interval:
 //! `serve` answers from what it holds and asks, a worker asks the upstream and moves the tag after it.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::join_all;
@@ -14,6 +15,7 @@ use super::port::{
 };
 use super::promoted_images::IndexDocument;
 use super::pull_through_package::record;
+use super::tag_refreshes::{TagRefreshOutcome, TagRefreshes};
 use crate::domain::{LARGEST_MANIFEST, ListedManifest, Repository, RepositoryName, TagName};
 
 /// How long a worker holds a claim on a tag before another may take it over; longer than any
@@ -58,6 +60,7 @@ pub struct UpstreamTagRefresh<U, F, V, D> {
     pub fetches: F,
     pub verdicts: V,
     pub documents: D,
+    pub refreshes: Arc<TagRefreshes>,
 }
 
 impl<U, F, V, D> UpstreamTagRefresh<U, F, V, D>
@@ -80,52 +83,71 @@ where
         repository: &Repository,
         tag: &TagName,
     ) -> Result<(), ManifestsError> {
+        let asked = self.asked(repositories, manifests, trail, repository, tag);
+        if let Some(outcome) = asked.await? {
+            self.refreshes.count(outcome);
+        }
+        Ok(())
+    }
+
+    /// How asking the upstream where `tag` points now ended; none when it was not asked.
+    async fn asked(
+        &self,
+        repositories: &impl Repositories,
+        manifests: &impl Manifests,
+        trail: &impl AuditTrail,
+        repository: &Repository,
+        tag: &TagName,
+    ) -> Result<Option<TagRefreshOutcome>, ManifestsError> {
         let (Some(interval), Some(upstream)) = (self.interval, repository.fetches_from()) else {
-            return Ok(());
+            return Ok(None);
         };
         if repository.rules().is_immutable {
-            return Ok(());
+            return Ok(None);
         }
         let name = repository.name();
         let claim = manifests.claim_tag_refresh(name, tag, interval, REFRESH_LEASE);
         let Some(claimed) = claim.await? else {
-            return Ok(());
+            return Ok(None);
         };
         let answered = self.upstream.points_to(upstream, tag).await;
         record(repositories, repository, answered.is_ok()).await;
         let points = match answered {
             Ok(points) => points,
             Err(TagUpstreamError::Limited { retry_after }) => {
+                tracing::warn!(repository = %name, %tag, ?retry_after, "a remote's upstream limits requests; its tag is asked again later");
                 let wait = retry_after.unwrap_or_default().max(interval);
                 let until = OffsetDateTime::now_utc() + wait;
-                return manifests.tag_unanswered(name, tag, until).await;
+                manifests.tag_unanswered(name, tag, until).await?;
+                return Ok(Some(TagRefreshOutcome::Limited));
             }
             Err(error) => {
                 tracing::warn!(%error, repository = %name, %tag, "a remote's upstream tag could not be asked");
                 let until = OffsetDateTime::now_utc() + interval;
-                return manifests.tag_unanswered(name, tag, until).await;
+                manifests.tag_unanswered(name, tag, until).await?;
+                return Ok(Some(TagRefreshOutcome::Failed));
             }
         };
         let is_kept = manifests.tag_checked(name, tag, points.as_ref(), claimed);
         if !is_kept.await? {
-            return Ok(());
+            return Ok(Some(TagRefreshOutcome::Unchanged));
         }
         let Some(points) = points else {
             tracing::warn!(repository = %name, %tag, "the upstream names no such tag; the image held keeps it");
-            return Ok(());
+            return Ok(Some(TagRefreshOutcome::Gone));
         };
         let Some(held) = manifests.tagged(name, tag).await? else {
-            return Ok(());
+            return Ok(Some(TagRefreshOutcome::Unchanged));
         };
         if held == points {
-            return Ok(());
+            return Ok(Some(TagRefreshOutcome::Unchanged));
         }
         tracing::warn!(cached = %held, upstream = %points, %tag, "the upstream moved a tag a remote holds");
         manifests
             .record_divergence(name, tag, &held, &points)
             .await?;
-        self.follow(manifests, trail, repository, tag, (&held, &points))
-            .await
+        let followed = self.follow(manifests, trail, repository, tag, (&held, &points));
+        followed.await.map(Some)
     }
 
     /// Moves `tag` from the image held onto the one its upstream now names, once fetched and
@@ -138,16 +160,16 @@ where
         repository: &Repository,
         tag: &TagName,
         (held, points): (&Digest, &Digest),
-    ) -> Result<(), ManifestsError> {
+    ) -> Result<TagRefreshOutcome, ManifestsError> {
         let name = repository.name();
         if !self
             .are_fetched(name, tag, std::slice::from_ref(points))
             .await
         {
-            return Ok(());
+            return Ok(TagRefreshOutcome::Waiting);
         }
         let Some(awaited) = self.awaited(manifests, name, held, points).await? else {
-            return Ok(());
+            return Ok(TagRefreshOutcome::Waiting);
         };
         let listed: Vec<Digest> = awaited
             .iter()
@@ -155,16 +177,17 @@ where
             .cloned()
             .collect();
         if !self.are_fetched(name, tag, &listed).await {
-            return Ok(());
+            return Ok(TagRefreshOutcome::Waiting);
         }
         if !self.are_judged(repository, &awaited).await {
             tracing::info!(repository = %name, %tag, image = %points, "what an upstream tag names is not all judged yet; the tag stays");
-            return Ok(());
+            return Ok(TagRefreshOutcome::Waiting);
         }
-        if manifests.move_tag(name, tag, held, points).await? {
-            trail.tag_followed_upstream(repository, tag, points).await;
+        if !manifests.move_tag(name, tag, held, points).await? {
+            return Ok(TagRefreshOutcome::Unchanged);
         }
-        Ok(())
+        trail.tag_followed_upstream(repository, tag, points).await;
+        Ok(TagRefreshOutcome::Moved)
     }
 
     /// Whether `images` are all held in `name`, fetched together within [`LONGEST_FETCH`]; those
