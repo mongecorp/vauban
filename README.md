@@ -583,7 +583,7 @@ its commit in its `org.opencontainers.image.version` and `org.opencontainers.ima
 
 PostgreSQL is prepared as [Installing](#installing) shows, and the store's bucket exists. Every
 command reads its settings from the environment, so one file can serve them all. Docker takes each
-value as it is written, quotes included:
+value as it is written, quotes included. If the registry asks you to sign in, run `docker login ghcr.io` first:
 
 ```sh
 umask 077
@@ -770,7 +770,8 @@ Carry all it made to the other side: `vauban/`, `vauban-web/`, `charts/`, `trust
 advisories aren't signed, so compare what `sha256sum feeds/*/all.zip` says on both sides.
 
 **2. Fill your registry,** on the other side, signed in to it if it asks you to, and verify there what you
-carried:
+carried. If that registry is a Vauban, copy into a repository that doesn't enforce policy yet, then turn
+enforcement on:
 
 ```sh
 VERSION=1.0.0-rc.1
