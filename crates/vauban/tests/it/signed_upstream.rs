@@ -18,12 +18,13 @@ use tempfile::NamedTempFile;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_policy::application::port::Policies;
-use vauban_policy::domain::{AuthoredRule, Policy, Rule};
+use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
 use vauban_policy::infrastructure::postgres::PostgresPolicies;
 use vauban_provenance::application::port::TrustPolicies;
 use vauban_provenance::domain::TrustPolicy;
 use vauban_provenance::infrastructure::PostgresTrustPolicies;
 
+use crate::judged_on_a_signed_sbom::{ZLIB, advisory_about_zlib};
 use crate::own_sigstore::{CERTIFIED_FROM, OwnSigstore, slsa_provenance};
 use crate::served_registry::ServedRegistry;
 
@@ -55,6 +56,8 @@ pub struct Upstream {
     cannot_list_referrers: bool,
     /// The one manifest whose referrers it cannot list, by digest.
     cannot_list_referrers_of: Option<String>,
+    /// The one path it fails to answer, every time.
+    fails_on: Option<String>,
 }
 
 impl Upstream {
@@ -109,11 +112,12 @@ impl Upstream {
         (upstream, manifest)
     }
 
-    /// Holds a CycloneDX SBOM claiming zlib as the one referrer of `subject`, and answers its manifest.
+    /// Holds a CycloneDX SBOM claiming Debian's zlib as the one referrer of `subject`, and answers its
+    /// manifest.
     fn supply_an_sbom(&mut self, subject: &[u8]) -> Vec<u8> {
         let document = json!({
             "bomFormat": "CycloneDX", "specVersion": "1.6", "serialNumber": format!("urn:uuid:{}", Uuid::now_v7()),
-            "components": [{ "type": "library", "name": "zlib", "purl": "pkg:generic/zlib@1.3.1" }],
+            "components": [{ "type": "library", "name": "zlib", "purl": ZLIB }],
         });
         let manifest = json!({
             "schemaVersion": 2, "mediaType": IMAGE, "artifactType": CYCLONEDX,
@@ -219,6 +223,9 @@ impl Upstream {
         }
         let unlisted = self.cannot_list_referrers_of.as_deref();
         if unlisted.is_some_and(|digest| asked.path().ends_with(&format!("/referrers/{digest}"))) {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+        if self.fails_on.as_deref() == Some(asked.path()) {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
         let Some((media_type, content)) = self.held.get(asked.path()) else {
@@ -377,6 +384,43 @@ async fn the_first_pull_of_a_chart_whose_sbom_is_unsigned_upstream_is_refused() 
         body.contains("Vauban does not know its components"),
         "{body}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chart_whose_upstream_always_fails_its_sbom_s_signature_is_answered_at_once_from_its_second_pull()
+ {
+    let sigstore = OwnSigstore::new();
+    let (mut upstream, chart) = Upstream::holding_a_chart();
+    let sbom = upstream.supply_an_sbom(&chart);
+    upstream.fails_on = Some(format!("/v2/app/manifests/{}", signature_tag(&sbom)));
+    let mirroring = Mirroring::requiring(Rule::ComponentsKnown, upstream, &sigstore).await;
+    mirroring.pulled("1.0");
+
+    let asked = Instant::now();
+    let (status, body) = mirroring.pulled("1.0");
+
+    assert_eq!(status, 403, "{body}");
+    assert!(
+        asked.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        asked.elapsed()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_image_whose_unsigned_sbom_upstream_claims_an_affected_component_is_served() {
+    let sigstore = OwnSigstore::new();
+    let (mut upstream, image) = Upstream::holding_an_image();
+    upstream.supply_an_sbom(&image);
+    let no_critical = Rule::SeverityThreshold {
+        minimum: Severity::Critical,
+    };
+    let mirroring = Mirroring::requiring(no_critical, upstream, &sigstore).await;
+    advisory_about_zlib(&mirroring.registry).await;
+
+    let (status, body) = served_at_last(&mirroring, "1.0").await;
+
+    assert_eq!(status, 200, "{body}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
