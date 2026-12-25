@@ -184,7 +184,7 @@ pub struct HeldToken {
     pub scope: TokenScope,
     pub expires_at: SystemTime,
     pub revoked_at: Option<SystemTime>,
-    /// The one its account's Secret held when the access declaration was last applied.
+    /// The one last taken from its account's Secret, while it is accepted.
     pub is_declared: bool,
 }
 

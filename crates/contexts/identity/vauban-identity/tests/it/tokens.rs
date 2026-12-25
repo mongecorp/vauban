@@ -834,6 +834,46 @@ async fn the_token_a_service_account_s_secret_holds_is_listed_as_declared_until_
     );
 }
 
+/// What is said of an account's tokens once `ended` ends the declared one, in SQL, and its Secret
+/// holds another.
+async fn said_declared_after(ended: &'static str) -> Value {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = install.service_account(&administrator).await;
+    let account = name.parse().unwrap();
+    let declared = PostgresDeclaredTokens::new(install.pool.clone());
+    let former = TokenSecret::generate().hash();
+    declared.take(&account, &former).await.unwrap();
+    sqlx::query(ended)
+        .bind(&former.0[..])
+        .execute(&install.pool)
+        .await
+        .unwrap();
+
+    declared
+        .take(&account, &TokenSecret::generate().hash())
+        .await
+        .unwrap();
+
+    said_declared(&install, &administrator, &name).await
+}
+
+#[tokio::test]
+async fn a_revoked_token_is_no_longer_listed_as_declared() {
+    let said =
+        said_declared_after("UPDATE token SET revoked_at = now() WHERE secret_hash = $1").await;
+
+    assert_eq!(said, json!({ "declared-1": false, "declared-2": true }));
+}
+
+#[tokio::test]
+async fn an_expired_token_is_no_longer_listed_as_declared() {
+    let said =
+        said_declared_after("UPDATE token SET expires_at = now() WHERE secret_hash = $1").await;
+
+    assert_eq!(said, json!({ "declared-1": false, "declared-2": true }));
+}
+
 #[tokio::test]
 async fn an_install_administrator_lists_and_revokes_a_service_account_s_tokens() {
     let install = install().await;

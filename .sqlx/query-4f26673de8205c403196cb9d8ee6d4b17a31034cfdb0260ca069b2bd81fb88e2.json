@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, kind,\n                      EXTRACT(EPOCH FROM expires_at)::float8 AS \"expires!\",\n                      EXTRACT(EPOCH FROM revoked_at)::float8 AS revoked,\n                      is_declared AND first_expires_at IS NULL AS \"is_declared!\"\n               FROM token\n               WHERE owner_id = $1\n               ORDER BY created_at DESC",
+  "query": "SELECT id, name, kind,\n                      EXTRACT(EPOCH FROM expires_at)::float8 AS \"expires!\",\n                      EXTRACT(EPOCH FROM revoked_at)::float8 AS revoked,\n                      is_declared AND first_expires_at IS NULL AND revoked_at IS NULL\n                        AND expires_at > now() AS \"is_declared!\"\n               FROM token\n               WHERE owner_id = $1\n               ORDER BY created_at DESC",
   "describe": {
     "columns": [
       {
@@ -69,5 +69,5 @@
       null
     ]
   },
-  "hash": "d37b570bae063e8a3eab6d74fbfab43bb88459486dadf65c1faa4ea8b28b7663"
+  "hash": "4f26673de8205c403196cb9d8ee6d4b17a31034cfdb0260ca069b2bd81fb88e2"
 }

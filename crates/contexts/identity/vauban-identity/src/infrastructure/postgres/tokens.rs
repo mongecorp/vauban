@@ -86,7 +86,8 @@ impl Tokens for PostgresTokens {
             r#"SELECT id, name, kind,
                       EXTRACT(EPOCH FROM expires_at)::float8 AS "expires!",
                       EXTRACT(EPOCH FROM revoked_at)::float8 AS revoked,
-                      is_declared AND first_expires_at IS NULL AS "is_declared!"
+                      is_declared AND first_expires_at IS NULL AND revoked_at IS NULL
+                        AND expires_at > now() AS "is_declared!"
                FROM token
                WHERE owner_id = $1
                ORDER BY created_at DESC"#,
