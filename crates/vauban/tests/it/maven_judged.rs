@@ -389,7 +389,7 @@ async fn a_release_refused_for_its_age_is_served_once_withdrawn_and_deployed_aga
          UPDATE vauban.verdict SET valid_until = valid_until - interval '31 days';";
     database.as_superuser(a_month_passes).await;
     let sent = |method, path: &str, body: &[u8]| exchange(&address, method, path, &bearer, body);
-    let refused = sent("GET", &jar, b"");
+    let refused = judged(&address, &jar, &bearer).await;
     assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
     assert!(refused.contains("rule `recent`"), "{refused}");
 
