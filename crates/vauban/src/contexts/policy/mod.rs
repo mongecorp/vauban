@@ -64,6 +64,7 @@ pub type Judging = ArtefactJudging<
         PostgresPlacements,
         PostgresPlacements,
         PostgresProvenance,
+        PostgresCompositionRecords,
     >,
     Supply,
 >;
@@ -117,6 +118,7 @@ pub fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging 
             indexes: PostgresPlacements::new(pool.clone()),
             attachments: PostgresPlacements::new(pool.clone()),
             reading: PostgresProvenance::new(pool.clone()),
+            supply: PostgresCompositionRecords::new(pool.clone()),
         },
         supply: signed_supply(&pool),
     }

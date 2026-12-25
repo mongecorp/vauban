@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT referring.digest\n                 FROM artefact AS subject\n                 JOIN manifest ON manifest.artefact_id = subject.id\n                 JOIN referrer ON referrer.repository_id = manifest.repository_id\n                              AND referrer.subject_digest = subject.digest\n                 JOIN artefact AS referring ON referring.id = referrer.artefact_id\n                WHERE subject.digest = $1\n                ORDER BY referring.digest\n                LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "76bd3f50688f22802a03ced703467f82b61a4b80ed852b31d8eda35d22bb2480"
+}

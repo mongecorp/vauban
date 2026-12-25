@@ -25,6 +25,13 @@ pub trait ArtefactAttachments: Send + Sync {
         digest: &Digest,
     ) -> impl Future<Output = Result<Vec<Digest>, PlacementsError>> + Send;
 
+    /// Every manifest referring to `digest` in a repository that holds it, of whatever kind: the
+    /// first [`MOST_ATTACHMENTS`] by digest.
+    fn referring_to(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Vec<Digest>, PlacementsError>> + Send;
+
     /// Whether an upstream could not be asked what is attached to `digest`, where it is held under
     /// `authority`.
     fn are_to_ask(

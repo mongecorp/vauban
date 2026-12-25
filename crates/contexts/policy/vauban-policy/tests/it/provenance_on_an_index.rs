@@ -18,6 +18,8 @@ use vauban_provenance::contract::{
 use vauban_registry::contract::{ArtefactAttachments, ListingIndexes, PlacementsError};
 use vauban_storage::contract::Digest;
 
+use crate::supply_read::SupplyRead;
+
 const NOW: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
 const APP: &str = "team/app";
 const AUTHORITY: Uuid = Uuid::from_u128(7);
@@ -323,6 +325,10 @@ impl ArtefactAttachments for Attachments {
         Ok(Vec::new())
     }
 
+    async fn referring_to(&self, _: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        Ok(Vec::new())
+    }
+
     async fn are_to_ask(&self, asked: &Digest, _: Uuid) -> Result<bool, PlacementsError> {
         Ok(self.is_index_to_ask && *asked == index())
     }
@@ -349,13 +355,21 @@ fn image() -> Digest {
 fn standing(
     holds_none: bool,
     is_index_to_ask: bool,
-) -> StandingEvidence<AttestedOnTheIndex, AttestedOnTheIndex, Listing, Attachments, AllRead> {
+) -> StandingEvidence<
+    AttestedOnTheIndex,
+    AttestedOnTheIndex,
+    Listing,
+    Attachments,
+    AllRead,
+    SupplyRead,
+> {
     StandingEvidence {
         signatures: AttestedOnTheIndex,
         provenances: AttestedOnTheIndex,
         indexes: Listing { holds_none },
         attachments: Attachments { is_index_to_ask },
         reading: AllRead,
+        supply: SupplyRead,
     }
 }
 

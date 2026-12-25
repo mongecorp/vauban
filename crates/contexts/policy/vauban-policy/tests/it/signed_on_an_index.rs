@@ -8,6 +8,8 @@ use vauban_provenance::contract::{
 use vauban_registry::contract::{ArtefactAttachments, ListingIndexes, PlacementsError};
 use vauban_storage::contract::Digest;
 
+use crate::supply_read::SupplyRead;
+
 const APP: &str = "team/app";
 const AUTHORITY: Uuid = Uuid::from_u128(7);
 
@@ -145,6 +147,10 @@ impl ArtefactAttachments for AttachedToTheUntrustedIndex {
         })
     }
 
+    async fn referring_to(&self, _: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        Ok(Vec::new())
+    }
+
     async fn are_to_ask(&self, asked: &Digest, _: Uuid) -> Result<bool, PlacementsError> {
         Ok(self.is_to_ask && *asked == untrusted_index())
     }
@@ -163,7 +169,14 @@ impl AttachmentsReading for Reading {
 
 fn evidence(
     indexes: Vec<Digest>,
-) -> StandingEvidence<Signatures, NoProvenance, Listing, AttachedToTheUntrustedIndex, Reading> {
+) -> StandingEvidence<
+    Signatures,
+    NoProvenance,
+    Listing,
+    AttachedToTheUntrustedIndex,
+    Reading,
+    SupplyRead,
+> {
     attached(indexes, false, false)
 }
 
@@ -171,13 +184,21 @@ fn attached(
     indexes: Vec<Digest>,
     is_to_ask: bool,
     is_unread: bool,
-) -> StandingEvidence<Signatures, NoProvenance, Listing, AttachedToTheUntrustedIndex, Reading> {
+) -> StandingEvidence<
+    Signatures,
+    NoProvenance,
+    Listing,
+    AttachedToTheUntrustedIndex,
+    Reading,
+    SupplyRead,
+> {
     StandingEvidence {
         signatures: Signatures,
         provenances: NoProvenance,
         indexes: Listing(indexes),
         attachments: AttachedToTheUntrustedIndex { is_to_ask },
         reading: Reading { is_unread },
+        supply: SupplyRead,
     }
 }
 

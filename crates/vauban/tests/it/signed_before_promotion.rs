@@ -443,16 +443,38 @@ async fn signature_not_read_yet(registry: &ServedRegistry, image: &str) -> Strin
     let path = format!("/v2/{BUILT}/manifests/{}", signature_tag(image));
     let pushed = registry.asks("PUT", &path, IMAGE, signature.as_bytes());
     assert_eq!(pushed.status, 201, "{}", pushed.body);
+    let signature = digest_of(signature.as_bytes());
+    owed_a_reading(registry, &signature).await;
+    signature
+}
+
+/// Has `work` owe `manifest`, held in [`BUILT`], a reading it does not come to by itself.
+async fn owed_a_reading(registry: &ServedRegistry, manifest: &str) {
     sqlx::query(
         "INSERT INTO outbox (id, topic, payload, available_at)
          VALUES ($1, 'artefact.ingested', $2, now() + interval '1 hour')",
     )
     .bind(uuid::Uuid::now_v7())
-    .bind(json!({ "repository": BUILT, "digest": digest_of(signature.as_bytes()), "media_type": IMAGE }))
+    .bind(json!({ "repository": BUILT, "digest": manifest, "media_type": IMAGE }))
     .execute(&registry.database.pool().await)
     .await
     .expect("a reading is owed");
-    digest_of(signature.as_bytes())
+}
+
+/// Has `work` give up every reading of `manifest`.
+async fn reading_given_up(registry: &ServedRegistry, manifest: &str) {
+    let pool = registry.database.pool().await;
+    for given_up in [
+        "UPDATE outbox SET parked_at = now() WHERE payload ->> 'digest' = $1",
+        "UPDATE outbox_delivery SET parked_at = now()
+          WHERE event_id IN (SELECT id FROM outbox WHERE payload ->> 'digest' = $1)",
+    ] {
+        sqlx::query(given_up)
+            .bind(manifest)
+            .execute(&pool)
+            .await
+            .expect("the reading is given up");
+    }
 }
 
 /// What promoting `image` from [`BUILT`] to [`RELEASED`] is answered, asked once.
@@ -495,18 +517,7 @@ async fn refused_then_signed(signing: &RequiringASignature) -> (String, String) 
 async fn a_promotion_is_refused_as_unsigned_again_once_the_reading_of_its_signature_is_given_up() {
     let signing = requiring_a_signature_in_released().await;
     let (chart, signature) = refused_then_signed(&signing).await;
-    let pool = signing.registry.database.pool().await;
-    for given_up in [
-        "UPDATE outbox SET parked_at = now() WHERE payload ->> 'digest' = $1",
-        "UPDATE outbox_delivery SET parked_at = now()
-          WHERE event_id IN (SELECT id FROM outbox WHERE payload ->> 'digest' = $1)",
-    ] {
-        sqlx::query(given_up)
-            .bind(&signature)
-            .execute(&pool)
-            .await
-            .expect("the reading is given up");
-    }
+    reading_given_up(&signing.registry, &signature).await;
 
     let answer = asked_to_promote(&signing.registry, &chart);
 
@@ -530,4 +541,65 @@ async fn a_signed_chart_is_promoted_while_something_else_attached_to_it_is_not_r
     let answer = asked_to_promote(&signing.registry, &chart);
 
     assert_eq!(answer.status, 201, "{}", answer.body);
+}
+
+/// A chart signed in [`BUILT`], where [`RELEASED`] wants a signature and its components known.
+async fn signed_chart_wanting_components_known(signing: &RequiringASignature) -> String {
+    wanting_components_known_in_released(signing).await;
+    let chart = built_chart(&signing.registry);
+    signed_in_built(signing, &chart).await;
+    chart
+}
+
+#[tokio::test]
+async fn a_promotion_is_told_to_ask_later_while_the_sbom_attached_to_a_signed_chart_is_not_read() {
+    let signing = requiring_a_signature_in_released().await;
+    let chart = signed_chart_wanting_components_known(&signing).await;
+    let sbom = sbom_in_built(&signing.registry, &chart);
+    owed_a_reading(&signing.registry, &sbom).await;
+
+    let answer = asked_to_promote(&signing.registry, &chart);
+
+    assert_eq!(
+        (answer.status, answer.json()["reason"].clone()),
+        (403, json!("attachments-not-read")),
+        "{}",
+        answer.body
+    );
+}
+
+#[tokio::test]
+async fn a_promotion_is_told_to_ask_later_while_the_signature_of_a_chart_s_sbom_is_not_read() {
+    let signing = requiring_a_signature_in_released().await;
+    let chart = signed_chart_wanting_components_known(&signing).await;
+    let sbom = sbom_in_built(&signing.registry, &chart);
+    signature_not_read_yet(&signing.registry, &sbom).await;
+
+    let answer = asked_to_promote(&signing.registry, &chart);
+
+    assert_eq!(
+        (answer.status, answer.json()["reason"].clone()),
+        (403, json!("attachments-not-read")),
+        "{}",
+        answer.body
+    );
+}
+
+#[tokio::test]
+async fn a_signed_chart_is_refused_for_its_unknown_components_once_the_reading_of_its_sbom_is_given_up()
+ {
+    let signing = requiring_a_signature_in_released().await;
+    let chart = signed_chart_wanting_components_known(&signing).await;
+    let sbom = sbom_in_built(&signing.registry, &chart);
+    owed_a_reading(&signing.registry, &sbom).await;
+    reading_given_up(&signing.registry, &sbom).await;
+
+    let answer = asked_to_promote(&signing.registry, &chart);
+
+    assert_eq!(
+        (answer.status, answer.json()["rule"].clone()),
+        (403, json!("known-components")),
+        "{}",
+        answer.body
+    );
 }

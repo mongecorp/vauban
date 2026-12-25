@@ -27,6 +27,7 @@ mod sbom_referrer;
 mod source_packages;
 mod static_binaries;
 mod supplied_sboms;
+mod supply_reading;
 mod support;
 mod syft_source_packages;
 mod trivy_source_packages;

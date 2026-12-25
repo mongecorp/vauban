@@ -44,6 +44,15 @@ impl Policy {
         Decision::Compliant
     }
 
+    /// The kind of each rule refusing the artefact, in policy order.
+    pub fn refusing(&self, facts: &ArtefactFacts, now: OffsetDateTime) -> Vec<RefusalKind> {
+        self.rules()
+            .iter()
+            .filter(|authored| cause(&authored.rule, facts, now).is_some())
+            .map(|authored| RefusalKind::of(&authored.rule))
+            .collect()
+    }
+
     /// The index whose provenance the artefact was judged on, where that was not its own: for the
     /// first rule it falls short of, or, where it falls short of none, the first it meets that way.
     pub fn provenance_index(&self, facts: &ArtefactFacts) -> Option<String> {

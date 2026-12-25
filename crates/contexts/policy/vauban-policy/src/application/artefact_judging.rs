@@ -19,8 +19,8 @@ use super::port::{
 use super::pull_enforcement::refusal;
 use super::reaching_waivers::with_waivers_reaching;
 use crate::domain::{
-    ArtefactFacts, Decision, Finding, InheritedPolicy, Judged, JudgedFinding, Policy, Severity,
-    SupplyStanding, UnevaluableReason, Verdict, VerdictKey, Waiver,
+    ArtefactFacts, Decision, Finding, InheritedPolicy, Judged, JudgedFinding, Policy, RefusalKind,
+    Severity, SupplyStanding, UnevaluableReason, Verdict, VerdictKey, Waiver,
 };
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
 
@@ -36,6 +36,10 @@ struct Reached {
     provenance_index: Option<String>,
     /// Whether an index listing the artefact was among what it was judged on.
     is_judged_on_an_index: bool,
+    /// The kind of each rule refusing the artefact.
+    refusing: Vec<RefusalKind>,
+    /// Whether a signed SBOM may stand in for what Vauban knows of its components.
+    is_supply_asked: bool,
 }
 
 /// An artefact judged against a repository's policy, as every input stands now.
@@ -85,41 +89,100 @@ where
         let verdict = self
             .kept_or_judged(repository, authority, digest, pushed_at, now)
             .await?;
-        self.refusal_unless_attachments_unread(verdict, repository, authority, digest)
-            .await
+        self.refusal_unless_attachments_unread(
+            verdict, repository, authority, digest, pushed_at, now,
+        )
+        .await
     }
 
-    /// `verdict`, unless it refuses the artefact while something attached to it, which its
-    /// repository's policy judges, is still to be read: the refusal may not stand once it is.
+    /// `verdict`, unless every rule refusing the artefact may yet be met by what is still to be
+    /// read: what is attached to it, or an SBOM referring to it and that SBOM's signature, where its
+    /// repository's policy judges them.
     pub(super) async fn refusal_unless_attachments_unread(
         &self,
         verdict: Verdict,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
     ) -> Result<Verdict, JudgingError> {
         let Verdict::NonCompliant { key, .. } = &verdict else {
             return Ok(verdict);
         };
         let (_, policy) = self.policies.current().await.map_err(failed)?;
-        if !policy
-            .by_reached(repository, authority)
-            .judges_attachments()
-        {
+        let inherited = policy.by_reached(repository, authority);
+        if !inherited.judges_attachments() && !inherited.judges_supply() {
             return Ok(verdict);
         }
-        let has_unread = self
-            .provenance
-            .has_unread_attachments(digest, &key.repository)
-            .await
-            .map_err(failed)?;
-        if !has_unread {
+        let attachments_unread = inherited.judges_attachments()
+            && self
+                .provenance
+                .has_unread_attachments(digest, &key.repository)
+                .await
+                .map_err(failed)?;
+        let supply_unread = inherited.judges_supply()
+            && self
+                .provenance
+                .has_unread_referrers(digest, &key.repository)
+                .await
+                .map_err(failed)?;
+        if !attachments_unread && !supply_unread {
+            return self
+                .judged_again_if_read_since(verdict, repository, authority, digest, pushed_at, now)
+                .await;
+        }
+        // Judged only for the kinds of the rules refusing it; its verdict is never answered.
+        let reached = self
+            .judged(
+                key.clone(),
+                repository,
+                authority,
+                digest,
+                pushed_at,
+                now,
+                None,
+            )
+            .await?;
+        let unread = Unread {
+            attachments: attachments_unread,
+            supply: supply_unread && reached.is_supply_asked,
+            components: supply_unread,
+        };
+        if reached.refusing.is_empty()
+            || !reached.refusing.iter().all(|kind| unread.may_meet(*kind))
+        {
             return Ok(verdict);
         }
         Ok(Verdict::Unevaluable {
             key: key.clone(),
             reason: UnevaluableReason::AttachmentsNotRead,
         })
+    }
+
+    /// `refusal`, unless what it was judged from moved since: something was read while it was
+    /// judged, and the artefact is judged again on that.
+    async fn judged_again_if_read_since(
+        &self,
+        refusal: Verdict,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        let current = self
+            .keys
+            .current(repository, authority, digest)
+            .await
+            .map_err(failed)?;
+        if is_judged_on_the_same_facts(refusal.key(), &current) {
+            return Ok(refusal);
+        }
+        let reached = self
+            .judged(current, repository, authority, digest, pushed_at, now, None)
+            .await?;
+        Ok(reached.verdict)
     }
 
     async fn kept_or_judged(
@@ -238,6 +301,8 @@ where
                     is_judged_on_claims: false,
                     provenance_index: None,
                     is_judged_on_an_index: false,
+                    refusing: Vec::new(),
+                    is_supply_asked: false,
                 });
             }
         };
@@ -266,6 +331,8 @@ where
                 is_judged_on_claims: false,
                 provenance_index: None,
                 is_judged_on_an_index: false,
+                refusing: Vec::new(),
+                is_supply_asked: false,
             });
         }
         let facts = self
@@ -280,6 +347,7 @@ where
                 arriving_with,
             )
             .await?;
+        let is_supply_asked = asked_of_an_sbom(&inherited, &facts).is_some();
         let (facts, claims_read_in) = self
             .on_signed_supply(&inherited, facts, digest, authority)
             .await?;
@@ -302,6 +370,8 @@ where
             provenance_index: inherited.provenance_index(&facts),
             is_judged_on_an_index: facts.signed_index.is_some()
                 || !facts.index_provenances.is_empty(),
+            refusing: inherited.refusing(&facts, now),
+            is_supply_asked,
         })
     }
 
@@ -559,8 +629,10 @@ where
                     .verdict
             }
         };
-        self.refusal_unless_attachments_unread(verdict, repository, authority, digest)
-            .await
+        self.refusal_unless_attachments_unread(
+            verdict, repository, authority, digest, pushed_at, now,
+        )
+        .await
     }
 }
 
@@ -820,6 +892,37 @@ where
         }
         promotion_decision(judged)
     }
+}
+
+/// What is still to be read of an artefact, as far as its policy judges it.
+struct Unread {
+    /// What is attached to it.
+    attachments: bool,
+    /// An SBOM referring to it, or its signature, where one may stand in for its components.
+    supply: bool,
+    /// An SBOM referring to it, or its signature.
+    components: bool,
+}
+
+impl Unread {
+    /// Whether reading it may meet a rule of `kind` refusing the artefact.
+    fn may_meet(&self, kind: RefusalKind) -> bool {
+        match kind {
+            RefusalKind::Signature | RefusalKind::Provenance => self.attachments,
+            RefusalKind::Components => self.components,
+            RefusalKind::Finding | RefusalKind::Licence | RefusalKind::Composition => self.supply,
+            RefusalKind::Age | RefusalKind::AdvisoryData => false,
+        }
+    }
+}
+
+/// Whether `judged` and `current` read the same facts of the artefact, whatever versions of the
+/// policy, the waivers and the advisories they were judged under.
+fn is_judged_on_the_same_facts(judged: &VerdictKey, current: &VerdictKey) -> bool {
+    judged.artefact_facts_version == current.artefact_facts_version
+        && judged.matched_facts_version == current.matched_facts_version
+        && judged.provenance_revision == current.provenance_revision
+        && judged.signing_indexes == current.signing_indexes
 }
 
 /// A promotion fails closed: anything but a compliant verdict refuses it.
