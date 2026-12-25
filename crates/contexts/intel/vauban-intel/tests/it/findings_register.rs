@@ -2,6 +2,7 @@
 //! and how many of those a waiver in force suppresses, across the install for whoever administers
 //! it and across the repositories they may read for anyone else.
 
+use std::collections::HashSet;
 use std::sync::Mutex;
 
 use time::OffsetDateTime;
@@ -9,8 +10,8 @@ use time::macros::datetime;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_intel::application::port::{
-    AffectedComponent, FeedsAccessError, FindingsAccess, FindingsRegister, FoundAdvisory,
-    RegisterCursor, RegisterFilter, RegisterScope, RegisterTotal,
+    AffectedComponent, FeedsAccessError, FeedsNoLongerSynced, FindingsAccess, FindingsRegister,
+    FoundAdvisory, RegisterCursor, RegisterFilter, RegisterScope, RegisterTotal,
 };
 use vauban_intel::application::{findings_register, register_total};
 use vauban_intel::contract::{
@@ -173,6 +174,15 @@ impl CurrentAdvisorySet for Sets {
     }
 }
 
+/// Every feed is synced but one, named as the test says.
+struct NoLongerSynced(&'static str);
+
+impl FeedsNoLongerSynced for NoLongerSynced {
+    async fn no_longer_synced(&self) -> Result<HashSet<String>, FindingsUnavailable> {
+        Ok(HashSet::from([self.0.to_owned()]))
+    }
+}
+
 fn someone() -> Caller {
     Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)))
 }
@@ -191,6 +201,7 @@ async fn page(
         &held,
         &waived,
         &Sets,
+        &NoLongerSynced("Alpine"),
         &someone(),
         &RegisterFilter::default(),
         None,

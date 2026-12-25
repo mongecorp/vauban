@@ -824,6 +824,7 @@ pub trait SignUps: SignUpSwitch {
         ceiling: u32,
     ) -> impl Future<Output = Result<Filing, IdentityStoreError>> + Send;
 
+    /// The pending requests, oldest first, each with what the declaration grants its name.
     fn pending(
         &self,
     ) -> impl Future<Output = Result<Vec<PendingRequest>, IdentityStoreError>> + Send;
@@ -859,6 +860,15 @@ pub enum Filing {
 pub struct PendingRequest {
     pub name: PrincipalName,
     pub requested_at: SystemTime,
+    /// By repository, then in the order actions are declared.
+    pub awaited: Vec<AwaitedGrant>,
+}
+
+/// What the declaration grants to a name no account in use holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AwaitedGrant {
+    pub repository: uuid::Uuid,
+    pub action: Action,
 }
 
 /// A corpus of passwords known from breaches, asked whether it holds one.

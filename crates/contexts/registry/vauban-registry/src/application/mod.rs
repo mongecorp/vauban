@@ -27,6 +27,7 @@ mod read_package_versions;
 mod read_repositories;
 mod readable_placements;
 mod refresh_upstream_tags;
+mod remote_above;
 mod retire_undeclared_repositories;
 mod tag_package_versions;
 mod want_attachments;
@@ -34,7 +35,7 @@ mod want_attachments;
 pub use account_for_refused_pull::OncePerReader;
 pub use apply_retention::{Expiring, RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
-pub use declare_repositories::{DeclarationError, declare_repositories};
+pub use declare_repositories::{DeclarationError, declare_repositories, unenforced_below_a_remote};
 pub use deploy_maven_file::{
     ChecksumRefused, DeployRefused, Deployed, LARGEST_MAVEN_FILE, MavenDeployment,
     WITHDRAWAL_WINDOW,
@@ -74,6 +75,7 @@ pub use readable_placements::{
     ReadablePlacements, VERDICT_SCAN_PAGES,
 };
 pub use refresh_upstream_tags::{UpstreamTagRefresh, ask_tag_refresh};
+pub use remote_above::remote_above;
 pub use retire_undeclared_repositories::{Retirements, retire_undeclared_repositories};
 pub use tag_package_versions::{PackageTagging, TaggingRefused};
 pub use want_attachments::{ASKED_AGAIN_AFTER, want_attachments};

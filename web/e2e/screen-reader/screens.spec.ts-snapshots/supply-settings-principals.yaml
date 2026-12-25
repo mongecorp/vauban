@@ -67,6 +67,7 @@
     - heading "Sign-up" [level=2]
     - paragraph: Sign-up is closed.
     - button "Open sign-up"
+    - status
     - list:
       - listitem: No request is waiting.
   - region "Second factors":

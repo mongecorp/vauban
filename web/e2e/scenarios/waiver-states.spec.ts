@@ -5,6 +5,7 @@ import {
   applyDeclaration,
   expect,
   expectAccessible,
+  maintained,
   test,
   whileAWaiverIsInForce,
   whileServeIsStopped,
@@ -54,11 +55,6 @@ async function granted(page: Page, days: number): Promise<string> {
   });
   expect(answer.status(), await answer.text()).toBeLessThan(300);
   return ((await answer.json()) as { id: string }).id;
-}
-
-/** Runs maintenance, as its schedule does, through serve's image. */
-function maintained(): void {
-  execFileSync('docker', ['exec', 'scenarios-serve', '/usr/local/bin/vauban', 'maintain']);
 }
 
 /** A person the operator invited, who joined by the link and is signed in on `page`. */

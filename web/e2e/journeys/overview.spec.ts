@@ -12,7 +12,7 @@ test('an administrator sees how the platform is working and what changed since y
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview');
   const health = page.getByRole('list', { name: 'Health' });
-  await expect(health).toContainText(/Feed|No advisory feed has synced yet/);
+  await expect(health).toContainText(/Feed|No feed keeps the advisories up to date/);
   await expect(health).toContainText(/Outbox \d+ (s|min|h|d) behind/);
   const changes = page.getByRole('region', { name: 'Since yesterday' });
   await expect(changes).toContainText(/\d+ artefacts ingested|Nothing changed since yesterday/);
