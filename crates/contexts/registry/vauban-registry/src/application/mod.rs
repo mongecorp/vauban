@@ -30,6 +30,7 @@ mod refresh_upstream_tags;
 mod remote_above;
 mod retire_undeclared_repositories;
 mod tag_package_versions;
+mod tag_refreshes;
 mod want_attachments;
 
 pub use account_for_refused_pull::OncePerReader;
@@ -78,4 +79,5 @@ pub use refresh_upstream_tags::{UpstreamTagRefresh, ask_tag_refresh};
 pub use remote_above::remote_above;
 pub use retire_undeclared_repositories::{Retirements, retire_undeclared_repositories};
 pub use tag_package_versions::{PackageTagging, TaggingRefused};
+pub use tag_refreshes::{TagRefreshOutcome, TagRefreshes};
 pub use want_attachments::{ASKED_AGAIN_AFTER, want_attachments};

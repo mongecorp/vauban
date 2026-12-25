@@ -23,6 +23,7 @@ pub struct Sample {
 /// carries, such as a principal or a credential, can reach one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Label {
+    Outcome,
     Protocol,
     Status,
     Subscriber,
@@ -37,6 +38,7 @@ pub enum Kind {
 impl Label {
     fn key(self) -> &'static str {
         match self {
+            Self::Outcome => "outcome",
             Self::Protocol => "protocol",
             Self::Status => "status",
             Self::Subscriber => "subscriber",

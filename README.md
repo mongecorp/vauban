@@ -433,7 +433,9 @@ there.
 `serve` (with the registry on) and `work` export Prometheus metrics at `/metrics`. Their only
 labels take a fixed set of values: `protocol` (`oci`, `npm`, `maven`, `api`) and `status` (`500`,
 `502`, `503`, `other`) on the request counters, and `subscriber`, the context an event is delivered
-to, on the outbox's gauges. So no sample can carry a credential or a principal's name. With the
+to, on the outbox's gauges, and `outcome` on `vauban_upstream_tag_refreshes_total`, how each refresh
+of a remote's tag ended (`unchanged`, `moved`, `waiting`, `gone`, `failed`, `limited`). So no sample
+can carry a credential or a principal's name. With the
 Prometheus Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 `monitoring.alerts.enabled` adds the recommended rules — what each means, and what to do:
 
@@ -448,6 +450,7 @@ Prometheus Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes th
 | `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
 | `VaubanAdvisoryFeedStale` | page | The advisories of a feed are older than `maintain.advisories.staleAfterHours`, a day by default: verdicts judge against them | Read `maintain`'s log for the feed sync; where you carry the bundle in yourself, renew it whole |
 | `VaubanPullsUnevaluated` | ticket | Pulls on a repository that enforces policy are served without a verdict, failing open | Read `serve`'s log for why no verdict was readable, and check that `work` computes verdicts |
+| `VaubanUpstreamTagsFailing` | ticket | Refreshes of remote tags failed or were limited by their upstream both in the last hour and in the hour before, or over two of `registry.ociTagRefreshSeconds` each where that is longer: those tags stay where they are and no longer follow it. It stops once a window goes by without one | Read `work`'s log for the refreshes that failed: each line names the remote, the tag and the cause. Check the upstream, the sign-in the remote takes, and the proxy. An upstream that asks to wait hours is asked again only then, and alerts nothing meanwhile. A tag waiting for a download or a verdict, or one its upstream no longer has, is none: an image the upstream names but never serves is logged with the remote and the tag, and the tag stays |
 | `VaubanPullsUnavailable` | page | For over five of the last thirty minutes, pulls on a repository that enforces policy were refused with a 503 because `serve` could not ask policy; one brief failure does not page | Read `serve`'s log for the cause, most often a right or a migration missing on a table policy reads. The page stops at most half an hour after the last refusal. With PostgreSQL out altogether, pulls fail before policy is asked, and `VaubanServeFailing` pages instead |
 
 Nothing alerts on a full read cache or on its evictions: a full cache is a healthy one.
@@ -1281,8 +1284,8 @@ as one pushed before it, counts as no image, and only `keep-days` deletes it. No
 nothing tags or lists yet, as a platform pushed before its index, while it is younger than
 `VAUBAN_GC_GRACE_SECONDS`: it is kept as part of a push still under way. Once older, it counts as
 an image, but an untagged image never takes a tagged one's place: tagged images are counted first,
-and untagged ones, an index `latest` was moved from or a push that never finished, keep the places
-left. An image's age is counted from when it was first pushed, however often it is tagged since. A
+and untagged ones, an index `latest` was moved from, an image a remote's tag left or a push that
+never finished, keep the places left. An image's age is counted from when it was first pushed, however often it is tagged since. A
 manifest an index pushed while `maintain` runs lists, or a tag moved onto then, is kept, with
 what is attached to it.
 
@@ -1328,6 +1331,26 @@ the tags cosign 2 uses, and holds it before the image: 64 referrers at most, the
 first pull of an image waits for that, ten seconds at most. What it cannot have by then is left out, and
 the image is held all the same. A rule requiring a signature or provenance then refuses the image saying
 that its upstream could not be asked, not that it is unsigned.
+
+A remote repository's tag follows its upstream. A pull by tag more than `VAUBAN_OCI_TAG_REFRESH_SECONDS`
+(600 by default) after the remote last asked is answered at once from the image held, and `work` asks
+the upstream where the tag points now. Where it moved, `work` fetches the new image, and the tag moves
+onto it once it is judged, whatever the verdict: a pull then meets that verdict. While the image is
+still downloading or waiting for its verdict, and where Vauban gave up evaluating it, the tag stays,
+and the next interval looks again. For an index, `work` fetches and waits for the images it lists for
+each platform the remote held under the index before; where none was held, the tag moves at once. So
+a pull answers the image before for an interval or more after its upstream moved the tag. A tag its
+upstream no longer has stays where it is. An upstream that fails, or limits requests, is asked again
+an interval later, or when its `Retry-After` says if that is later; the tag stays meanwhile. Through a
+virtual repository, a tag follows the upstream of the member holding it.
+
+The image a tag left stays held and pullable by its digest. Retention counts it as an untagged image,
+from when the remote first fetched it: it is out of the count while younger than
+`VAUBAN_GC_GRACE_SECONDS`, a day by default, then kept in the places tagged images leave.
+
+To pin an image, pull it by its digest, `alpine@sha256:…`, which never moves. Declared `immutable`, a
+remote never asks its upstream, and its tags stay where they were first fetched. `0` in
+`VAUBAN_OCI_TAG_REFRESH_SECONDS` stops every remote's tags following their upstream.
 
 An image signed upstream after it was fetched is served without anyone acting. A pull or a promotion
 refused for want of a signature or a provenance has `work` ask the upstream again, at most once every

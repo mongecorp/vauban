@@ -244,6 +244,13 @@ disabled_for = ["charts"]
 rule = { kind = "components_known" }
 ```
 
+**With this release, the tags of remote OCI repositories follow their upstream.** Once
+`registry.ociTagRefreshSeconds` (600 s) has passed, a pull by tag is answered from the image held while
+`work` asks the upstream again. The tag then moves onto what the upstream names now, once that image is
+judged. To keep one remote's tags where they are, add `immutable` to its line in `registry.repositories`
+before you upgrade; to keep every remote's, set `registry.ociTagRefreshSeconds: 0`. The image a tag moved
+from stays pullable by its digest until retention deletes it.
+
 **On an install that reads its advisories from a bundle carried in,** the Overview, the
 `VaubanAdvisoryFeedStale` alert and the `advisory_data_staleness` rule go by the newest advisory in that
 bundle. Renew the bundle before upgrading, and set `maintain.advisories.staleAfterHours`, and the
