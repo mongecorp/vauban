@@ -179,9 +179,13 @@ async fn held_and_read(mirroring: &Mirroring, artefact: &[u8]) {
 
 /// Whether `1.0` names `artefact` in the remote within 30 s, an hour going by between pulls.
 async fn follows_onto(mirroring: &Mirroring, artefact: &[u8]) -> bool {
+    follows_within(Duration::from_secs(30), mirroring, artefact).await
+}
+
+async fn follows_within(within: Duration, mirroring: &Mirroring, artefact: &[u8]) -> bool {
     let pool = mirroring.registry.database.pool().await;
     let asked = Instant::now();
-    while asked.elapsed() < Duration::from_secs(30) {
+    while asked.elapsed() < within {
         an_hour_goes_by(mirroring).await;
         mirroring.pulled("1.0");
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -295,4 +299,45 @@ async fn is_judged_at_last(mirroring: &Mirroring, digest: &str) -> bool {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     false
+}
+
+/// Has `work` give up reading `artefact` as soon as the remote of `mirroring` holds it.
+async fn reading_given_up(mirroring: &Mirroring, artefact: &[u8]) {
+    let database = &mirroring.registry.database;
+    let given_up = format!(
+        "CREATE FUNCTION vauban.given_up() RETURNS trigger LANGUAGE plpgsql AS
+           'BEGIN NEW.parked_at := now(); RETURN NEW; END';
+         CREATE TRIGGER given_up BEFORE INSERT ON vauban.outbox FOR EACH ROW
+           WHEN (NEW.topic = '{ARTEFACT_INGESTED}' AND NEW.payload ->> 'digest' = '{}')
+           EXECUTE FUNCTION vauban.given_up();",
+        digest_of(artefact)
+    );
+    database.as_superuser(&given_up).await;
+    mirroring.pulled(&digest_of(artefact));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tag_stays_while_the_reading_of_the_image_its_upstream_names_is_given_up() {
+    let (mut upstream, _) = Upstream::holding_an_image();
+    let next = image_for(&mut upstream, "amd64");
+    let mirroring = Mirroring::of(upstream, &OwnSigstore::new()).await;
+    without_enforcing(&mirroring).await;
+    mirroring.pulled("1.0");
+    reading_given_up(&mirroring, &next).await;
+    mirroring
+        .upstream
+        .lock()
+        .expect("no spec panics holding it")
+        .manifest("1.0", IMAGE, &next);
+
+    let follows = follows_within(Duration::from_secs(10), &mirroring, &next).await;
+
+    let is_asked_for: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM verdict_wanted WHERE artefact_digest = $1)",
+    )
+    .bind(digest_of(&next))
+    .fetch_one(&mirroring.registry.database.pool().await)
+    .await
+    .expect("the requests are readable");
+    assert_eq!((is_asked_for, follows), (true, false));
 }
