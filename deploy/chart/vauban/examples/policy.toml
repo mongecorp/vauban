@@ -50,7 +50,7 @@ id = "signed"
 disabled_for = ["sandbox"]
 rule = { kind = "signature_required" }
 
-# An image with no trusted SLSA provenance naming this builder and this source; either may go.
+# An artefact with no trusted SLSA provenance naming this builder and this source; either may go.
 [[rules]]
 id = "built-by-ci"
 [rules.rule]
