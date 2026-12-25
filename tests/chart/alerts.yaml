@@ -285,7 +285,7 @@ tests:
         eval_time: 33m
         exp_alerts: [*unavailable]
 
-  - name: refreshes of remote tags failing for an hour ask for a person, and stop asking once they answer
+  - name: refreshes of remote tags failing for an hour ask for a person, and stop asking an hour after they answer
     interval: 1m
     input_series:
       - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="work-1", outcome="failed"}
@@ -300,7 +300,7 @@ tests:
         eval_time: 80m
         exp_alerts: [&tags_failing { exp_labels: { severity: ticket }, exp_annotations: { summary: "Refreshes of remote tags keep failing or being limited: those tags no longer follow their upstream.", runbook_url: *runbook } }]
       - alertname: VaubanUpstreamTagsFailing
-        eval_time: 120m
+        eval_time: 160m
         exp_alerts: []
 
   - name: an upstream that keeps limiting requests asks for a person
@@ -324,3 +324,23 @@ tests:
       - alertname: VaubanUpstreamTagsFailing
         eval_time: 150m
         exp_alerts: []
+
+  - name: a tag pulled once an hour whose every refresh fails asks for a person
+    interval: 1m
+    input_series:
+      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="work-1", outcome="failed"}
+        values: 0x59 1x60 2x60 3x60 4x60 5x60 6x60 7x60
+    alert_rule_test:
+      - alertname: VaubanUpstreamTagsFailing
+        eval_time: 5h
+        exp_alerts: [*tags_failing]
+
+  - name: refreshes failing every half hour ask for a person
+    interval: 1m
+    input_series:
+      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="work-1", outcome="failed"}
+        values: 0x29 1x30 2x30 3x30 4x30 5x30 6x30 7x30 8x30 9x30 10x30 11x30
+    alert_rule_test:
+      - alertname: VaubanUpstreamTagsFailing
+        eval_time: 5h
+        exp_alerts: [*tags_failing]

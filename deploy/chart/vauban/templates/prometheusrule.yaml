@@ -94,10 +94,14 @@ spec:
           annotations:
             summary: Pulls on enforcing repositories are served without a verdict, failing open.
             runbook_url: {{ $runbook }}
+        # A tag is refreshed only when pulled, once an interval at most: failures are looked for over
+        # two windows of an hour, or of two intervals where they are longer.
+        {{- $failed := printf `vauban_upstream_tag_refreshes_total{%s, outcome=~"failed|limited"}` $scraped }}
+        {{- $window := max 3600 (mul 2 (int .Values.registry.ociTagRefreshSeconds)) }}
         - alert: VaubanUpstreamTagsFailing
           expr: |
-            sum(increase(vauban_upstream_tag_refreshes_total{ {{- $scraped -}} , outcome=~"failed|limited"}[15m])) > 0
-          for: 1h
+            sum(increase({{ $failed }}[{{ $window }}s])) > 0
+              and sum(increase({{ $failed }}[{{ $window }}s] offset {{ $window }}s)) > 0
           labels: { severity: ticket }
           annotations:
             summary: "Refreshes of remote tags keep failing or being limited: those tags no longer follow their upstream."
