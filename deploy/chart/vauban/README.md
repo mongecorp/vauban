@@ -585,7 +585,8 @@ registry:
 
 **1. Make the Secret,** before the upgrade that names it. Its user name is the account's, and its
 password a token of your own making, 32 random bytes in URL-safe base64 as this command makes them.
-Any other password is refused, one of 43 characters that a vault generates included:
+A password a vault generates by itself is usually refused, even at 43 characters: make it with this
+command, and keep it in the vault:
 
 ```sh
 TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
@@ -627,7 +628,8 @@ token ends, a year after it was first received. `serve`, `work` and `maintain` n
 does the ConfigMap hold anything of it.
 
 **3. Give the same Secret to the namespaces that pull,** and name it in their `imagePullSecrets`. Whoever
-may read it there may do what the account may.
+may read it there may do what the account may. So may whoever can write it in Vauban's own namespace,
+as the next upgrade takes the token it then holds.
 
 A pipeline signs in with its own account's token, from wherever it keeps its secrets, the vault above
 for one:

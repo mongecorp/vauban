@@ -64,7 +64,7 @@ pub enum NoTokenInSecret {
     SeveralPasswords,
     #[error(
         "holds a password that is no token Vauban accepts: a token is 32 random bytes in URL-safe \
-         base64, which another password of 43 characters is not; make one with \
+         base64, which another password of 43 characters usually is not; make one with \
          `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`"
     )]
     Weak,
