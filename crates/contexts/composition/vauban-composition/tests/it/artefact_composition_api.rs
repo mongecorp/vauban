@@ -8,8 +8,8 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_composition::contract::{
-    ArtefactCompositions, Component, CompositionQuality, Licence, Limit, Occurrence, PartialReason,
-    ReadModelError, UnknownReason,
+    ArtefactCompositions, AwaitedCompositions, Component, CompositionQuality, Licence, Limit,
+    Occurrence, PartialReason, ReadModelError, Uncomposed, UnknownReason,
 };
 use vauban_composition::infrastructure::http::{
     ArtefactCompositionApi, artefact_composition_router,
@@ -98,6 +98,15 @@ impl ArtefactCompositions for Recorded {
     }
 }
 
+/// Why an artefact with nothing recorded has no composition, as the test says.
+struct Because(Uncomposed);
+
+impl AwaitedCompositions for Because {
+    async fn why_uncomposed(&self, _: &Digest) -> Result<Uncomposed, ReadModelError> {
+        Ok(self.0)
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -108,9 +117,19 @@ impl Sessions for Session {
 }
 
 async fn get(readable: Vec<Placement>, recorded: Recorded, digest: &str) -> (StatusCode, Value) {
+    get_uncomposed(readable, recorded, Uncomposed::Awaited, digest).await
+}
+
+async fn get_uncomposed(
+    readable: Vec<Placement>,
+    recorded: Recorded,
+    why: Uncomposed,
+    digest: &str,
+) -> (StatusCode, Value) {
     let router = artefact_composition_router(ArtefactCompositionApi::new(
         Readable(readable),
         recorded,
+        Because(why),
         Session,
     ));
     let request = Request::get(format!("/api/artefacts/{digest}/composition"))
@@ -234,6 +253,28 @@ async fn answers_a_composition_not_yet_recorded_as_pending() {
             json!({ "quality": "pending", "components": [] })
         )
     );
+}
+
+/// How an artefact with nothing recorded is answered, for the reason it has no composition.
+async fn unrecorded(why: Uncomposed) -> Value {
+    let held = vec![placement("released/app")];
+    let (_, composition) = get_uncomposed(held, Recorded(None, Vec::new()), why, DIGEST).await;
+    composition["quality"].clone()
+}
+
+#[tokio::test]
+async fn answers_what_vauban_reads_nothing_inside_as_not_read() {
+    assert_eq!(unrecorded(Uncomposed::Never).await, "not-read");
+}
+
+#[tokio::test]
+async fn answers_a_composition_whose_reading_was_given_up_as_given_up() {
+    assert_eq!(unrecorded(Uncomposed::GivenUp).await, "given-up");
+}
+
+#[tokio::test]
+async fn answers_an_image_index_as_read_image_by_image() {
+    assert_eq!(unrecorded(Uncomposed::Listing).await, "per-image");
 }
 
 #[tokio::test]

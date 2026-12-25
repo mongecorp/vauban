@@ -15,14 +15,21 @@ type SuppliedCompositionView = components['schemas']['SuppliedCompositionView'];
       <span>
         @if (signer.fingerprint) {
           <ng-container i18n
-            >Vauban could not read its composition; it was supplied as an SBOM, signed with a key,
+            >{isNeverRead(), select,
+              true {Vauban does not read its composition}
+              other {Vauban could not read its composition}
+
+            }; it was supplied as an SBOM, signed with a key,
             {{ signer.fingerprint }}.</ng-container
           >
         } @else {
           <ng-container i18n
-            >Vauban could not read its composition; it was supplied as an SBOM, signed by
-            <bdi>{{ signer.identity }}</bdi>, identity issued by
-            <bdi>{{ signer.issuer }}</bdi>.</ng-container
+            >{isNeverRead(), select,
+              true {Vauban does not read its composition}
+              other {Vauban could not read its composition}
+
+            }; it was supplied as an SBOM, signed by <bdi>{{ signer.identity }}</bdi>, identity
+            issued by <bdi>{{ signer.issuer }}</bdi>.</ng-container
           >
         }</span
       >&ngsp;<a
@@ -37,4 +44,6 @@ type SuppliedCompositionView = components['schemas']['SuppliedCompositionView'];
 })
 export class SuppliedComposition {
   public readonly supplied = input.required<SuppliedCompositionView>();
+  /** Whether Vauban reads nothing inside an artefact of this kind. */
+  public readonly isNeverRead = input.required<boolean>();
 }

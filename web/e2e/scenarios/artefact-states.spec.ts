@@ -1,5 +1,5 @@
 import { Page } from '@playwright/test';
-import { pushedImage, pushedImageOfUnknownComposition } from '../fixtures/registry';
+import { pushedChart, pushedImage, pushedImageOfUnknownComposition } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
 import {
   applyDeclaration,
@@ -92,6 +92,22 @@ test('an artefact whose composition work has not recorded yet says so', async ({
     await expect(page.getByText('Composition not recorded yet')).toBeVisible();
     await expectAccessible(page, 'Artefact, composition not recorded yet');
   });
+});
+
+test('a chart’s page says Vauban does not read what is inside it, to a screen reader too', async ({
+  page,
+}) => {
+  await signedIn(page);
+  applyDeclaration(`${STAGING};read=${OPERATOR};write=${OPERATOR}`);
+  const digest = await pushedChart(page.request, OPERATOR, STAGING, `1.0.${Date.now()}`);
+
+  await page.goto(`/supply/artefacts/${digest}`);
+
+  await expect(page.getByRole('list', { name: 'Composition' })).toMatchAriaSnapshot(`
+    - list "Composition":
+      - listitem: Vauban does not read what is inside this kind of artefact.
+  `);
+  await expectAccessible(page, 'Artefact, a chart');
 });
 
 test('an artefact whose package database could be read only in part says what could not', async ({

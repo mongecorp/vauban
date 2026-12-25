@@ -1,8 +1,13 @@
 import { DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleCheck, lucideClock } from '@ng-icons/lucide';
+import {
+  lucideCircleCheck,
+  lucideCircleMinus,
+  lucideClock,
+  lucidePaperclip,
+} from '@ng-icons/lucide';
 
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 
@@ -10,14 +15,14 @@ type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 @Component({
   selector: 'vb-artefact-quality',
   imports: [DecimalPipe, NgIcon],
-  providers: [provideIcons({ lucideCircleCheck, lucideClock })],
+  providers: [provideIcons({ lucideCircleCheck, lucideCircleMinus, lucideClock, lucidePaperclip })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let view = composition();
     @let count = view.components.length;
     <ul aria-label="Composition" i18n-aria-label class="text-sm">
       <li class="flex items-center gap-2">
-        @switch (view.quality) {
+        @switch (stated()) {
           @case ('complete') {
             <ng-icon name="lucideCircleCheck" aria-hidden="true" />
             <span i18n
@@ -38,6 +43,22 @@ type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
           @case ('unknown') {
             <span class="font-bold" aria-hidden="true">⚠</span>
             <span i18n>Composition unknown</span>
+          }
+          @case ('supplied') {
+            <ng-icon name="lucidePaperclip" aria-hidden="true" />
+            <span i18n>Composition supplied as a signed SBOM</span>
+          }
+          @case ('not-read') {
+            <ng-icon name="lucideCircleMinus" aria-hidden="true" />
+            <span i18n>Vauban does not read what is inside this kind of artefact.</span>
+          }
+          @case ('given-up') {
+            <span class="font-bold" aria-hidden="true">⚠</span>
+            <span i18n>Reading its composition failed. Nothing will be read again by itself.</span>
+          }
+          @case ('per-image') {
+            <ng-icon name="lucideCircleMinus" aria-hidden="true" />
+            <span i18n>Each image it lists has its own composition.</span>
           }
           @default {
             <ng-icon name="lucideClock" aria-hidden="true" />
@@ -75,4 +96,12 @@ type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 })
 export class ArtefactQuality {
   public readonly composition = input.required<ArtefactCompositionView>();
+  /** Whether a signed SBOM was supplied for it. */
+  public readonly isSupplied = input.required<boolean>();
+
+  /** Its quality, or that it was supplied where nothing will be read. */
+  protected readonly stated = computed(() => {
+    const { quality } = this.composition();
+    return this.isSupplied() && ['not-read', 'given-up'].includes(quality) ? 'supplied' : quality;
+  });
 }

@@ -1685,7 +1685,9 @@ export interface components {
             /** @description Each record that could not be read, when partial. */
             partial?: components["schemas"]["UnreadRecordView"][];
             /**
-             * @description `complete`, `partial`, `unknown`, or `pending` until it is recorded.
+             * @description `complete`, `partial` or `unknown` once recorded, `pending` until then. Nothing will be
+             *     recorded of the others: `given-up`, `per-image` for an image index, whose images are each
+             *     read on their own, and `not-read` for what Vauban reads nothing inside.
              * @example complete
              */
             quality: string;

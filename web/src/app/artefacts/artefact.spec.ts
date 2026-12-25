@@ -921,6 +921,68 @@ describe('Artefact', () => {
     expect(facts(fixture)).toBe('Composition not recorded yet');
   });
 
+  it('says of what Vauban reads nothing inside that it does not read it, and announces nothing', async () => {
+    const fixture = await composed({ quality: 'not-read', components: [] });
+
+    expect(facts(fixture)).toBe('Vauban does not read what is inside this kind of artefact.');
+  });
+
+  it('says that reading its composition failed, once that was given up', async () => {
+    const fixture = await composed({ quality: 'given-up', components: [] });
+
+    expect(facts(fixture)).toBe(
+      '⚠ Reading its composition failed. Nothing will be read again by itself.',
+    );
+  });
+
+  it('says of a multi-arch image that each image it lists has its own composition', async () => {
+    const fixture = await composed({ quality: 'per-image', components: [] });
+
+    expect(facts(fixture)).toBe('Each image it lists has its own composition.');
+  });
+
+  /** An artefact with nothing recorded, of `quality`, whose publisher supplied a signed SBOM. */
+  async function suppliedFor(quality: string) {
+    const answered = { quality, components: [] };
+    const fixture = await opened(
+      artefact({
+        links: {
+          self: { method: 'GET', href: READ },
+          composition: COMPOSITION,
+          verdicts: VERDICTS,
+        },
+      }),
+    );
+    server.expectOne({ method: 'GET', url: COMPOSITION.href }).flush(answered, OK);
+    server.expectOne({ method: 'GET', url: VERDICTS.href }).flush(
+      {
+        verdicts: [
+          { repository: 'team/app', verdict: 'compliant', asOf: AS_OF, supplied: supplied() },
+        ],
+      },
+      OK,
+    );
+    await settled(fixture);
+    return fixture;
+  }
+
+  it.each(['not-read', 'given-up'])(
+    'says that a composition was supplied where Vauban has none to read: %s',
+    async (quality) => {
+      const fixture = await suppliedFor(quality);
+
+      expect(facts(fixture)).toBe('Composition supplied as a signed SBOM');
+    },
+  );
+
+  it('says of what Vauban reads nothing inside that its composition was supplied, not that reading it failed', async () => {
+    const fixture = await suppliedFor('not-read');
+
+    expect(composition(fixture)).toContain(
+      'Vauban does not read its composition; it was supplied as an SBOM, signed by release@acme.example',
+    );
+  });
+
   it('lists the components it is made of, each by name, version and package URL', async () => {
     const fixture = await composed({ quality: 'complete', components: [OPENSSL] });
 

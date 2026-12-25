@@ -52,6 +52,9 @@ test('the page of a multi-arch image lists its images, and the one a remote has 
   await expect(arm64).toContainText(
     `Not held in ${MIRROR} yet: it is downloaded when it is first pulled`,
   );
+  await expect(page.getByRole('list', { name: 'Composition' })).toHaveText(
+    'Each image it lists has its own composition.',
+  );
   await expectAccessible(page, 'Artefact, a multi-arch image');
 
   await arm64.getByRole('link').click();

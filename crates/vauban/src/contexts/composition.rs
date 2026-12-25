@@ -12,8 +12,8 @@ use vauban_composition::infrastructure::{
     ArtefactHeldAsHandler, ArtefactIngestedHandler, AuthorisedReading, COMPOSITION,
     CompositionRecordedHandler, MavenSbomSuppliedHandler, PostgresCompositionRecords,
     PostgresLineage, SbomHoldingsChangedHandler, SbomProvenanceChangedHandler,
-    StoredImageManifests, StoredLayerTraversal, SuppliedSbomSettling, TemporaryRpmSqlite,
-    http as composition_http,
+    StoredAwaitedCompositions, StoredImageManifests, StoredLayerTraversal, SuppliedSbomSettling,
+    TemporaryRpmSqlite, http as composition_http,
 };
 use vauban_identity::domain::SessionLifetime;
 use vauban_identity::infrastructure::http::SessionCaller;
@@ -178,6 +178,11 @@ pub fn screens(screens: &Screens) -> Router {
     composition_http::artefact_composition_router(composition_http::ArtefactCompositionApi::new(
         screens.placements_through(&screens.reads),
         PostgresCompositionRecords::new(screens.reads.clone()),
+        StoredAwaitedCompositions::new(
+            PostgresPlacements::new(screens.pool.clone()),
+            screens.manifests.clone(),
+            PostgresCompositionRecords::new(screens.pool.clone()),
+        ),
         screens.caller(),
     ))
 }

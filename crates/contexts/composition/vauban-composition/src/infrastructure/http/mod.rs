@@ -12,7 +12,7 @@ use vauban_identity_contract::Sessions;
 use vauban_registry::contract::{ArtefactHoldings, ArtefactPlacements};
 
 use crate::application::port::RepositoryReading;
-use crate::contract::{ArtefactCompositions, Lineage};
+use crate::contract::{ArtefactCompositions, AwaitedCompositions, Lineage};
 
 pub use artefact_composition::{
     ArtefactCompositionView, ComponentView, UnknownCompositionView, UnreadRecordView,
@@ -55,32 +55,35 @@ where
 
 /// What the composition route for one artefact needs: where the caller may read it, what it is
 /// made of, and who is calling.
-pub struct ArtefactCompositionApi<P, C, S> {
+pub struct ArtefactCompositionApi<P, C, N, S> {
     placements: P,
     compositions: C,
+    awaited: N,
     sessions: S,
 }
 
-impl<P, C, S> ArtefactCompositionApi<P, C, S> {
-    pub fn new(placements: P, compositions: C, sessions: S) -> Self {
+impl<P, C, N, S> ArtefactCompositionApi<P, C, N, S> {
+    pub fn new(placements: P, compositions: C, awaited: N, sessions: S) -> Self {
         Self {
             placements,
             compositions,
+            awaited,
             sessions,
         }
     }
 }
 
-pub fn artefact_composition_router<P, C, S>(api: ArtefactCompositionApi<P, C, S>) -> Router
+pub fn artefact_composition_router<P, C, N, S>(api: ArtefactCompositionApi<P, C, N, S>) -> Router
 where
     P: ArtefactPlacements + 'static,
     C: ArtefactCompositions + 'static,
+    N: AwaitedCompositions + 'static,
     S: Sessions + 'static,
 {
     Router::new()
         .route(
             artefact_composition::PATH,
-            get(artefact_composition::read::<P, C, S>),
+            get(artefact_composition::read::<P, C, N, S>),
         )
         .with_state(Arc::new(api))
 }
