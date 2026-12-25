@@ -58,8 +58,7 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
           </button>
           <vb-confirmation
             [question]="revokeQuestion()"
-            consequence="Anything still using it is refused from its next request."
-            i18n-consequence
+            [consequence]="revokeConsequence()"
             action="Revoke"
             i18n-action
             [isAsking]="isAskingToRevoke()"
@@ -116,6 +115,12 @@ export class TokenRow {
 
   protected revokeQuestion(): string {
     return $localize`Revoke the token ${this.token().name}:name:?`;
+  }
+
+  protected revokeConsequence(): string {
+    return this.token().isDeclared
+      ? $localize`Anything still using it is refused from its next request. It is declared from a Secret: put a new token there, or the next upgrade fails.`
+      : $localize`Anything still using it is refused from its next request.`;
   }
 
   protected day(instant: string): string {

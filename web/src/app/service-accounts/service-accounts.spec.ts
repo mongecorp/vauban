@@ -496,6 +496,25 @@ describe('ServiceAccounts', () => {
     ]);
   });
 
+  it.each([
+    [
+      'the next upgrade fails unless its Secret holds a new one, of a declared token',
+      { ...NIGHTLY, isDeclared: true },
+      'Anything still using it is refused from its next request. It is declared from a Secret: put a new token there, or the next upgrade fails.',
+    ],
+    [
+      'only that it is refused, of one issued by hand',
+      NIGHTLY,
+      'Anything still using it is refused from its next request.',
+    ],
+  ])('warns before revoking: %s', async (_, token, consequence) => {
+    const fixture = await opened({ 'ci-releases': { ...HELD, tokens: [token] } });
+
+    await press(fixture, 'Revoke nightly…');
+
+    expect(document.querySelector('[role="dialog"] p')?.textContent?.trim()).toBe(consequence);
+  });
+
   it('revokes a token as offered, and says so where a screen reader listens', async () => {
     const fixture = await opened({ 'ci-releases': HELD });
 
