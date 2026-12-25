@@ -17,18 +17,21 @@ use super::ArtefactCompositionApi;
 use super::lineage::{Problem, caller};
 use crate::application::{ArtefactComposition, artefact_composition};
 use crate::contract::{
-    ArtefactCompositions, CompositionQuality, Licence, Occurrence, PartialReason, UnknownReason,
+    ArtefactCompositions, AwaitedCompositions, CompositionQuality, Licence, Occurrence,
+    PartialReason, Uncomposed, UnknownReason,
 };
 
 pub const PATH: &str = "/api/artefacts/{digest}/composition";
 
-type Shared<P, C, S> = State<Arc<ArtefactCompositionApi<P, C, S>>>;
+type Shared<P, C, N, S> = State<Arc<ArtefactCompositionApi<P, C, N, S>>>;
 
 /// What an artefact is made of. An empty list of components is only ever a claim when
 /// `quality` is `complete`.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ArtefactCompositionView {
-    /// `complete`, `partial`, `unknown`, or `pending` until it is recorded.
+    /// `complete`, `partial` or `unknown` once recorded, `pending` until then. Nothing will be
+    /// recorded of the others: `given-up`, `per-image` for an image index, whose images are each
+    /// read on their own, and `not-read` for what Vauban reads nothing inside.
     #[schema(example = "complete")]
     quality: &'static str,
     /// Why nothing can be claimed, when unknown.
@@ -80,17 +83,15 @@ impl From<ArtefactComposition> for ArtefactCompositionView {
     fn from(composition: ArtefactComposition) -> Self {
         let components = composition.occurrences.into_iter().map(component).collect();
         match composition.quality {
-            None => Self::of("pending", None, Vec::new(), components),
-            Some(CompositionQuality::Complete) => {
-                Self::of("complete", None, Vec::new(), components)
-            }
-            Some(CompositionQuality::Partial { reasons }) => Self::of(
+            Err(uncomposed) => Self::of(unrecorded(uncomposed), None, Vec::new(), components),
+            Ok(CompositionQuality::Complete) => Self::of("complete", None, Vec::new(), components),
+            Ok(CompositionQuality::Partial { reasons }) => Self::of(
                 "partial",
                 None,
                 reasons.into_iter().map(unread_record).collect(),
                 components,
             ),
-            Some(CompositionQuality::Unknown { reason }) => {
+            Ok(CompositionQuality::Unknown { reason }) => {
                 Self::of("unknown", Some(unknown(reason)), Vec::new(), components)
             }
         }
@@ -110,6 +111,15 @@ impl ArtefactCompositionView {
             partial,
             components,
         }
+    }
+}
+
+fn unrecorded(uncomposed: Uncomposed) -> &'static str {
+    match uncomposed {
+        Uncomposed::Awaited => "pending",
+        Uncomposed::GivenUp => "given-up",
+        Uncomposed::Listing => "per-image",
+        Uncomposed::Never => "not-read",
     }
 }
 
@@ -202,14 +212,15 @@ fn unavailable() -> Response {
         (status = 503, description = "The composition cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, C, S>(
-    State(api): Shared<P, C, S>,
+pub async fn read<P, C, N, S>(
+    State(api): Shared<P, C, N, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
 where
     P: ArtefactPlacements,
     C: ArtefactCompositions,
+    N: AwaitedCompositions,
     S: Sessions,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -218,7 +229,15 @@ where
     let Ok(digest) = digest.parse::<Digest>() else {
         return unknown_artefact();
     };
-    match artefact_composition(&api.placements, &api.compositions, &caller, &digest).await {
+    match artefact_composition(
+        &api.placements,
+        &api.compositions,
+        &api.awaited,
+        &caller,
+        &digest,
+    )
+    .await
+    {
         Ok(Some(composition)) => Json(ArtefactCompositionView::from(composition)).into_response(),
         Ok(None) => unknown_artefact(),
         Err(error) => stopped(&error).unwrap_or_else(unavailable),
