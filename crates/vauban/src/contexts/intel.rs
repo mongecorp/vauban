@@ -50,7 +50,7 @@ use crate::rebuild_room;
 /// Advisory feeds, brought to the vintage of a mirror bundle.
 #[derive(clap::Args)]
 pub struct AdvisorySettings {
-    /// The feeds to sync, as OSV names its ecosystems, comma-separated; unset, none is.
+    /// The feeds to sync, as OSV names its ecosystems, comma-separated; unset or empty, none is.
     #[arg(long, env = "VAUBAN_ADVISORY_FEEDS", value_delimiter = ',')]
     advisory_feeds: Vec<String>,
     /// A bundle laid out as OSV publishes its data: `<ecosystem>/all.zip`.
@@ -64,6 +64,18 @@ pub struct AdvisorySettings {
     /// never fewer than ten, so 0 does not turn it off; a sync finding more drops none, and says so.
     #[arg(long, env = "VAUBAN_ADVISORY_UNLISTED_PERCENT", default_value_t = 10, value_parser = clap::value_parser!(u8).range(0..=100))]
     advisory_unlisted_percent: u8,
+}
+
+impl AdvisorySettings {
+    /// The feeds the list names, without the empty names a stray comma or space leaves.
+    fn named_feeds(&self) -> Vec<String> {
+        self.advisory_feeds
+            .iter()
+            .map(|feed| feed.trim())
+            .filter(|feed| !feed.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
 }
 
 pub const SUBSCRIPTION: (&str, &[&str]) = (
@@ -268,8 +280,9 @@ pub async fn sync_advisory_feeds(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
     let sets = PostgresAdvisorySets::new(pool.clone());
-    sets.sync_only(&settings.advisory_feeds).await?;
-    if settings.advisory_feeds.is_empty() {
+    let feeds = settings.named_feeds();
+    sets.sync_only(&feeds).await?;
+    if feeds.is_empty() {
         return Ok(());
     }
     let mirror = settings
@@ -278,7 +291,7 @@ pub async fn sync_advisory_feeds(
         .ok_or("VAUBAN_ADVISORY_MIRROR must be set when VAUBAN_ADVISORY_FEEDS is")?;
     if let Some(source) = &settings.advisory_source {
         OsvDownload::new(source.clone())
-            .into_bundle(&settings.advisory_feeds, mirror)
+            .into_bundle(&feeds, mirror)
             .await?;
     }
     let dating = match settings.advisory_source {
@@ -289,7 +302,7 @@ pub async fn sync_advisory_feeds(
         &sets,
         &sets,
         &MirrorBundle::new(mirror),
-        &settings.advisory_feeds,
+        &feeds,
         UnlistingLimit::new(settings.advisory_unlisted_percent),
         dating,
         OffsetDateTime::now_utc(),

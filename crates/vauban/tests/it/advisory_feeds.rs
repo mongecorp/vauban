@@ -330,3 +330,43 @@ async fn maintain_collects_garbage_and_fails_when_a_feed_cannot_be_imported() {
         .expect("blobs are readable");
     assert_eq!((status.success(), kept), (false, None));
 }
+
+#[tokio::test]
+async fn maintain_syncs_no_feed_when_the_list_of_feeds_is_empty() {
+    let database = OwnDatabase::migrated().await;
+
+    let output = database
+        .vauban("maintain")
+        .env("VAUBAN_ADVISORY_FEEDS", "")
+        .output()
+        .expect("vauban maintain runs");
+
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[tokio::test]
+async fn a_stray_comma_or_space_in_the_list_of_feeds_names_no_feed() {
+    let database = OwnDatabase::migrated().await;
+    let feed = format!("test-{}", Uuid::now_v7().simple());
+    let advisory = format!("OSV-{}", Uuid::now_v7().simple());
+    let bundle = bundle_for(&feed, &advisory);
+
+    let output = database
+        .vauban("maintain")
+        .env("VAUBAN_ADVISORY_FEEDS", format!(" {feed} ,, "))
+        .env("VAUBAN_ADVISORY_MIRROR", bundle.path())
+        .output()
+        .expect("vauban maintain runs");
+
+    let pool = database.pool().await;
+    let kept: Option<String> = sqlx::query_scalar("SELECT id FROM advisory WHERE feed = $1")
+        .bind(&feed)
+        .fetch_optional(&pool)
+        .await
+        .expect("advisories are readable");
+    assert_eq!(
+        (output.status.success(), kept),
+        (true, Some(advisory)),
+        "{output:?}"
+    );
+}
