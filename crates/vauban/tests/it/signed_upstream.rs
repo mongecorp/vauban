@@ -33,6 +33,7 @@ pub const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
 pub(crate) const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 const BUNDLE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
 pub(crate) const LAYER: &str = "application/vnd.oci.image.layer.v1.tar";
+const CYCLONEDX: &str = "application/vnd.cyclonedx+json";
 const EMPTY: &[u8] = b"{}";
 
 /// A layer that adds nothing.
@@ -88,6 +89,51 @@ impl Upstream {
             let path = format!("/v2/app/manifests/{reference}");
             self.held.insert(path, (media_type, content.to_vec()));
         }
+    }
+
+    /// Holds a Helm chart tagged `1.0`, of which Vauban reads no component, and answers its manifest.
+    fn holding_a_chart() -> (Self, Vec<u8>) {
+        let mut upstream = Self::default();
+        let marked = Uuid::now_v7();
+        let config =
+            json!({ "name": "app", "version": "1.0.0", "apiVersion": "v2", "description": marked });
+        let config = config.to_string().into_bytes();
+        let content = format!("a chart {marked}").into_bytes();
+        let manifest = json!({
+            "schemaVersion": 2, "mediaType": IMAGE,
+            "config": upstream.blob("application/vnd.cncf.helm.config.v1+json", &config),
+            "layers": [upstream.blob("application/vnd.cncf.helm.chart.content.v1.tar+gzip", &content)],
+        });
+        let manifest = manifest.to_string().into_bytes();
+        upstream.manifest("1.0", IMAGE, &manifest);
+        (upstream, manifest)
+    }
+
+    /// Holds a CycloneDX SBOM claiming zlib as the one referrer of `subject`, and answers its manifest.
+    fn supply_an_sbom(&mut self, subject: &[u8]) -> Vec<u8> {
+        let document = json!({
+            "bomFormat": "CycloneDX", "specVersion": "1.6", "serialNumber": format!("urn:uuid:{}", Uuid::now_v7()),
+            "components": [{ "type": "library", "name": "zlib", "purl": "pkg:generic/zlib@1.3.1" }],
+        });
+        let manifest = json!({
+            "schemaVersion": 2, "mediaType": IMAGE, "artifactType": CYCLONEDX,
+            "config": self.blob("application/vnd.oci.empty.v1+json", EMPTY),
+            "layers": [self.blob(CYCLONEDX, document.to_string().as_bytes())],
+            "subject": { "mediaType": IMAGE, "digest": digest_of(subject), "size": subject.len() },
+        });
+        let manifest = manifest.to_string().into_bytes();
+        let digest = digest_of(&manifest);
+        self.manifest(&digest, IMAGE, &manifest);
+        let referrers = json!({
+            "schemaVersion": 2, "mediaType": INDEX,
+            "manifests": [{
+                "mediaType": IMAGE, "digest": digest, "size": manifest.len(), "artifactType": CYCLONEDX,
+            }],
+        });
+        let path = format!("/v2/app/referrers/{}", digest_of(subject));
+        self.held
+            .insert(path, (INDEX, referrers.to_string().into_bytes()));
+        manifest
     }
 
     /// Holds an index tagged `1.0` listing an image, and answers both manifests.
@@ -301,6 +347,36 @@ async fn the_first_pull_of_an_image_cosign_2_signed_upstream_is_served() {
 
     assert_eq!(status, 200, "{body}");
     assert_eq!(body.as_bytes(), image);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_pull_of_a_chart_whose_sbom_is_signed_upstream_is_served() {
+    let sigstore = OwnSigstore::new();
+    let (mut upstream, chart) = Upstream::holding_a_chart();
+    let sbom = upstream.supply_an_sbom(&chart);
+    upstream.sign_under_its_tag(&sigstore, &sbom);
+    let mirroring = Mirroring::requiring(Rule::ComponentsKnown, upstream, &sigstore).await;
+
+    let (status, body) = mirroring.pulled("1.0");
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body.as_bytes(), chart);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_pull_of_a_chart_whose_sbom_is_unsigned_upstream_is_refused() {
+    let sigstore = OwnSigstore::new();
+    let (mut upstream, chart) = Upstream::holding_a_chart();
+    upstream.supply_an_sbom(&chart);
+    let mirroring = Mirroring::requiring(Rule::ComponentsKnown, upstream, &sigstore).await;
+
+    let (status, body) = mirroring.pulled("1.0");
+
+    assert_eq!(status, 403, "{body}");
+    assert!(
+        body.contains("Vauban does not know its components"),
+        "{body}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

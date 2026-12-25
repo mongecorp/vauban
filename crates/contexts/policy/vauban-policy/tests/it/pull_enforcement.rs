@@ -139,6 +139,8 @@ struct Judge {
     judgement: Judgement,
     keeping_in: Option<Arc<Cache>>,
     asked: AtomicUsize,
+    /// Whether what is still to be read may meet every rule refusing the artefact.
+    has_unread: bool,
 }
 
 impl Judge {
@@ -147,6 +149,7 @@ impl Judge {
             judgement,
             keeping_in: None,
             asked: AtomicUsize::new(0),
+            has_unread: false,
         })
     }
 
@@ -155,6 +158,16 @@ impl Judge {
             judgement,
             keeping_in: Some(Arc::clone(cache)),
             asked: AtomicUsize::new(0),
+            has_unread: false,
+        })
+    }
+
+    fn reading_what_may_meet_its_refusal() -> Arc<Self> {
+        Arc::new(Self {
+            judgement: Judgement::CannotReadItsInputs,
+            keeping_in: None,
+            asked: AtomicUsize::new(0),
+            has_unread: true,
         })
     }
 
@@ -191,6 +204,24 @@ impl JudgeArtefact for Judge {
             }
             Judgement::CannotReadItsInputs => Err(JudgingError("down".into())),
         }
+    }
+
+    async fn refusal_unless_unread(
+        &self,
+        refusal: Verdict,
+        _: &str,
+        _: Uuid,
+        _: &Digest,
+        _: OffsetDateTime,
+        _: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        if !self.has_unread {
+            return Ok(refusal);
+        }
+        Ok(Verdict::Unevaluable {
+            key: refusal.key().clone(),
+            reason: UnevaluableReason::AttachmentsNotRead,
+        })
     }
 }
 
@@ -281,6 +312,19 @@ async fn refuses_a_pull_whose_cached_verdict_is_non_compliant_naming_the_rule_an
             "no-critical",
             denial.reference.as_str()
         )
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_pull_as_unjudged_while_what_is_unread_may_yet_meet_its_cached_refusal() {
+    let cache = Cache::holding(Verdict::NonCompliant {
+        key: key(),
+        denial: Box::new(denial()),
+    });
+    let judge = Judge::reading_what_may_meet_its_refusal();
+    assert_eq!(
+        pull_judged_by(Keys::Resolved, &cache, &judge).await,
+        PullDecision::RefuseUnjudged
     );
 }
 

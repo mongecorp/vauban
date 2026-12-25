@@ -557,6 +557,21 @@ where
         ArtefactJudging::judge(self, repository, authority, digest, pushed_at, now).await
     }
 
+    async fn refusal_unless_unread(
+        &self,
+        refusal: Verdict,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        self.refusal_unless_attachments_unread(
+            refusal, repository, authority, digest, pushed_at, now,
+        )
+        .await
+    }
+
     /// Each input is read once for every [`JUDGED_AT_ONCE`]; where one cannot be, each of these is
     /// judged alone.
     async fn judge_among(

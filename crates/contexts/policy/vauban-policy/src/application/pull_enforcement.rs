@@ -232,7 +232,7 @@ where
             .await
             .map_err(unavailable)?;
         if let Some(cached) = self.cache.find(&key).await.map_err(unavailable)? {
-            return Ok(cached);
+            return self.standing(pull, cached).await;
         }
         let lacking = self
             .judging
@@ -263,6 +263,34 @@ where
         };
         let room = room.ok_or(Undecided::Unjudged)?;
         self.judged(pull, pushed_at, room, deadline).await
+    }
+
+    /// `cached`, unless it is a refusal that what is still to be read may yet meet.
+    async fn standing(
+        &self,
+        pull: &Pull<'_, impl PulledArtefact>,
+        cached: Verdict,
+    ) -> Result<Verdict, Undecided> {
+        if !matches!(cached, Verdict::NonCompliant { .. }) {
+            return Ok(cached);
+        }
+        let pushed_at = pull
+            .pulled
+            .pushed_at()
+            .await
+            .ok_or_else(|| unavailable("when it was pushed cannot be read"))?;
+        let now = OffsetDateTime::now_utc();
+        self.judging
+            .refusal_unless_unread(
+                cached,
+                pull.repository,
+                pull.authority,
+                pull.digest,
+                pushed_at,
+                now,
+            )
+            .await
+            .map_err(unavailable)
     }
 
     /// The verdict judged there and then in `room`, which is kept until judging ends even when that

@@ -647,6 +647,20 @@ pub trait JudgeArtefact: Send + Sync {
     ) -> impl Future<Output = Vec<Result<Verdict, JudgingError>>> + Send {
         one_at_a_time(self, holdings, now)
     }
+
+    /// `refusal`, kept for the artefact, unless what is still to be read may meet every rule
+    /// refusing it.
+    fn refusal_unless_unread(
+        &self,
+        refusal: Verdict,
+        _repository: &str,
+        _authority: Uuid,
+        _digest: &Digest,
+        _pushed_at: OffsetDateTime,
+        _now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Verdict, JudgingError>> + Send {
+        std::future::ready(Ok(refusal))
+    }
 }
 
 /// Judges each of `holdings` alone.
@@ -691,6 +705,20 @@ impl<J: JudgeArtefact> JudgeArtefact for std::sync::Arc<J> {
         now: OffsetDateTime,
     ) -> Vec<Result<Verdict, JudgingError>> {
         (**self).judge_among(holdings, now).await
+    }
+
+    async fn refusal_unless_unread(
+        &self,
+        refusal: Verdict,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Verdict, JudgingError> {
+        (**self)
+            .refusal_unless_unread(refusal, repository, authority, digest, pushed_at, now)
+            .await
     }
 }
 
