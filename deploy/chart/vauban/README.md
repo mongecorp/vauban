@@ -231,8 +231,8 @@ id = "known-components"
 rule = { kind = "components_known" }
 ```
 
-For each artefact the preview would refuse, push an SBOM of it as its referrer, signed by a signer its
-repository trusts
+Once every pod runs this release, push an SBOM of each artefact the preview would refuse, as its referrer,
+signed by a signer its repository trusts
 ([how, for a chart](https://github.com/mongecorp/vauban#pushing-a-chart-with-helm)), or disable the rule
 for its repository, `charts` here. Where a licence rule is in force no SBOM stands in, so disable it
 there:
@@ -257,6 +257,9 @@ bundle. Renew the bundle before upgrading, and set `maintain.advisories.staleAft
 rule's `maximum_age_hours` if your policy has one, past how often you renew it
 ([Advisory feeds](#advisory-feeds)): a repository that enforces the rule refuses every pull once the
 advisories are older.
+
+**Before emptying `maintain.advisories.feeds`,** take an `advisory_data_staleness` rule out of the policy: with
+no feed on the list, the advisories have no age, and the rule refuses.
 
 A large index is built while pushes go on; a long pull or a database backup under way delays it, and
 the hook with it. If the hook is stopped during such a build, the next one may refuse to migrate over
