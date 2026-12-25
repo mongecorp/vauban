@@ -7,16 +7,24 @@ use serde::Deserialize;
 use serde::de::{Deserializer, Error as _, MapAccess, Visitor};
 use vauban_identity_contract::Action;
 
-use super::{InvalidPrincipalGroup, PrincipalGroups, PrincipalName};
+use super::{InvalidPrincipalGroup, InvalidSecretName, PrincipalGroups, PrincipalName, SecretName};
 
 /// Who may do what on each repository, by the repository's name and by principal name, as a
 /// declaration of its own beside the repositories.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AccessDeclaration {
     service_accounts: Option<Vec<PrincipalName>>,
+    tokens: Vec<DeclaredToken>,
     groups: PrincipalGroups,
     install: Vec<(Action, Vec<String>)>,
     repositories: BTreeMap<String, Vec<(Action, Vec<String>)>>,
+}
+
+/// A service account, and the Secret its token is taken from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredToken {
+    pub account: PrincipalName,
+    pub secret: SecretName,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -27,6 +35,15 @@ pub enum InvalidAccess {
     Group(#[from] InvalidPrincipalGroup),
     #[error("the access declaration cannot be read: no service account can be named `{0}`")]
     ServiceAccount(String),
+    #[error(
+        "the access declaration cannot be read: no Secret can be named `{named}`, as service account \
+         `{account}` names its token's: {why}"
+    )]
+    Secret {
+        account: PrincipalName,
+        named: String,
+        why: InvalidSecretName,
+    },
 }
 
 #[derive(Deserialize)]
@@ -46,10 +63,33 @@ struct Declared {
     repositories: BTreeMap<String, DeclaredRights>,
 }
 
-/// What is declared of a service account: nothing yet beyond its name.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct DeclaredAccount {}
+struct DeclaredAccount {
+    token: Option<TokenSource>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TokenSource {
+    secret: String,
+}
+
+impl TokenSource {
+    fn token_of(self, account: &PrincipalName) -> Result<DeclaredToken, InvalidAccess> {
+        match self.secret.parse() {
+            Ok(secret) => Ok(DeclaredToken {
+                account: account.clone(),
+                secret,
+            }),
+            Err(why) => Err(InvalidAccess::Secret {
+                account: account.clone(),
+                named: self.secret,
+                why,
+            }),
+        }
+    }
+}
 
 fn each_once_if_any<'de, D, V>(deserializer: D) -> Result<Option<BTreeMap<String, V>>, D::Error>
 where
@@ -156,12 +196,18 @@ impl AccessDeclaration {
             .into_iter()
             .map(|(name, rights)| (name, rights.granted()))
             .collect();
-        let service_accounts = declared
-            .service_accounts
-            .map(|accounts| accounts.into_keys().map(named).collect())
-            .transpose()?;
+        let mut tokens = Vec::new();
+        let mut service_accounts = declared.service_accounts.as_ref().map(|_| Vec::new());
+        for (name, account) in declared.service_accounts.into_iter().flatten() {
+            let name = named(name)?;
+            if let Some(token) = account.token {
+                tokens.push(token.token_of(&name)?);
+            }
+            service_accounts.get_or_insert_default().push(name);
+        }
         Ok(Self {
             service_accounts,
+            tokens,
             groups: PrincipalGroups::of(declared.groups)?,
             install: declared.install.granted(),
             repositories,
@@ -171,6 +217,11 @@ impl AccessDeclaration {
     /// The service accounts it lists; none when it says nothing of them, which leaves them as they are.
     pub fn service_accounts(&self) -> Option<&[PrincipalName]> {
         self.service_accounts.as_deref()
+    }
+
+    /// The tokens it takes from a Secret, one at most for each service account.
+    pub fn tokens(&self) -> &[DeclaredToken] {
+        &self.tokens
     }
 
     /// The groups it declares.
@@ -226,6 +277,43 @@ mod tests {
             access.service_accounts(),
             Some(["ci".parse().unwrap(), "cluster".parse().unwrap()].as_slice())
         );
+    }
+
+    #[test]
+    fn reads_the_secret_a_service_account_takes_its_token_from() {
+        let access = AccessDeclaration::read(
+            r#"{"service-accounts": {"ci": {}, "cluster": {"token": {"secret": "vauban-pull"}}}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            access.tokens(),
+            [DeclaredToken {
+                account: "cluster".parse().unwrap(),
+                secret: "vauban-pull".parse().unwrap(),
+            }]
+        );
+    }
+
+    #[test]
+    fn refuses_a_secret_kubernetes_could_not_name_naming_its_account() {
+        let refused = AccessDeclaration::read(
+            r#"{"service-accounts": {"cluster": {"token": {"secret": "../pull"}}}}"#,
+        );
+
+        let said = refused.unwrap_err().to_string();
+        assert!(
+            said.contains("`../pull`") && said.contains("`cluster`"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn refuses_a_token_that_names_no_secret() {
+        let refused =
+            AccessDeclaration::read(r#"{"service-accounts": {"cluster": {"token": {}}}}"#);
+
+        assert!(refused.unwrap_err().to_string().contains("secret"));
     }
 
     #[test]

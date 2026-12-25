@@ -236,6 +236,8 @@ expect "pulls served unevaluated ask for a person" "$(rule VaubanPullsUnevaluate
 expect "the unevaluated alert reads policy's counter" \
   "$(rule VaubanPullsUnevaluated) | .expr | test(\"vauban_pulls_unevaluated_total\")" true
 expect "pulls refused because policy cannot be asked page" "$(rule VaubanPullsUnavailable) | .labels.severity" page
+expect "remote tags that keep failing to refresh ask for a person" \
+  "$(rule VaubanUpstreamTagsFailing) | .labels.severity" ticket
 expect "a full read cache never alerts" \
   'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.expr | test("evictions")) | .alert' ""
 expect "every alert points at its runbook line" \
@@ -413,6 +415,24 @@ expect "the Job names no access file while no access is declared" "$(env "$decla
 expect "the groups are kept in the same file" \
   "$access_list | .data[\"access.json\"]" '{"groups":{"backend":["ana","ben"]},"repositories":{"releases":{"read":["@backend"]}}}' \
   --set-json 'registry.access={"groups":{"backend":["ana","ben"]},"repositories":{"releases":{"read":["@backend"]}}}'
+from_a_secret=(--set-json 'registry.access={"service-accounts":{"ci":{},"cluster":{"token":{"secret":"vauban-pull"}},"edge":{"token":{"secret":"vauban-pull"}}}}')
+expect "the Job reads each Secret an account takes its token from, once, and starts without it" \
+  "$declare | .volumes[] | select(.name == \"pull-secrets\") | .projected.sources[].secret | .name + \" \" + (.optional | tostring) + \" \" + .items[].key + \" \" + .items[].path" \
+  "vauban-pull true .dockerconfigjson vauban-pull/.dockerconfigjson" \
+  "${from_a_secret[@]}"
+expect "the Secrets are mounted read-only where the setting says" \
+  "$declare | .containers[0] | (.env[] | select(.name == \"VAUBAN_PULL_SECRETS\") | .value) + \" \" + (.volumeMounts[] | select(.name == \"pull-secrets\") | .mountPath + \" \" + (.readOnly | tostring))" \
+  "/etc/vauban/pull-secrets /etc/vauban/pull-secrets true" "${from_a_secret[@]}"
+expect "nothing but the Job reads them" \
+  'select(.kind == "Deployment" or .kind == "CronJob") | .. | select(. == "pull-secrets" or . == "VAUBAN_PULL_SECRETS")' "" \
+  "${from_a_secret[@]}"
+expect "the Job mounts no Secret while no account names one" \
+  "$declare | .volumes[] | select(.name == \"pull-secrets\") | .name" "" "${granted[@]}"
+for token in null '"vauban-pull"' '{}'; do
+  refuses "a token that names no Secret is refused by its account: ${token}" \
+    "registry.access.service-accounts.cluster.token must name a Secret, as {secret: <name>}" \
+    --set-json "registry.access={\"service-accounts\":{\"cluster\":{\"token\":${token}}}}"
+done
 refuses "access is refused while no repository is declared" \
   "registry.access gives rights on repositories, but registry.repositories declares none" \
   "${granted[@]}" --set-json 'registry.repositories=[]'

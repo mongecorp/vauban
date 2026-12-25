@@ -125,7 +125,11 @@ pub async fn protocols(
     let access = access_in(settings.access_file.as_deref())?;
     let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
-    apply_repository_declaration(&pool, &audit, &names, &access).await?;
+    let secrets = settings.pull_secrets.as_deref();
+    let not_taken = apply_repository_declaration(&pool, &audit, &names, &access, secrets).await?;
+    for refusal in not_taken {
+        eprintln!("vauban: {refusal}");
+    }
     let listed = required(settings.token_signing_keys, "VAUBAN_TOKEN_SIGNING_KEYS")?;
     let keys = signing_keys(&listed)?;
     let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());

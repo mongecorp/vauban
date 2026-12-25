@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE token SET is_declared = true, first_expires_at = NULL,\n                            expires_at = coalesce(first_expires_at, expires_at)\n                     WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "24a7d0d8bc1f26e927ab509b4a5034f0f9113cff4b78c6e106d64abeac05de9f"
+}

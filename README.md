@@ -144,7 +144,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `web-check <image>` | a vauban-web image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin. Run by `candidates` and before every promotion |
 | `scenarios <web-image> <backend-image> [playwright args]` | what a person does, against the images: serve and work from the backend image, and the SPA's web server, behind an edge split as the Ingress splits them, signed in for real, on a fresh install of their own; arguments go to Playwright, `--shard=1/2` included. After the run it prints what serve and work logged during each attempt that failed, a retried one included, with every setting's value masked. Run by `candidates` |
 | `sign <artefact> [source]` · `attest-provenance <artefact>` · `release-verify <artefact>` | sign a published artefact keyless with its CycloneDX SBOM (from `source`, the artefact itself unless named); attest this run's SLSA provenance for it; verify one with egress blocked |
-| `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused; `release-images` builds what it pushes, with no candidate and no cache a pull request writes. Run by `ci` and before every promotion, with `version-tag`'s refusals |
+| `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused, as is a chart without a signed SBOM attached; `release-images` builds what it pushes, with no candidate and no cache a pull request writes. Run by `ci` and before every promotion, with `version-tag`'s refusals |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's and walk the `scenarios` against both |
 | `version-tag <tag>` | refuse any name but `vX.Y.Z[-pre]`, before `release` puts it in a command |
 | `release-images <tag> <version>` | CI on `main` and on a version tag: build this tree's images, told their version and commit, and push them under `tag`, with the Actions cache, which pull requests read but never write |
@@ -433,7 +433,9 @@ there.
 `serve` (with the registry on) and `work` export Prometheus metrics at `/metrics`. Their only
 labels take a fixed set of values: `protocol` (`oci`, `npm`, `maven`, `api`) and `status` (`500`,
 `502`, `503`, `other`) on the request counters, and `subscriber`, the context an event is delivered
-to, on the outbox's gauges. So no sample can carry a credential or a principal's name. With the
+to, on the outbox's gauges, and `outcome` on `vauban_upstream_tag_refreshes_total`, how each refresh
+of a remote's tag ended (`unchanged`, `moved`, `waiting`, `gone`, `failed`, `limited`). So no sample
+can carry a credential or a principal's name. With the
 Prometheus Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 `monitoring.alerts.enabled` adds the recommended rules — what each means, and what to do:
 
@@ -448,6 +450,7 @@ Prometheus Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes th
 | `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
 | `VaubanAdvisoryFeedStale` | page | The advisories of a feed are older than `maintain.advisories.staleAfterHours`, a day by default: verdicts judge against them | Read `maintain`'s log for the feed sync; where you carry the bundle in yourself, renew it whole |
 | `VaubanPullsUnevaluated` | ticket | Pulls on a repository that enforces policy are served without a verdict, failing open | Read `serve`'s log for why no verdict was readable, and check that `work` computes verdicts |
+| `VaubanUpstreamTagsFailing` | ticket | Refreshes of remote tags failed or were limited by their upstream both in the last hour and in the hour before, or over two of `registry.ociTagRefreshSeconds` each where that is longer: those tags stay where they are and no longer follow it. It stops once a window goes by without one | Read `work`'s log for the refreshes that failed: each line names the remote, the tag and the cause. Check the upstream, the sign-in the remote takes, and the proxy. An upstream that asks to wait hours is asked again only then, and alerts nothing meanwhile. A tag waiting for a download or a verdict, or one its upstream no longer has, is none: an image the upstream names but never serves is logged with the remote and the tag, and the tag stays |
 | `VaubanPullsUnavailable` | page | For over five of the last thirty minutes, pulls on a repository that enforces policy were refused with a 503 because `serve` could not ask policy; one brief failure does not page | Read `serve`'s log for the cause, most often a right or a migration missing on a table policy reads. The page stops at most half an hour after the last refusal. With PostgreSQL out altogether, pulls fail before policy is asked, and `VaubanServeFailing` pages instead |
 
 Nothing alerts on a full read cache or on its evictions: a full cache is a healthy one.
@@ -721,7 +724,8 @@ public authorities; `SSL_CERT_DIR` keeps those of the image.
 ### Verifying what you install
 
 Every image and chart that `main` or a version tag publishes is signed keyless by this
-repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as OCI referrers.
+repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as OCI referrers. The chart comes
+with a signed SBOM naming the images it installs, by digest.
 Each verifies with egress blocked, as `just release-verify` checks after every publish. Use cosign 3.1.7
 or later, which that check runs:
 
@@ -770,8 +774,8 @@ Carry all it made to the other side: `vauban/`, `vauban-web/`, `charts/`, `trust
 advisories aren't signed, so compare what `sha256sum feeds/*/all.zip` says on both sides.
 
 **2. Fill your registry,** on the other side, signed in to it if it asks you to, and verify there what you
-carried. If that registry is a Vauban, copy into a repository that doesn't enforce policy yet, then turn
-enforcement on:
+carried. If that registry is a Vauban, copy into a repository that doesn't enforce policy yet, read its
+enforcement preview, then turn enforcement on:
 
 ```sh
 VERSION=1.0.0-rc.1
@@ -1212,6 +1216,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
 | `VAUBAN_ACCESS_FILE` | `serve` · `maintain --apply-declaration` | A JSON file of who may do what on the repositories declared and on the install, applied with them — see below. `registry.access` in the chart |
+| `VAUBAN_PULL_SECRETS` | `serve` · `maintain --apply-declaration` | Where the Secrets service accounts take their tokens from are mounted: a folder for each, named as the Secret and holding its `.dockerconfigjson`. Required once the access file names one. The chart sets it on the declare Job alone |
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` · `work` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, or less than 1 KiB over 30 seconds of waiting for a layer, is given up on; a download that goes on faster has no limit |
 | `VAUBAN_UPSTREAM_DOWNLOADS` | `serve` | How many layers each `serve` downloads at once from one upstream registry, 8 by default, shared by every pull and promotion. Several upstreams share these too, but for one place kept for each, so a slow one never holds up another: each upstream beyond the first can add one, up to four in all. Each download takes about 20 MiB of memory on S3, so raise the memory limit with it. `registry.upstreamDownloads` in the chart |
 | `VAUBAN_TRUSTED_ROOT` | `work` · `maintain` | The Sigstore `trusted_root.json` signatures are checked against, in place of the one built in; neither command starts on one it cannot use. Unset, the one built in. `registry.trustedRootConfigMap` in the chart — see [Renewing the trusted root](#renewing-the-trusted-root) |
@@ -1223,7 +1228,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_PULLS_WAITING_AT_ONCE` | `serve` | How many pulls each `serve` holds so at once, 64 by default; one more is answered that 503 at once. `vauban_pulls_waiting` counts those held. `registry.pullsWaitingAtOnce` in the chart |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, and an untagged manifest nothing lists stays out of retention's count, a day by default; `maintain.gcGraceSeconds` in the chart |
 | `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. A Java archive, deployed to a Maven repository or found in a layer, and a jar inside it, are read whole up to the package database size or 128 MiB, whichever is smaller. Everything one archive inflates is bounded by four times that, past which nothing of the archive is recorded. A larger jar in a layer leaves the image's composition partial, naming the outermost archive that holds it; a larger deployed jar is recorded unknown, so the default policy's `known-composition` rule refuses it. Not set by the chart |
-| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared, and what is known from a feed taken off the list still counts in verdicts |
+| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset or empty, none is, and every feed is taken off the list. A feed a run does not name is taken off the list, so a `maintain` run by hand needs the same list as the scheduled one. The packages of an ecosystem left out count as not compared, and what is known from a feed taken off the list still counts in verdicts |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
 | `VAUBAN_ADVISORY_STALE_AFTER_HOURS` | `serve` | How old, in hours, the advisories of the oldest feed may be before the Overview says so: 24 by default. The chart sets it from `maintain.advisories.staleAfterHours`, which `VaubanAdvisoryFeedStale` also waits for |
@@ -1281,8 +1286,8 @@ as one pushed before it, counts as no image, and only `keep-days` deletes it. No
 nothing tags or lists yet, as a platform pushed before its index, while it is younger than
 `VAUBAN_GC_GRACE_SECONDS`: it is kept as part of a push still under way. Once older, it counts as
 an image, but an untagged image never takes a tagged one's place: tagged images are counted first,
-and untagged ones, an index `latest` was moved from or a push that never finished, keep the places
-left. An image's age is counted from when it was first pushed, however often it is tagged since. A
+and untagged ones, an index `latest` was moved from, an image a remote's tag left or a push that
+never finished, keep the places left. An image's age is counted from when it was first pushed, however often it is tagged since. A
 manifest an index pushed while `maintain` runs lists, or a tag moved onto then, is kept, with
 what is attached to it.
 
@@ -1328,6 +1333,26 @@ the tags cosign 2 uses, and holds it before the image: 64 referrers at most, the
 first pull of an image waits for that, ten seconds at most. What it cannot have by then is left out, and
 the image is held all the same. A rule requiring a signature or provenance then refuses the image saying
 that its upstream could not be asked, not that it is unsigned.
+
+A remote repository's tag follows its upstream. A pull by tag more than `VAUBAN_OCI_TAG_REFRESH_SECONDS`
+(600 by default) after the remote last asked is answered at once from the image held, and `work` asks
+the upstream where the tag points now. Where it moved, `work` fetches the new image, and the tag moves
+onto it once it is judged, whatever the verdict: a pull then meets that verdict. While the image is
+still downloading or waiting for its verdict, and where Vauban gave up evaluating it, the tag stays,
+and the next interval looks again. For an index, `work` fetches and waits for the images it lists for
+each platform the remote held under the index before; where none was held, the tag moves at once. So
+a pull answers the image before for an interval or more after its upstream moved the tag. A tag its
+upstream no longer has stays where it is. An upstream that fails, or limits requests, is asked again
+an interval later, or when its `Retry-After` says if that is later; the tag stays meanwhile. Through a
+virtual repository, a tag follows the upstream of the member holding it.
+
+The image a tag left stays held and pullable by its digest. Retention counts it as an untagged image,
+from when the remote first fetched it: it is out of the count while younger than
+`VAUBAN_GC_GRACE_SECONDS`, a day by default, then kept in the places tagged images leave.
+
+To pin an image, pull it by its digest, `alpine@sha256:…`, which never moves. Declared `immutable`, a
+remote never asks its upstream, and its tags stay where they were first fetched. `0` in
+`VAUBAN_OCI_TAG_REFRESH_SECONDS` stops every remote's tags following their upstream.
 
 An image signed upstream after it was fetched is served without anyone acting. A pull or a promotion
 refused for want of a signature or a provenance has `work` ask the upstream again, at most once every
@@ -1580,6 +1605,40 @@ listed before out of use. An account created by hand is left alone until it is l
 its tokens, and belongs to the list from there on, so taking it off puts it out of use too. A name a
 person holds refuses the whole declaration. **Settings › Service accounts** says which accounts are
 listed, and which are out of use.
+
+An account can take its token from a Kubernetes Secret, the `kubernetes.io/dockerconfigjson` one a
+cluster already pulls with, so nobody has to issue it in Settings and copy it:
+
+```json
+{"service-accounts": {"cluster": {"token": {"secret": "vauban-pull"}}},
+ "repositories": {"web": {"read": ["cluster"]}}}
+```
+
+Vauban reads the entry whose user name is the account's, in the folder `VAUBAN_PULL_SECRETS` names,
+and keeps only its hash. The password is a token of your own making, 32 random bytes in URL-safe base64.
+A password a vault generates by itself is usually refused, even at 43 characters: make it with this
+command, and keep it in the vault:
+
+```sh
+openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
+```
+
+- **It reaches** everything the account is granted, and ends a year after Vauban first receives it.
+  Applying again never extends it, and says each time when it ends. One already issued to the account
+  in Settings is taken as it is, with its scope and its end.
+- **To replace it,** change the Secret and apply again. The former token is accepted for 24 hours more,
+  unless it ends sooner, so a cluster moves to the new one without a failed pull. Taking the `token`
+  line out does the same to the token it declared.
+- **A token somebody else may know is revoked, not replaced:** revoke it in Settings, which ends it at
+  once, whether you change the Secret or take the line out.
+- **What a Secret holds never holds back the rest.** One that is missing or cannot be read, or that holds
+  no token for the account, one revoked or ended, or one another account has, is refused by its name
+  once the rest is applied: `maintain --apply-declaration` then ends in failure, and the account's
+  tokens are left as they are. An account listed again after it was taken off needs a new token in its
+  Secret.
+
+A token received, one that ends within a day because it is no longer declared, and a revoked one still
+found in a Secret are audited, each with its account.
 
 The four together, for a list declaring `web`:
 

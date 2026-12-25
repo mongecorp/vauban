@@ -17,7 +17,7 @@ use vauban_policy::infrastructure::postgres::{
 };
 use vauban_policy_contract::VerdictStates;
 use vauban_provenance::infrastructure::PostgresProvenance;
-use vauban_registry::application::{PackagePullThrough, UpstreamTagRefresh};
+use vauban_registry::application::{PackagePullThrough, TagRefreshes, UpstreamTagRefresh};
 use vauban_registry::contract::{ATTACHMENTS_WANTED, UPSTREAM_PACKUMENT_STALE, UPSTREAM_TAG_STALE};
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::attachments_wanted_events::AttachmentsWantedHandler;
@@ -36,6 +36,7 @@ use crate::contexts::authorising;
 use crate::contexts::storage::{DurableSettings, DurableStore};
 
 pub mod declaration;
+mod declared_tokens;
 pub mod directory;
 pub mod protocols;
 pub mod screens;
@@ -132,6 +133,10 @@ pub struct RegistrySettings {
     /// repository whose line grants rights is given none here.
     #[arg(long, env = "VAUBAN_ACCESS_FILE")]
     pub access_file: Option<std::path::PathBuf>,
+    /// Where the Secrets service accounts take their tokens from are mounted: a folder for each,
+    /// named as the Secret and holding its `.dockerconfigjson`.
+    #[arg(long, env = "VAUBAN_PULL_SECRETS")]
+    pub pull_secrets: Option<std::path::PathBuf>,
     /// The keys bearer tokens are signed with, as `id=base64`, comma-separated: the first signs,
     /// every one verifies, so a key is rotated by listing a new one first.
     #[arg(long, env = "VAUBAN_TOKEN_SIGNING_KEYS", hide_env_values = true)]
@@ -198,6 +203,7 @@ pub fn subscribed(
     pool: &PgPool,
     custody: Arc<DurableStore>,
     audit: PostgresAudit,
+    tag_refreshes: Arc<TagRefreshes>,
     oci_upstream: &OciUpstreamSettings,
     npm_upstream: &NpmUpstreamSettings,
 ) -> Result<Worker, Box<dyn std::error::Error>> {
@@ -239,6 +245,7 @@ pub fn subscribed(
                 ),
                 verdicts: kept_verdicts(pool),
                 documents: StoredJsonDocuments(custody),
+                refreshes: tag_refreshes,
             },
         ),
     ))
