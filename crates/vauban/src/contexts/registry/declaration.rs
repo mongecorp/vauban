@@ -5,9 +5,9 @@ use std::path::Path;
 
 use sqlx::PgPool;
 use vauban_identity::application::{
-    Grants, Holder, LocalAuthorisation, ServiceAccountsApplied, declare_install_grants,
-    declare_repository_grants, declare_service_accounts, declared_access, expanded,
-    refuse_names_people_hold, service_accounts_among, undeclared_groups,
+    Grants, Holder, InstallGrantChanges, LocalAuthorisation, ServiceAccountsApplied,
+    declare_install_grants, declare_repository_grants, declare_service_accounts, declared_access,
+    expanded, refuse_names_people_hold, service_accounts_among, undeclared_groups,
 };
 use vauban_identity::domain::AccessDeclaration;
 use vauban_identity::infrastructure::audit::PostgresAudit;
@@ -60,7 +60,10 @@ pub async fn apply_repository_declaration(
     secrets: Option<&Path>,
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     if declared.is_empty() {
-        eprintln!("vauban: the repository declaration names no repository; nothing applied");
+        eprintln!(
+            "vauban: the repository declaration names no repository; nothing applied, the access \
+             declaration included"
+        );
         return Ok(Vec::new());
     }
     matched(declared, access)?;
@@ -105,12 +108,8 @@ pub async fn apply_repository_declaration(
         declare_grants(&grants, Resource::repository(id), repository, access).await?;
     }
     let authorisation = LocalAuthorisation::new(grants.clone());
-    for name in declare_install_grants(&grants, &authorisation, audit, &install_holders).await? {
-        eprintln!(
-            "vauban: the install is granted to `{name}`, a name no person with an active account \
-             holds; skipped"
-        );
-    }
+    let changes = declare_install_grants(&grants, &authorisation, audit, &install_holders).await?;
+    say_install_applied(access, &changes);
     let not_taken = take_tokens(pool, audit, access, &secrets).await?;
     drop(turn);
     Ok(not_taken)
@@ -297,6 +296,49 @@ async fn refuse_service_accounts(
             .join(", ")
     )
     .into())
+}
+
+fn say_install_applied(access: &AccessDeclaration, changes: &InstallGrantChanges) {
+    for change in &changes.given {
+        println!(
+            "vauban: gave `{}` the right to {}",
+            change.name,
+            change.right()
+        );
+    }
+    for change in &changes.taken_back {
+        println!(
+            "vauban: took back from `{}` the right to {}",
+            change.name,
+            change.right()
+        );
+    }
+    for name in &changes.unheld {
+        let through: String = groups_naming(access, name)
+            .iter()
+            .map(|group| format!(" through `{group}`"))
+            .collect();
+        eprintln!(
+            "vauban: the install is granted to `{name}`{through}, a name no person with an active \
+             account holds; skipped: apply the declaration again once their account is active"
+        );
+    }
+}
+
+/// The groups `access` gives a right on the install to that hold `name`, each once, in order.
+fn groups_naming(access: &AccessDeclaration, name: &str) -> Vec<String> {
+    let mut groups: Vec<String> = Vec::new();
+    for (_, holders) in access.install_rights() {
+        for holder in holders {
+            let is_a_group_holding_it = holder.starts_with('@')
+                && access.groups().expanded(holder).contains(&name)
+                && !groups.contains(holder);
+            if is_a_group_holding_it {
+                groups.push(holder.clone());
+            }
+        }
+    }
+    groups
 }
 
 fn say_unenforced(unenforced: &[(RepositoryName, RepositoryName)]) {

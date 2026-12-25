@@ -644,9 +644,27 @@ pub trait Grants: Send + Sync {
 /// holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InstallGrantChanges {
-    pub given: Vec<(Action, PrincipalId)>,
-    pub taken_back: Vec<(Action, PrincipalId)>,
+    pub given: Vec<InstallGrantChange>,
+    pub taken_back: Vec<InstallGrantChange>,
     pub unheld: Vec<String>,
+}
+
+/// A right on the install given to, or taken back from, the principal of that name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallGrantChange {
+    pub action: Action,
+    pub principal: PrincipalId,
+    pub name: String,
+}
+
+impl InstallGrantChange {
+    /// The right, as said to whoever applies the declaration.
+    pub fn right(&self) -> &'static str {
+        match self.action {
+            Action::Administer => "administer the install",
+            _ => "set the install's policy",
+        }
+    }
 }
 
 /// Every password check is in use; the caller may try again shortly.

@@ -201,6 +201,14 @@ Docker may note that not all multi-platform content is present: only your platfo
 pulled, so only that one is pushed. Findings then lists the advisories that affect it, and which
 have a fix, once Alpine's are downloaded, a minute or two after the start.
 
+Who may do what is in `deploy/try/access.json`, the [access file](#configuration) that `serve` and
+the declaration both read: operator reads, writes and sets the policy of `released` there. Apply it
+again after changing it:
+
+```bash
+docker compose -f deploy/try/compose.yaml run --rm declare
+```
+
 It downloads Alpine's advisories only, about 10 MB, at each start. To compare npm packages and
 Maven artefacts too, name the feeds as `maintain` takes them:
 
@@ -986,14 +994,14 @@ id = "fresh-advisories"
 rule = { kind = "advisory_data_staleness", maximum_age_hours = 48 }
 ```
 
-With `accepts_signed_supply = true` beside `refuses_partial`, `composition_quality` lets an SBOM
-stand in for a composition Vauban could not read: one its publisher pushed as a referrer of the
+With `accepts_signed_supply = true`, whatever `refuses_partial` says, `composition_quality` lets an
+SBOM stand in for a composition Vauban could not read: one its publisher pushed as a referrer of the
 artefact and signed, by a signer or a key the artefact's repository trusts. Where it has several,
 the artefact is judged on what the first such SBOM to be recorded claims. Its page says the
 composition was supplied, names that SBOM's signer or key, and leads to the SBOM; beside each
 repository's verdict it says whether that repository judged on it, and a denial names it too. A
 component it claims that Vauban compares with no advisory counts as read only in part, which
-`refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
+`refuses_partial = true` refuses; an SBOM that claims none Vauban compares stands in for nothing.
 The same setting covers what Vauban reads no components of, a Helm chart or any other OCI artefact
 that is no image: where a signed SBOM stands in for it, the severity, score and fix rules judge it on
 what that SBOM claims, before anybody pulls it. It is judged again once the SBOM is signed or deleted,
@@ -1215,7 +1223,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_PULLS_WAITING_AT_ONCE` | `serve` | How many pulls each `serve` holds so at once, 64 by default; one more is answered that 503 at once. `vauban_pulls_waiting` counts those held. `registry.pullsWaitingAtOnce` in the chart |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, and an untagged manifest nothing lists stays out of retention's count, a day by default; `maintain.gcGraceSeconds` in the chart |
 | `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. A Java archive, deployed to a Maven repository or found in a layer, and a jar inside it, are read whole up to the package database size or 128 MiB, whichever is smaller. Everything one archive inflates is bounded by four times that, past which nothing of the archive is recorded. A larger jar in a layer leaves the image's composition partial, naming the outermost archive that holds it; a larger deployed jar is recorded unknown, so the default policy's `known-composition` rule refuses it. Not set by the chart |
-| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared, and what is known from a feed taken off the list still counts in verdicts. |
+| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared, and what is known from a feed taken off the list still counts in verdicts |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
 | `VAUBAN_ADVISORY_STALE_AFTER_HOURS` | `serve` | How old, in hours, the advisories of the oldest feed may be before the Overview says so: 24 by default. The chart sets it from `maintain.advisories.staleAfterHours`, which `VaubanAdvisoryFeedStale` also waits for |
@@ -1524,13 +1532,22 @@ repository's name:
 ```
 
 It takes `read`, `write`, `promote`, `waive` and `set-policy`, and is applied with the list, as
-the list's own grants are. A group of people is declared once there, and named with `@` wherever a
-principal can be, in the file or on a repository's line:
+the list's own grants are. Give the file to `serve` and to `maintain --apply-declaration` alike, as
+the chart and the try-it install do: each applies the list with it.
+
+A group of people is declared once there, and named with `@` wherever a principal can be, in the
+file or on a repository's line:
 
 ```json
 {"groups": {"backend": ["ana", "ben"]},
  "repositories": {"web": {"read": ["@backend", "ci"]}, "api": {"write": ["@backend"]}}}
 ```
+
+Applying gives each member what its groups are granted, and takes back from whoever left a group
+what only the group gave them. A group holds names, not groups. A member nobody holds the name of
+yet receives what the group is granted once somebody does, as any name the list grants does, and a
+member named as no principal could be, or a group named but not declared, refuses the whole
+declaration.
 
 The file also names who administers the install and who sets its policy, people or groups of
 them, in `install`:
@@ -1540,18 +1557,14 @@ them, in `install`:
  "install": {"administer": ["ana"], "set-policy": ["@security"]}}
 ```
 
-Only a person whose account is active holds them: a service account named there, kept or listed in
-`service-accounts`, refuses the whole declaration, and any other name is skipped and said, and is not given the right once its account is
-active; apply again then. A right the file no longer gives, or gave to an account since ended, is
-taken back, unless its holder held it otherwise: the operator keeps both rights `serve` appoints
-them to. Each right given or taken back on the install is audited. A declaration that names no
-repository applies nothing, `install` included.
-
-Applying gives each member what its groups are granted, and takes back from whoever left a group
-what only the group gave them. A group holds names, not groups. A member nobody holds the name of
-yet receives what the group is granted once somebody does, as any name the list grants does, and a
-member named as no principal could be, or a group named but not declared, refuses the whole
-declaration.
+Only a person whose account is active holds them, and a right on the install never waits for a
+name, as a repository's does: a name no active person holds is skipped and said, with the group it
+came through. Apply the declaration again once their account is active. A service account named
+there, kept or listed in `service-accounts`, refuses the whole declaration. A right the file no
+longer gives, or gave to an account since ended, is taken back, unless its holder held it
+otherwise: the operator keeps both rights `serve` appoints them to. Applying says each right given
+or taken back on the install, by name, and each is audited. A declaration that names no repository
+applies nothing, `install` included.
 
 The file can list the install's service accounts too, each by its name:
 
@@ -1578,8 +1591,8 @@ cluster already pulls with, so nobody has to issue it in Settings and copy it:
 
 Vauban reads the entry whose user name is the account's, in the folder `VAUBAN_PULL_SECRETS` names,
 and keeps only its hash. The password is a token of your own making, 32 random bytes in URL-safe base64.
-A password a vault generates is refused, even one of 43 characters: make it with this command, and keep
-it in the vault:
+A password a vault generates by itself is usually refused, even at 43 characters: make it with this
+command, and keep it in the vault:
 
 ```sh
 openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
@@ -1602,11 +1615,19 @@ openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
 A token received, one that ends within a day because it is no longer declared, and a revoked one still
 found in a Secret are audited, each with its account.
 
+The four together, for a list declaring `web`:
+
+```json
+{"groups": {"backend": ["ana", "ben"], "security": ["sam"]},
+ "service-accounts": {"ci": {}},
+ "install": {"administer": ["ana"], "set-policy": ["@security"]},
+ "repositories": {"web": {"read": ["@backend", "ci"], "write": ["ci"]}}}
+```
+
 The list and the file are read whole before anything is written, and nothing is applied when
 either is wrong: a key the file does not know or names twice, rights on a repository the list does
 not declare, or a repository given rights both on its line and in the file, each refused by name.
-`anonymous-read` stays with the repository's rules. Wherever the list is applied, the file goes
-with it: a list applied without the file takes back every right the file gave.
+`anonymous-read` stays with the repository's rules.
 
 A registry client signs in with a token minted at `/api/tokens` (a person's own) or
 `/api/service-accounts/{name}/tokens` (a service account's, by an install administrator), sent as
