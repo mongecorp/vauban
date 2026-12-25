@@ -26,7 +26,7 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
   template: `
     <div class="flex flex-col gap-2 p-3">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-col">
+        <div class="flex flex-1 basis-60 flex-col">
           <span [class.text-muted-foreground]="token().revokedAt">{{ token().name }}</span>
           <span #state tabindex="-1" class="text-muted-foreground text-sm" i18n>
             @if (token().revokedAt; as revokedAt) {
