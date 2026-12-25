@@ -1,6 +1,6 @@
 # Keyboard record: `/supply/waivers`
 
-- **Build:** a7f8d96670e37683468ba2e4518a4a4ed39c6b77
+- **Build:** 76cb0369e323d04bc6d4eecf4192079c9ef771fc
 - **Date:** 2026-12-25
 - **Walked:** in Chromium, by keyboard alone, in the light and the dark theme
 
@@ -10,7 +10,7 @@
 | Visible focus on every stop   | pass  | pass       |
 | No focus trap                 | pass  | pass       |
 | Every action reachable        | pass  | pass       |
-| Focus kept after every action | fail  | not walked |
+| Focus kept after every action | pass  | not walked |
 
 ## Focus order
 
@@ -59,11 +59,11 @@ left the page
 
 ## Inline actions (light theme)
 
-| Result | Action → where focus lands · what is said                                          |
-| ------ | ---------------------------------------------------------------------------------- |
-| ok     | Review → input “Advisory (required)”                                               |
-| FAIL   | Revoke the waiver of CVE-2023-42363 for every finding in sr/app → (page) · said [] |
+| Result | Action → where focus lands · what is said                                                                                         |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| ok     | Review → input “Advisory (required)”                                                                                              |
+| ok     | Revoke the waiver of CVE-2023-42363 for every finding in sr/app → h2 “In force” · says "The waiver of CVE-2023-42363 is revoked." |
 
-**Failure:** pressing the waiver's revoke removes it, and focus falls back to the page itself: the next Tab starts over at the top, and nothing is said.
+On a7f8d966, revoking the waiver left focus on the page itself and said nothing; filed as #1663 and fixed by #1666, walked again here.
 
-**Result:** fail
+**Result:** pass

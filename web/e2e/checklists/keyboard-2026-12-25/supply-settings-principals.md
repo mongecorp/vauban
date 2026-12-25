@@ -1,6 +1,6 @@
 # Keyboard record: `/supply/settings/principals`
 
-- **Build:** a7f8d96670e37683468ba2e4518a4a4ed39c6b77
+- **Build:** 76cb0369e323d04bc6d4eecf4192079c9ef771fc
 - **Date:** 2026-12-25
 - **Walked:** in Chromium, by keyboard alone, in the light and the dark theme
 
@@ -10,7 +10,7 @@
 | Visible focus on every stop   | pass  | pass       |
 | No focus trap                 | pass  | pass       |
 | Every action reachable        | pass  | pass       |
-| Focus kept after every action | fail  | not walked |
+| Focus kept after every action | pass  | not walked |
 
 ## Focus order
 
@@ -66,15 +66,19 @@ left the page
 
 ## Inline actions (light theme)
 
-| Result | Action → where focus lands · what is said            |
-| ------ | ---------------------------------------------------- |
-| ok     | Invite → button “Invite”                             |
-| FAIL   | Withdraw the invitation for pat → (page) · said []   |
-| FAIL   | Withdraw the reset link for robin → (page) · said [] |
-| FAIL   | Decline lee → (page) · said []                       |
+| Result | Action → where focus lands · what is said                                                                              |
+| ------ | ---------------------------------------------------------------------------------------------------------------------- |
+| ok     | Invite → button “Invite”                                                                                               |
+| ok     | Issue a password reset link for robin → button “Issue a password reset link for robin” · nothing said                  |
+| ok     | Withdraw the invitation for pat → h2 “Invitations” · says "pat’s invitation is withdrawn."                             |
+| ok     | Withdraw the reset link for robin → h2 “Password resets” · says "robin’s reset link is withdrawn."                     |
+| ok     | Decline lee → h2 “Sign-up” · says "lee’s request is declined."                                                         |
+| ok     | Reset second factors of robin → button “Reset second factors of robin” · says "The second factors of robin are reset." |
+| ok     | Close sign-up → button “Open sign-up” · nothing said                                                                   |
+| ok     | Require of everyone → button “Leave to each” · nothing said                                                            |
 
-"Approve <name>" was walked apart: focus moves to the next request's Approve, or to the "Sign-up" heading when none is left, then "<name> is approved." is said once.
+"Approve <name>" moves focus to the next request's Approve, or to the "Sign-up" heading when none is left, then "<name> is approved." is said once. Issuing a reset link keeps focus on its button, as "Invite" does, and the link is shown under "Password resets" without being said.
 
-**Failure:** "Withdraw the invitation for pat", "Withdraw the reset link for robin" and "Decline lee" each do what they say and remove their row, and focus falls back to the page itself: the next Tab starts over at the top, and nothing is said.
+On a7f8d966, "Withdraw the invitation", "Withdraw the reset link" and "Decline" left focus on the page itself and said nothing; filed as #1663 and fixed by #1666, walked again here.
 
-**Result:** fail
+**Result:** pass
