@@ -1240,3 +1240,86 @@ async fn counts_an_upstream_that_limits_requests_as_limited() {
 
     assert_eq!(counted(&refreshes), vec![("limited", 1.0)]);
 }
+
+/// An upstream holding `v1`, a remote of its whole registry declared `immutable`, and the path below
+/// the remote that pulled `v1` once, with a line of its own if `has_its_own_line`.
+async fn below_an_immutable_remote(has_its_own_line: bool) -> (Registry, Registry, Served, String) {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
+    let path = format!("{name}/{}", upstream.name);
+    let mut declarations = vec![format!("{name}={};immutable", served.registry_url())];
+    if has_its_own_line {
+        declarations.push(format!("{path}={}", served.repository_url(&upstream.name)));
+    }
+    let mirror = Registry::declaring_all(&declarations)
+        .await
+        .refreshing_tags_after(Some(INTERVAL));
+    mirror.manifest_below(&upstream.name, "v1").await;
+    aged_in(&mirror, &path).await;
+    (upstream, mirror, served, path)
+}
+
+#[tokio::test]
+async fn asks_nothing_for_a_tag_below_a_remote_of_a_whole_registry_declared_immutable() {
+    let (upstream, mirror, _, path) = below_an_immutable_remote(false).await;
+
+    mirror.manifest_below(&upstream.name, "v1").await;
+
+    assert_eq!(refreshes_asked_in(&mirror, &path).await, 0);
+}
+
+#[tokio::test]
+async fn a_worker_asks_the_upstream_nothing_and_counts_nothing_for_a_tag_below_a_remote_made_immutable()
+ {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
+    let path = format!("{name}/{}", upstream.name);
+    let mirror = Registry::declaring_all(&[format!("{name}={}", served.registry_url())])
+        .await
+        .refreshing_tags_after(Some(INTERVAL));
+    mirror.manifest_below(&upstream.name, "v1").await;
+    aged_in(&mirror, &path).await;
+    mirror.manifest_below(&upstream.name, "v1").await;
+    mirror
+        .redeclared(&[format!("{name}={};immutable", served.registry_url())])
+        .await;
+    let asked_upstream = served.requests();
+
+    let refreshes = delivered_judging_in(
+        &mirror,
+        &path,
+        HttpUpstream::new(),
+        Some(INTERVAL),
+        VerdictState::Pending,
+    )
+    .await;
+
+    assert_eq!(served.requests(), asked_upstream);
+    assert_eq!(counted(&refreshes), Vec::new());
+}
+
+#[tokio::test]
+async fn asks_for_a_tag_below_an_immutable_remote_on_a_path_with_a_line_of_its_own() {
+    let (upstream, mirror, _, path) = below_an_immutable_remote(true).await;
+
+    mirror.manifest_below(&upstream.name, "v1").await;
+
+    assert_eq!(refreshes_asked_in(&mirror, &path).await, 1);
+}
+
+#[tokio::test]
+async fn asks_for_a_tag_below_a_remote_once_immutable_is_taken_off_its_line() {
+    let (upstream, mirror, served, path) = below_an_immutable_remote(false).await;
+    let remote = path.trim_end_matches(&format!("/{}", upstream.name));
+    mirror
+        .redeclared(&[format!("{remote}={}", served.registry_url())])
+        .await;
+
+    mirror.manifest_below(&upstream.name, "v1").await;
+
+    assert_eq!(refreshes_asked_in(&mirror, &path).await, 1);
+}

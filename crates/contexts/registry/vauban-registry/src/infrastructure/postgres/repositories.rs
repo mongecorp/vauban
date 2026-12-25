@@ -322,18 +322,20 @@ impl Repositories for PostgresRepositories {
         let Some(mut row) = row else {
             return Ok(None);
         };
-        if let Some(declared_by) = row.declared_by {
-            let declared = sqlx::query!(
-                "SELECT is_enforcement_enabled, is_retired FROM repository WHERE id = $1",
-                declared_by,
-            )
-            .fetch_one(&self.pool)
-            .await
-            .map_err(unavailable)?;
-            row.is_enforcement_enabled = declared.is_enforcement_enabled;
-            row.is_retired = declared.is_retired;
-        }
-        restored(row).map(Some)
+        let Some(declared_by) = row.declared_by else {
+            return restored(row).map(Some);
+        };
+        let declared = sqlx::query!(
+            "SELECT is_enforcement_enabled, is_retired, is_immutable FROM repository WHERE id = $1",
+            declared_by,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        row.is_enforcement_enabled = declared.is_enforcement_enabled;
+        row.is_retired = declared.is_retired;
+        let reached = restored(row)?;
+        Ok(Some(reached.with_immutable_above(declared.is_immutable)))
     }
 
     async fn retained(&self) -> Result<Vec<Repository>, RepositoriesError> {
