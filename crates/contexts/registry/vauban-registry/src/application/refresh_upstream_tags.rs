@@ -179,11 +179,9 @@ where
         if !self.are_fetched(name, tag, &listed).await {
             return Ok(TagRefreshOutcome::Waiting);
         }
-        for image in &awaited {
-            if !self.is_judged(repository, image).await {
-                tracing::info!(repository = %name, %tag, image = %image, "an image an upstream tag names is not judged yet; the tag stays");
-                return Ok(TagRefreshOutcome::Waiting);
-            }
+        if !self.are_judged(repository, &awaited).await {
+            tracing::info!(repository = %name, %tag, image = %points, "what an upstream tag names is not all judged yet; the tag stays");
+            return Ok(TagRefreshOutcome::Waiting);
         }
         if !manifests.move_tag(name, tag, held, points).await? {
             return Ok(TagRefreshOutcome::Unchanged);
@@ -245,7 +243,7 @@ where
         Ok(Some(awaited))
     }
 
-    /// The images the index under `digest` lists for a platform, its attestations left out; empty
+    /// The images the index under `digest` lists, its attestations left out; empty
     /// for what is no index, none when it cannot be read.
     async fn listed(&self, digest: &Digest) -> Option<Vec<ListedManifest>> {
         let read = self.documents.read(digest, LARGEST_MANIFEST).await;
@@ -263,29 +261,31 @@ where
         let entries = index.manifests.iter();
         let listed = entries
             .filter(|entry| !entry.is_marked_as_attestation())
-            .filter_map(|entry| entry.listed().ok())
-            .filter(|listed| listed.platform.is_some());
+            .filter_map(|entry| entry.listed().ok());
         Some(listed.collect())
     }
 
-    /// Whether judging has finished with `digest` in `repository`, whatever it found.
-    async fn is_judged(&self, repository: &Repository, digest: &Digest) -> bool {
-        let held = HeldArtefact {
-            repository: repository.name().to_string(),
-            authority: repository.authority().as_uuid(),
-            digest: digest.to_string(),
-        };
-        match self.verdicts.of(&[held]).await {
-            Ok(states) => matches!(
-                states.first(),
-                Some(
+    /// Whether judging has finished with each of `images` in `repository`, whatever it found.
+    async fn are_judged(&self, repository: &Repository, images: &[Digest]) -> bool {
+        let held: Vec<HeldArtefact> = images
+            .iter()
+            .map(|image| HeldArtefact {
+                repository: repository.name().to_string(),
+                authority: repository.authority().as_uuid(),
+                digest: image.to_string(),
+            })
+            .collect();
+        match self.verdicts.of(&held).await {
+            Ok(states) => states.iter().all(|state| {
+                matches!(
+                    state,
                     VerdictState::Compliant
                         | VerdictState::NonCompliant
                         | VerdictState::Unevaluable
                 )
-            ),
+            }),
             Err(error) => {
-                tracing::warn!(%error, "the verdict of an image an upstream tag names could not be read");
+                tracing::warn!(%error, "the verdicts of what an upstream tag names could not be read");
                 false
             }
         }
@@ -295,6 +295,7 @@ where
 fn is_for_the_same_platform(now: &ListedManifest, before: &ListedManifest) -> bool {
     match (&now.platform, &before.platform) {
         (Some(now), Some(before)) => now.is_the_same_as(before),
+        (None, None) => true,
         _ => false,
     }
 }
