@@ -1070,6 +1070,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
 | `VAUBAN_ACCESS_FILE` | `serve` · `maintain --apply-declaration` | A JSON file of who may do what on the repositories declared and on the install, applied with them — see below. `registry.access` in the chart |
+| `VAUBAN_PULL_SECRETS` | `serve` · `maintain --apply-declaration` | Where the Secrets service accounts take their tokens from are mounted: a folder for each, named as the Secret and holding its `.dockerconfigjson`. Required once the access file names one. The chart sets it on the declare Job alone |
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` · `work` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, or less than 1 KiB over 30 seconds of waiting for a layer, is given up on; a download that goes on faster has no limit |
 | `VAUBAN_UPSTREAM_DOWNLOADS` | `serve` | How many layers each `serve` downloads at once from one upstream registry, 8 by default, shared by every pull and promotion. Several upstreams share these too, but for one place kept for each, so a slow one never holds up another: each upstream beyond the first can add one, up to four in all. Each download takes about 20 MiB of memory on S3, so raise the memory limit with it. `registry.upstreamDownloads` in the chart |
 | `VAUBAN_TRUSTED_ROOT` | `work` · `maintain` | The Sigstore `trusted_root.json` signatures are checked against, in place of the one built in; neither command starts on one it cannot use. Unset, the one built in. `registry.trustedRootConfigMap` in the chart — see [Renewing the trusted root](#renewing-the-trusted-root) |
@@ -1081,7 +1082,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_PULLS_WAITING_AT_ONCE` | `serve` | How many pulls each `serve` holds so at once, 64 by default; one more is answered that 503 at once. `vauban_pulls_waiting` counts those held. `registry.pullsWaitingAtOnce` in the chart |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, and an untagged manifest nothing lists stays out of retention's count, a day by default; `maintain.gcGraceSeconds` in the chart |
 | `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. A Java archive, deployed to a Maven repository or found in a layer, and a jar inside it, are read whole up to the package database size or 128 MiB, whichever is smaller. Everything one archive inflates is bounded by four times that, past which nothing of the archive is recorded. A larger jar in a layer leaves the image's composition partial, naming the outermost archive that holds it; a larger deployed jar is recorded unknown, so the default policy's `known-composition` rule refuses it. Not set by the chart |
-| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared, and what is known from a feed taken off the list still counts in verdicts |
+| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared, and what is known from a feed taken off the list still counts in verdicts. A run without it takes every feed off the list |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
 | `VAUBAN_ADVISORY_STALE_AFTER_HOURS` | `serve` | How old, in hours, the advisories of the oldest feed may be before the Overview says so: 24 by default. The chart sets it from `maintain.advisories.staleAfterHours`, which `VaubanAdvisoryFeedStale` also waits for |
@@ -1432,6 +1433,39 @@ out of use: its tokens are refused and its rights gone. Listed again, it needs n
 listed before out of use. An account created by hand is left alone until it is listed: it then keeps
 its tokens, and belongs to the list from there on, so taking it off puts it out of use too. A name a
 person holds refuses the whole declaration.
+
+An account can take its token from a Kubernetes Secret, the `kubernetes.io/dockerconfigjson` one a
+cluster already pulls with, so nobody has to issue it in Settings and copy it:
+
+```json
+{"service-accounts": {"cluster": {"token": {"secret": "vauban-pull"}}},
+ "repositories": {"web": {"read": ["cluster"]}}}
+```
+
+Vauban reads the entry whose user name is the account's, in the folder `VAUBAN_PULL_SECRETS` names,
+and keeps only its hash. The password is a token of your own making, 43 characters long:
+
+```sh
+openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
+```
+
+- **It reaches** everything the account is granted, and ends a year after Vauban first receives it.
+  Applying again never extends it, and says each time when it ends. One already issued to the account
+  in Settings is taken as it is, with its scope and its end.
+- **To replace it,** change the Secret and apply again. The former token is accepted for 24 hours more,
+  unless it ends sooner, so a cluster moves to the new one without a failed pull. Taking the `token`
+  line out does the same to the token it declared.
+- **A token somebody else may know is revoked, not replaced:** revoke it in Settings, which ends it at
+  once, whether you change the Secret or take the line out.
+- **Refused before anything is applied:** a password of another shape, or one anybody could guess, a
+  token another principal holds, and two accounts given the same one.
+- **Refused by itself, once the rest is applied:** a Secret that is missing or empty, or that holds a
+  token revoked or ended. `maintain --apply-declaration` then ends in failure and names the Secret, and
+  the account's other tokens are left as they are. An account listed again after it was taken off
+  needs a new token in its Secret.
+
+A token received, one that ends within a day because it is no longer declared, and a revoked one still
+found in a Secret are audited, each with its account.
 
 The list and the file are read whole before anything is written, and nothing is applied when
 either is wrong: a key the file does not know or names twice, rights on a repository the list does

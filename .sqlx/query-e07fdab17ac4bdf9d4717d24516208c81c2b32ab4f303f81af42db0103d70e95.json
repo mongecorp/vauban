@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, is_declared, revoked_at IS NOT NULL AS \"is_revoked!\",\n                      first_expires_at IS NOT NULL AS \"is_replaced!\",\n                      expires_at <= now() AS \"has_ended!\",\n                      EXTRACT(EPOCH FROM coalesce(first_expires_at, expires_at))::float8 AS \"expires!\"\n               FROM token WHERE secret_hash = $1 AND owner_id = $2 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "token",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "is_declared",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "token",
+            "name": "is_declared"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "is_revoked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "is_replaced!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "has_ended!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "expires!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "e07fdab17ac4bdf9d4717d24516208c81c2b32ab4f303f81af42db0103d70e95"
+}

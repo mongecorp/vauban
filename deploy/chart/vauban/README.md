@@ -327,7 +327,9 @@ gave stay held under an older image, so take them out of the file and apply it b
 Taken off the list, an account goes out of use and its tokens are refused for good: listed again, it
 needs new ones. The Job's log names each. Without the key, every account is left as it is; an account
 created by hand belongs to the list once you list it. An image that predates the key refuses the file
-and applies nothing: take the key out before rolling back, which leaves the accounts in use.
+and applies nothing: take the key out before rolling back, which leaves the accounts in use. One that
+predates `token` refuses the file too: take the `token` lines out before rolling back, and the tokens
+they declared are accepted for a day.
 
 A change of `registry.repositories` or `registry.access` alone restarts no pod. The list is kept in
 the ConfigMap `vauban-repositories` and the access in `vauban-access`, and the declare hook Job
@@ -338,8 +340,8 @@ Job fails, the ConfigMaps already match Git, so correct the list, or sync again 
 gone.
 
 When the declaration is refused, `helm upgrade` says only `job vauban-declare failed:
-BackoffLimitExceeded`. Nothing of it was applied, and `kubectl -n vauban logs job/vauban-declare` gives
-the reason.
+BackoffLimitExceeded`. `kubectl -n vauban logs job/vauban-declare` gives the reason. Nothing of it was
+applied, unless the log says that only a service account's token was not taken.
 
 ## Moving from an Ingress to a Gateway
 
@@ -434,7 +436,9 @@ registry:
     - "vauban-images=ghcr.io/mongecorp;read=cluster"
   access:
     service-accounts:
-      cluster: {}
+      cluster:
+        token:
+          secret: vauban-pull
 image:
   registry: vauban.example/vauban-images
 imagePullSecrets:
@@ -442,13 +446,8 @@ imagePullSecrets:
 ```
 
 The kubelet signs in as a service account granted `read` there, `cluster` here, which the same
-upgrade makes. An install administrator then mints its token at
-`/api/service-accounts/cluster/tokens`:
-
-```sh
-kubectl -n vauban create secret docker-registry vauban-pull \
-  --docker-server=vauban.example --docker-username=cluster --docker-password=<token>
-```
+upgrade makes. It takes its token from the Secret the kubelet pulls with: make it before the upgrade,
+as [Tokens from a Secret](#tokens-from-a-secret) shows.
 
 A node pulls an image only when it does not hold it yet, and while no `serve` pod is ready nothing
 answers that pull, Vauban's own included. Install from `ghcr.io/mongecorp` first and switch once
@@ -560,6 +559,93 @@ that nothing the install runs on is refused on the way.
    names them. An image of a multi-arch index counts once it was pulled for its own platform, and each
    image is counted under the first rule that refuses it. Once none the install runs is among them,
    turn enforcement on.
+
+## Tokens from a Secret
+
+A service account listed in `registry.access.service-accounts` can take its token from a
+`kubernetes.io/dockerconfigjson` Secret of the install's namespace, the one a cluster pulls with:
+
+```yaml
+registry:
+  repositories:
+    - releases
+  access:
+    service-accounts:
+      cluster:
+        token:
+          secret: vauban-pull
+      ci:
+        token:
+          secret: vauban-ci
+    repositories:
+      releases:
+        read: [cluster, ci]
+        write: [ci]
+```
+
+**1. Make the Secret,** before the upgrade that names it. Its user name is the account's, and its
+password a token of your own making:
+
+```sh
+TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
+kubectl -n vauban create secret docker-registry vauban-pull \
+  --docker-server=vauban.example --docker-username=cluster --docker-password="$TOKEN"
+```
+
+Or have an external secret store write it, from the token your vault keeps:
+
+```yaml
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: vauban-pull
+  namespace: vauban
+spec:
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: vault
+  data:
+    - secretKey: token
+      remoteRef:
+        key: vauban/cluster
+        property: token
+  target:
+    template:
+      type: kubernetes.io/dockerconfigjson
+      data:
+        .dockerconfigjson: |
+          {"auths": {"vauban.example": {"username": "cluster", "password": "{{ .token }}"}}}
+```
+
+The Job does not wait for the store: check that the Secret is there first
+(`kubectl -n vauban get secret vauban-pull`).
+
+**2. Upgrade.** The declare Job reads the Secret, keeps the token's hash, and says in its log when the
+token ends, a year after it was first received. `serve`, `work` and `maintain` never see the Secret, nor
+does the ConfigMap hold anything of it.
+
+**3. Give the same Secret to the namespaces that pull,** and name it in their `imagePullSecrets`. Whoever
+may read it there may do what the account may.
+
+A pipeline signs in with its own account's token, from wherever it keeps its secrets, the vault above
+for one:
+
+```sh
+printf %s "$VAUBAN_TOKEN" | docker login vauban.example --username ci --password-stdin
+docker push vauban.example/releases/app:1.0
+```
+
+**To replace a token,** change the Secret in the install's namespace, then upgrade or sync: the Job alone
+reads it, so a change of the Secret by itself changes nothing, and a vault that rotates its secrets
+needs an upgrade or a sync after each rotation. The former token is accepted for 24 hours more: change
+the Secret in the other namespaces within that time. The Job's log says until when.
+
+**A token somebody else may know is revoked, not replaced.** Revoke it in Settings, under the service
+account, which ends it at once; then change the Secret and upgrade.
+
+**When the Job fails** over a Secret that is missing or empty, or that holds a token revoked or ended, the
+rest of the declaration is applied, and its log names the Secret. Mend the Secret, then upgrade or sync
+again. A password too weak, or a token given to two accounts, refuses the whole declaration instead.
 
 ## Configuring
 
