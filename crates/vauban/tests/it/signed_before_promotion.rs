@@ -465,10 +465,11 @@ async fn owed_a_reading(registry: &ServedRegistry, manifest: &str) {
     .expect("a reading is owed");
 }
 
-/// Has `work` give up every reading of `manifest`, locking its events before their deliveries,
-/// in the order `work` does.
+/// Has `work` give up every reading of `manifest`, once it has opened their deliveries, locking its
+/// events before their deliveries, in the order `work` does.
 async fn reading_given_up(registry: &ServedRegistry, manifest: &str) {
     let pool = registry.database.pool().await;
+    deliveries_opened(&pool, manifest).await;
     let mut transaction = pool.begin().await.expect("a transaction opens");
     for given_up in [
         "SELECT id FROM outbox WHERE payload ->> 'digest' = $1 ORDER BY id FOR UPDATE",
@@ -483,6 +484,27 @@ async fn reading_given_up(registry: &ServedRegistry, manifest: &str) {
             .expect("the reading is given up");
     }
     transaction.commit().await.expect("the reading is given up");
+}
+
+/// Waits, 10 s at most, for `work` to have opened the deliveries of every event on `manifest`: one
+/// opened later would copy the event as it was before it was parked.
+async fn deliveries_opened(pool: &sqlx::PgPool, manifest: &str) {
+    let waited = Instant::now();
+    while waited.elapsed() < Duration::from_secs(10) {
+        let unopened: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox o
+             WHERE payload ->> 'digest' = $1
+               AND NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.id)",
+        )
+        .bind(manifest)
+        .fetch_one(pool)
+        .await
+        .expect("the outbox is readable");
+        if unopened == 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 /// What promoting `image` from [`BUILT`] to [`RELEASED`] is answered, asked once.
