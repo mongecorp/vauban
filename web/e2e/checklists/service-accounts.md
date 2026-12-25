@@ -22,6 +22,8 @@ does yet.
 | Asked before revoking | "Revoke the token {token}?"                                         | `scenarios/service-account-states.spec.ts`                                                        |
 | Token revoked         | "Revoked {token}." and "revoked {day} · kept for audit"             | the same                                                                                          |
 | Granted nothing       | "{account} is granted nothing yet, so a token would reach nothing." | `scenarios/service-account-granted-nothing.spec.ts` › "a token for a service account…"            |
+| Declared              | "Listed by the access declaration…"                                 | `scenarios/service-account-states.spec.ts` › "an account the access declaration lists…"           |
+| Out of use            | "Out of use: the access declaration no longer lists it…"            | the same                                                                                          |
 | Name taken            | "That name is taken."                                               | `scenarios/service-account-states.spec.ts` › "a service account’s name already held…"             |
 | Token's name taken    | the server's words beside the name, which holds the focus           | `service-accounts.spec.ts`                                                                        |
 | Proof asked           | "Prove it is you"                                                   | `scenarios/service-account-states.spec.ts` › "creating a service account more than five minutes…" |
@@ -36,6 +38,7 @@ does yet.
 | Each account is a heading, and its tokens are read under it               |        |      |
 | A refused name is announced, read with its field, and stays as typed      |        |      |
 | Focus goes to the token's name, back when cancelled, then to its sentence |        |      |
+| Whether an account is declared, or out of use, is read under its name     |        |      |
 | The secret shown once can be copied by keyboard, and copying is announced |        |      |
 | Revoking is announced, and focus is not lost when the button leaves       |        |      |
 

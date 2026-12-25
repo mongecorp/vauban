@@ -61,6 +61,24 @@ test('an administrator creates a service account, issues it a narrowed token sho
   await expect(page.getByText('Revoked pipeline.')).toBeVisible();
 });
 
+test('an account the access declaration lists is said to be, and to be out of use once taken off it', async ({
+  page,
+}) => {
+  const name = `declared-${Date.now()}`;
+  applyDeclaration(REPOSITORY, { 'service-accounts': { [name]: {} } });
+  await opened(page);
+  const account = page.getByRole('region', { name });
+  await expect(account).toContainText('Listed by the access declaration.');
+  await expectAccessible(page, 'Service accounts, one declared');
+
+  applyDeclaration(REPOSITORY, { 'service-accounts': {} });
+  await page.reload();
+
+  await expect(account).toContainText('Out of use: the access declaration no longer lists it');
+  await expect(account.getByRole('button')).toHaveCount(0);
+  await expectAccessible(page, 'Service accounts, one out of use');
+});
+
 test('a service account’s name already held is refused beside the name', async ({ page }) => {
   await opened(page);
   await page.getByLabel('Name (required)').fill(OPERATOR);

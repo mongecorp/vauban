@@ -108,17 +108,26 @@ export async function expectAccessible(page: Page, state: string): Promise<void>
   expect(await accessibilityViolations(page), `AXE violations on ${state}`).toEqual([]);
 }
 
-/** Applies a repository declaration as a deployment does: the chart's value, through serve's image. */
-export function applyDeclaration(declaration: string): void {
-  execFileSync('docker', [
-    'exec',
-    '--env',
-    `VAUBAN_REPOSITORIES=${declaration}`,
-    'scenarios-serve',
-    '/usr/local/bin/vauban',
-    'maintain',
-    '--apply-declaration',
-  ]);
+/**
+ * Applies a repository declaration as a deployment does: the chart's value, through serve's image,
+ * with the access declared apart when there is any.
+ */
+export function applyDeclaration(declaration: string, access?: object): void {
+  execFileSync(
+    'docker',
+    [
+      'exec',
+      '--interactive',
+      '--env',
+      `VAUBAN_REPOSITORIES=${declaration}`,
+      ...(access ? ['--env', 'VAUBAN_ACCESS_FILE=/dev/stdin'] : []),
+      'scenarios-serve',
+      '/usr/local/bin/vauban',
+      'maintain',
+      '--apply-declaration',
+    ],
+    { input: access ? JSON.stringify(access) : '' },
+  );
 }
 
 /**

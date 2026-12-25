@@ -8,8 +8,8 @@ use vauban_identity_contract::{
 
 use super::{
     DeclaredMember, DeclaredRepository, FreshProofRequired, HeldSession, HeldToken,
-    IdentityStoreError, Principals, RepositoryDirectory, Tokens, arrivals::record_received,
-    fresh_session::refuse_unless_fresh,
+    IdentityStoreError, ListedServiceAccount, Principals, RepositoryDirectory, Tokens,
+    arrivals::record_received, fresh_session::refuse_unless_fresh,
 };
 use crate::domain::{
     ClientEcosystem, InvalidToken, PrincipalName, RepositoryShape, TokenKind, TokenName,
@@ -216,7 +216,7 @@ pub async fn service_accounts(
     principals: &impl Principals,
     authorisation: &impl Authorisation,
     caller: PrincipalId,
-) -> Result<Vec<PrincipalName>, TokenError> {
+) -> Result<Vec<ListedServiceAccount>, TokenError> {
     administering(authorisation, caller).await?;
     Ok(principals.services().await?)
 }

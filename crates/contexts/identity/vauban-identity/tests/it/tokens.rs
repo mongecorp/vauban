@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::{
-    DeclaredMember, DeclaredRepository, Holder, IdentityStoreError, LocalAuthorisation,
-    RepositoryDirectory, appoint_install_administrator, bootstrap_principal,
+    DeclaredMember, DeclaredRepository, DeclaredServiceAccounts, Holder, IdentityStoreError,
+    LocalAuthorisation, RepositoryDirectory, appoint_install_administrator, bootstrap_principal,
     declare_repository_grants,
 };
 use vauban_identity::domain::{
@@ -22,7 +22,8 @@ use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{self, SessionApi, TokensApi, TrustedProxies};
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresGrants, PostgresPrincipals, PostgresSessions, PostgresSignInThrottle, PostgresTokens,
+    PostgresDeclaredServiceAccounts, PostgresGrants, PostgresPrincipals, PostgresSessions,
+    PostgresSignInThrottle, PostgresTokens,
 };
 use vauban_identity_contract::{Action, Resource};
 
@@ -726,6 +727,43 @@ async fn a_token_s_secret_is_stored_only_as_a_hash() {
     .unwrap();
 
     assert_eq!(kept, 0);
+}
+
+/// What the list says of the service account `name`: its entry among those in use, if any, and
+/// whether it is named out of use.
+async fn listed(install: &Install, administrator: &str, name: &str) -> (Option<Value>, bool) {
+    let accounts = install
+        .send(Method::GET, "/api/service-accounts", administrator, None)
+        .await;
+    let named = |list: &str| accounts.body[list].as_array().expect("a list").clone();
+    let in_use = named("serviceAccounts")
+        .into_iter()
+        .find(|account| account["name"] == name);
+    (in_use, named("outOfUse").contains(&json!(name)))
+}
+
+#[tokio::test]
+async fn a_declared_service_account_is_listed_as_such_and_apart_once_out_of_use() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = format!("ci-{}", uuid::Uuid::now_v7().simple());
+    PostgresDeclaredServiceAccounts::new(install.pool.clone())
+        .declare(&name.parse().unwrap())
+        .await
+        .unwrap();
+    let (in_use, is_out_of_use) = listed(&install, &administrator, &name).await;
+    assert_eq!(
+        (&in_use.expect("listed")["isDeclared"], is_out_of_use),
+        (&json!(true), false)
+    );
+
+    sqlx::query("UPDATE principal SET state = 'ended' WHERE name = $1")
+        .bind(&name)
+        .execute(&install.pool)
+        .await
+        .unwrap();
+
+    assert_eq!(listed(&install, &administrator, &name).await, (None, true));
 }
 
 #[tokio::test]

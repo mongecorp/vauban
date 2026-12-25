@@ -53,10 +53,20 @@ pub trait Principals: Send + Sync {
         name: &PrincipalName,
     ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
 
-    /// The service accounts in use, by name.
+    /// The install's service accounts, by name: those in use, and those the declaration took out of
+    /// it.
     fn services(
         &self,
-    ) -> impl Future<Output = Result<Vec<PrincipalName>, IdentityStoreError>> + Send;
+    ) -> impl Future<Output = Result<Vec<ListedServiceAccount>, IdentityStoreError>> + Send;
+}
+
+/// A service account, and what the declaration has to say of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedServiceAccount {
+    pub name: PrincipalName,
+    /// Listed by the access declaration, now or before, and not kept by hand.
+    pub is_declared: bool,
+    pub is_in_use: bool,
 }
 
 /// A principal as the install's list names it.
