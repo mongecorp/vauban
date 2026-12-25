@@ -4,14 +4,17 @@
 - **Date:** 2026-12-25
 - **Walked:** in Chromium, by keyboard alone, in the light and the dark theme
 
-| Check                        | Light | Dark |
-| ---------------------------- | ----- | ---- |
-| Focus order follows the page | pass  | pass |
-| Visible focus on every stop  | pass  | pass |
-| No focus trap                | pass  | pass |
-| Every action reachable       | pass  | pass |
+| Check                         | Light | Dark       |
+| ----------------------------- | ----- | ---------- |
+| Focus order follows the page  | pass  | pass       |
+| Visible focus on every stop   | pass  | pass       |
+| No focus trap                 | pass  | pass       |
+| Every action reachable        | pass  | pass       |
+| Focus kept after every action | pass  | not walked |
 
 ## Focus order
+
+Walked with one service account, `ci`, holding one token, `deploy`.
 
 The same in both themes.
 
@@ -22,7 +25,6 @@ a “Supply”
 a “Settings”
 button “Jump to”
 button “Signed in as operator”
-a “Get started 0 of 5 steps done”
 a “Overview”
 a “Artefacts”
 a “Find affected”
@@ -32,9 +34,11 @@ a “Waivers 0 expiring soon”
 a “Repositories”
 a “Audit”
 a “Settings”
-main “Service accounts Principals that hold grants and tokens for ”
-input “service-account-name”
+main “Service accounts Principals that hold grants and tokens for automation”
+input “Name (required)”
 button “Create service account”
+button “Issue a token to ci”
+button “Revoke deploy…”
 left the page
 ```
 
@@ -45,11 +49,15 @@ left the page
 | ok     | Application: Supply · menu · first a “Supply” · left it 0× · Esc closes → button “Application: Supply”         |
 | ok     | Jump to · menu · first a “Overview” · left it 0× · Esc closes → button “Jump to”                               |
 | ok     | Signed in as operator · menu · first a “Get set up” · left it 0× · Esc closes → button “Signed in as operator” |
+| ok     | Revoke deploy… · dialog · first button “Cancel” · left it 0× · Esc closes → button “Revoke deploy…”            |
 
 ## Inline actions (light theme)
 
-| Result | Action → where focus lands                               |
-| ------ | -------------------------------------------------------- |
-| ok     | Create service account → button “Create service account” |
+| Result | Action → where focus lands · what is said                                                                                              |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| ok     | Create service account → button “Create service account”                                                                               |
+| ok     | Revoke deploy…, then Revoke → span “revoked 2026-12-25 · kept for audit · everything ci is granted” · said ["status: Revoked deploy."] |
+
+Issuing a token, walked by keyboard: "Issue a token to ci" opens the form with focus in "Token name (required)", then "Expires (required)", "Issue token" and "Cancel". Cancel returns focus to "Issue a token to ci". Issuing moves focus to "ci / deploy — shown once, here, now", with the token and "Copy the token" after it, and leaving the page asks first.
 
 **Result:** pass

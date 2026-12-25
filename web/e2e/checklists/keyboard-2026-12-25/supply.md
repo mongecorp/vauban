@@ -4,14 +4,17 @@
 - **Date:** 2026-12-25
 - **Walked:** in Chromium, by keyboard alone, in the light and the dark theme
 
-| Check                        | Light | Dark |
-| ---------------------------- | ----- | ---- |
-| Focus order follows the page | pass  | pass |
-| Visible focus on every stop  | pass  | pass |
-| No focus trap                | pass  | pass |
-| Every action reachable       | pass  | pass |
+| Check                         | Light | Dark       |
+| ----------------------------- | ----- | ---------- |
+| Focus order follows the page  | pass  | pass       |
+| Visible focus on every stop   | pass  | pass       |
+| No focus trap                 | pass  | pass       |
+| Every action reachable        | pass  | pass       |
+| Focus kept after every action | pass  | not walked |
 
 ## Focus order
+
+Walked on an install where Get started is done, so `/supply` answers with the Overview. On an install with nothing set up, it sends the person to Get started instead; that page is recorded in `supply-start.md`.
 
 The same in both themes.
 
@@ -21,7 +24,6 @@ button “Application: Supply”
 a “Supply”
 button “Jump to”
 button “Signed in as operator”
-a “Get started 0 of 5 steps done”
 a “Overview”
 a “Artefacts”
 a “Find affected”
@@ -31,14 +33,10 @@ a “Waivers 0 expiring soon”
 a “Repositories”
 a “Audit”
 a “Settings”
-main “Get started0 of 5○ 1 · Create a repository Declare one in th”
-button “Copy the repository declaration”
-button “Copy the docker login command”
-button “Copy the docker push command”
-a “Get set up”
-a “Artefacts”
-a “Policies”
-a “Repositories”
+main “Degraded: advisory feeds, for 13 hPulls and pushes are served, and art”
+button “Not now”
+a “Check the feeds”
+a “See them”
 left the page
 ```
 
@@ -49,5 +47,7 @@ left the page
 | ok     | Application: Supply · menu · first a “Supply” · left it 0× · Esc closes → button “Application: Supply”         |
 | ok     | Jump to · menu · first a “Overview” · left it 0× · Esc closes → button “Jump to”                               |
 | ok     | Signed in as operator · menu · first a “Get set up” · left it 0× · Esc closes → button “Signed in as operator” |
+
+The Overview showed a degraded feed with its "Not now", "Check the feeds" and "See them"; every stop past the chrome is one of these.
 
 **Result:** pass

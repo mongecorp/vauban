@@ -4,14 +4,17 @@
 - **Date:** 2026-12-25
 - **Walked:** in Chromium, by keyboard alone, in the light and the dark theme
 
-| Check                        | Light | Dark |
-| ---------------------------- | ----- | ---- |
-| Focus order follows the page | pass  | pass |
-| Visible focus on every stop  | pass  | pass |
-| No focus trap                | pass  | pass |
-| Every action reachable       | pass  | pass |
+| Check                         | Light | Dark       |
+| ----------------------------- | ----- | ---------- |
+| Focus order follows the page  | pass  | pass       |
+| Visible focus on every stop   | pass  | pass       |
+| No focus trap                 | pass  | pass       |
+| Every action reachable        | pass  | pass       |
+| Focus kept after every action | fail  | not walked |
 
 ## Focus order
+
+Walked on an install holding one waiver in force, on CVE-2023-42363 for every finding in `sr/app`. Its "Revoke the waiver of CVE-2023-42363 for every finding in sr/app" is reached first after the chrome. "Expires on" is typed in four parts, each a stop.
 
 The same in both themes.
 
@@ -21,7 +24,6 @@ button “Application: Supply”
 a “Supply”
 button “Jump to”
 button “Signed in as operator”
-a “Get started 0 of 5 steps done”
 a “Overview”
 a “Artefacts”
 a “Find affected”
@@ -31,11 +33,21 @@ a “Waivers 0 expiring soon”
 a “Repositories”
 a “Audit”
 a “Settings”
-main “Waivers The exceptions in force, those about to expire, and ”
+main “Waivers The exceptions in force, those about to expire, and those that”
+button “Revoke the waiver of CVE-2023-42363 for every finding in sr/app”
+select “Repository (required)”
+input “Advisory (required)”
+input “Artefact digest (required)”
+input “This finding only”
+input “Component purl (required)”
+textarea “Justification (required)”
+input “Expires on (required)”
+input “Expires on (required)”
+input “Expires on (required)”
+input “Expires on (required)”
+button “Review”
 left the page
 ```
-
-Nothing is reached past the page's chrome: the install walked held nothing for this page to show.
 
 ## Dialogs and menus (light theme)
 
@@ -47,8 +59,11 @@ Nothing is reached past the page's chrome: the install walked held nothing for t
 
 ## Inline actions (light theme)
 
-| Result | Action → where focus lands           |
-| ------ | ------------------------------------ |
-| ok     | Review → input “Advisory (required)” |
+| Result | Action → where focus lands · what is said                                          |
+| ------ | ---------------------------------------------------------------------------------- |
+| ok     | Review → input “Advisory (required)”                                               |
+| FAIL   | Revoke the waiver of CVE-2023-42363 for every finding in sr/app → (page) · said [] |
 
-**Result:** pass
+**Failure:** pressing the waiver's revoke removes it, and focus falls back to the page itself: the next Tab starts over at the top, and nothing is said.
+
+**Result:** fail
