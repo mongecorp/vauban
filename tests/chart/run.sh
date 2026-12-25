@@ -236,6 +236,8 @@ expect "pulls served unevaluated ask for a person" "$(rule VaubanPullsUnevaluate
 expect "the unevaluated alert reads policy's counter" \
   "$(rule VaubanPullsUnevaluated) | .expr | test(\"vauban_pulls_unevaluated_total\")" true
 expect "pulls refused because policy cannot be asked page" "$(rule VaubanPullsUnavailable) | .labels.severity" page
+expect "remote tags that keep failing to refresh ask for a person" \
+  "$(rule VaubanUpstreamTagsFailing) | .labels.severity" ticket
 expect "a full read cache never alerts" \
   'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.expr | test("evictions")) | .alert' ""
 expect "every alert points at its runbook line" \

@@ -90,7 +90,39 @@ VERIFY_KEY="${WORK}/release.pub" just release-verify "${signed}" > "${WORK}/sign
 echo "→ an artefact signed by anyone else is refused"
 refused "accepted signatures do not match threshold" stranger "${signed}"
 
+echo "→ a chart without a signed SBOM attached is refused"
+chart="$(publish charts/vauban)"
+SIGNING_KEY="${WORK}/release.key" just sign "${chart}" >> "${WORK}/signing.out" 2>&1
+SIGNING_KEY="${WORK}/release.key" just attest-provenance "${chart}" >> "${WORK}/signing.out" 2>&1
+refused "comes without an SBOM attached" release "${chart}"
+
+echo "→ a chart whose attached SBOM is unsigned is refused"
+oras() {
+  docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work --network host -v "${WORK}:/work" -w /work \
+    "$(just pulled oras)" "$@"
+}
+echo '{}' > "${WORK}/unsigned.cdx.json"
+oras attach --plain-http --artifact-type application/vnd.cyclonedx+json "${chart}" \
+  unsigned.cdx.json:application/vnd.cyclonedx+json >/dev/null
+refused "no signatures found" release "${chart}"
+
+echo "→ a chart comes with a signed SBOM naming the images it installs, by digest"
+chart="$(publish charts/named)"
+images="$(for name in vauban vauban-web; do echo "${name}@$(crane digest "$(publish "${name}")")"; done)"
+VAUBAN_REGISTRY="127.0.0.1:${PORT}" just chart-sbom v1 1.0.0 > "${WORK}/chart.cdx.json"
+SIGNING_KEY="${WORK}/release.key" just sign "${chart}" "sbom:${WORK}/chart.cdx.json" >> "${WORK}/signing.out" 2>&1 \
+  || { cat "${WORK}/signing.out" >&2; exit 1; }
+SIGNING_KEY="${WORK}/release.key" just attest-provenance "${chart}" >> "${WORK}/signing.out" 2>&1
+VERIFY_KEY="${WORK}/release.pub" just release-verify "${chart}" > "${WORK}/chart.out" 2>&1 \
+  || { cat "${WORK}/chart.out" >&2; echo "release-verify refused the chart" >&2; exit 1; }
+attached="$(oras discover --plain-http --format json --artifact-type application/vnd.cyclonedx+json "${chart}" |
+  jq -r '.referrers[0].digest')"
+layer="$(oras manifest fetch --plain-http "${chart%:*}@${attached}" | jq -r '.layers[0].digest')"
+named="$(oras blob fetch --plain-http --output - "${chart%:*}@${layer}" | jq -r '.components[] | "\(.name)@\(.version)"')"
+[[ "${named//"127.0.0.1:${PORT}/"/}" == "${images}" ]] ||
+  { echo "the chart's SBOM names ${named}, and not ${images}" >&2; exit 1; }
+
 echo "→ publishing and verifying use nothing deprecated"
-if grep -i "deprecated" "${WORK}/signing.out" "${WORK}/signed.out" >&2; then exit 1; fi
+if grep -i "deprecated" "${WORK}/signing.out" "${WORK}/signed.out" "${WORK}/chart.out" >&2; then exit 1; fi
 
 echo "✓ release artefacts verify offline, and only those sign published"

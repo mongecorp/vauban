@@ -17,7 +17,7 @@ use vauban_policy::infrastructure::postgres::{
 };
 use vauban_policy_contract::VerdictStates;
 use vauban_provenance::infrastructure::PostgresProvenance;
-use vauban_registry::application::{PackagePullThrough, UpstreamTagRefresh};
+use vauban_registry::application::{PackagePullThrough, TagRefreshes, UpstreamTagRefresh};
 use vauban_registry::contract::{ATTACHMENTS_WANTED, UPSTREAM_PACKUMENT_STALE, UPSTREAM_TAG_STALE};
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::attachments_wanted_events::AttachmentsWantedHandler;
@@ -203,6 +203,7 @@ pub fn subscribed(
     pool: &PgPool,
     custody: Arc<DurableStore>,
     audit: PostgresAudit,
+    tag_refreshes: Arc<TagRefreshes>,
     oci_upstream: &OciUpstreamSettings,
     npm_upstream: &NpmUpstreamSettings,
 ) -> Result<Worker, Box<dyn std::error::Error>> {
@@ -244,6 +245,7 @@ pub fn subscribed(
                 ),
                 verdicts: kept_verdicts(pool),
                 documents: StoredJsonDocuments(custody),
+                refreshes: tag_refreshes,
             },
         ),
     ))
