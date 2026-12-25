@@ -586,7 +586,7 @@ its commit in its `org.opencontainers.image.version` and `org.opencontainers.ima
 
 PostgreSQL is prepared as [Installing](#installing) shows, and the store's bucket exists. Every
 command reads its settings from the environment, so one file can serve them all. Docker takes each
-value as it is written, quotes included:
+value as it is written, quotes included. If the registry asks you to sign in, run `docker login ghcr.io` first:
 
 ```sh
 umask 077
@@ -774,7 +774,8 @@ Carry all it made to the other side: `vauban/`, `vauban-web/`, `charts/`, `trust
 advisories aren't signed, so compare what `sha256sum feeds/*/all.zip` says on both sides.
 
 **2. Fill your registry,** on the other side, signed in to it if it asks you to, and verify there what you
-carried:
+carried. If that registry is a Vauban, copy into a repository that doesn't enforce policy yet, read its
+enforcement preview, then turn enforcement on:
 
 ```sh
 VERSION=1.0.0-rc.1
@@ -1338,12 +1339,14 @@ A remote repository's tag follows its upstream. A pull by tag more than `VAUBAN_
 the upstream where the tag points now. Where it moved, `work` fetches the new image, and the tag moves
 onto it once it is judged, whatever the verdict: a pull then meets that verdict. While the image is
 still downloading or waiting for its verdict, and where Vauban gave up evaluating it, the tag stays,
-and the next interval looks again. For an index, `work` fetches and waits for the images it lists for
-each platform the remote held under the index before; where none was held, the tag moves at once. So
-a pull answers the image before for an interval or more after its upstream moved the tag. A tag its
-upstream no longer has stays where it is. An upstream that fails, or limits requests, is asked again
-an interval later, or when its `Retry-After` says if that is later; the tag stays meanwhile. Through a
-virtual repository, a tag follows the upstream of the member holding it.
+and the next interval looks again. A chart, a signature or anything else Vauban reads nothing inside is
+judged too: `work` asks for its verdict, and the tag moves at a later refresh. For an index, `work`
+fetches and waits for the images it lists for each platform the remote held under the index before, and,
+where the remote held one listed without a platform, for every one listed so; where none was held, the
+tag moves at once. So a pull answers the image before for an interval or more after its upstream moved
+the tag. A tag its upstream no longer has stays where it is. An upstream that fails, or limits requests,
+is asked again an interval later, or when its `Retry-After` says if that is later; the tag stays
+meanwhile. Through a virtual repository, a tag follows the upstream of the member holding it.
 
 The image a tag left stays held and pullable by its digest. Retention counts it as an untagged image,
 from when the remote first fetched it: it is out of the count while younger than
@@ -1623,8 +1626,9 @@ openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
 ```
 
 - **It reaches** everything the account is granted, and ends a year after Vauban first receives it.
-  Applying again never extends it, and says each time when it ends. One already issued to the account
-  in Settings is taken as it is, with its scope and its end.
+  Applying again never extends it, and says each time when it ends; **Settings › Service accounts** says
+  so too, and which token comes from the Secret. One already issued to the account in Settings is taken
+  as it is, with its scope and its end.
 - **To replace it,** change the Secret and apply again. The former token is accepted for 24 hours more,
   unless it ends sooner, so a cluster moves to the new one without a failed pull. Taking the `token`
   line out does the same to the token it declared.

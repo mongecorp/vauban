@@ -3828,6 +3828,8 @@ export interface components {
             expiresAt: string;
             /** Format: uuid */
             id: string;
+            /** @description Whether it is the one the access declaration takes from its account's Secret. */
+            isDeclared: boolean;
             /** @example personal */
             kind: string;
             name: string;
