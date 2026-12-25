@@ -1,6 +1,7 @@
 //! A remote's tag is trusted for an interval: past it, a pull by tag is answered from what the
 //! remote holds, and a worker asks the upstream, once, where the tag points now.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
@@ -10,16 +11,17 @@ use vauban_policy_contract::{
     DenialReference, Enforcement, HeldArtefact, PullDecision, PulledArtefact, Refusal, RefusalKind,
     VerdictState, VerdictStates, VerdictStatesUnavailable,
 };
-use vauban_registry::application::UpstreamTagRefresh;
 use vauban_registry::application::port::{
     JsonDocumentError, JsonDocuments, Manifests, ReadThrough, TagUpstream, TagUpstreamError,
 };
+use vauban_registry::application::{TagRefreshes, UpstreamTagRefresh};
 use vauban_registry::contract::UPSTREAM_TAG_STALE;
 use vauban_registry::domain::{TagName, Upstream};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_registry::infrastructure::upstream_tag_events::UpstreamTagStaleHandler;
 use vauban_storage::contract::Digest;
+use vauban_telemetry::Label;
 
 use crate::oci::{self, Accounted, Registry, Served};
 
@@ -89,16 +91,16 @@ async fn learnt(mirror: &Registry) -> Option<String> {
 }
 
 /// Has a worker handle the ask about `v1` of `mirror`, asking `upstream`.
-async fn delivered_to<U: TagUpstream>(mirror: &Registry, upstream: U) {
-    delivered_every(mirror, upstream, Some(INTERVAL)).await;
+async fn delivered_to<U: TagUpstream>(mirror: &Registry, upstream: U) -> Arc<TagRefreshes> {
+    delivered_every(mirror, upstream, Some(INTERVAL)).await
 }
 
 async fn delivered_every<U: TagUpstream>(
     mirror: &Registry,
     upstream: U,
     interval: Option<Duration>,
-) {
-    delivered_judging(mirror, upstream, interval, VerdictState::Pending).await;
+) -> Arc<TagRefreshes> {
+    delivered_judging(mirror, upstream, interval, VerdictState::Pending).await
 }
 
 /// Has a worker handle the ask about `v1` of `mirror`, asking `upstream` every `interval`, the
@@ -108,8 +110,8 @@ async fn delivered_judging<U: TagUpstream>(
     upstream: U,
     interval: Option<Duration>,
     judged: VerdictState,
-) {
-    delivered_judging_in(mirror, &mirror.name, upstream, interval, judged).await;
+) -> Arc<TagRefreshes> {
+    delivered_judging_in(mirror, &mirror.name, upstream, interval, judged).await
 }
 
 /// The same, for `v1` of `repository` in `mirror`.
@@ -119,7 +121,8 @@ async fn delivered_judging_in<U: TagUpstream>(
     upstream: U,
     interval: Option<Duration>,
     judged: VerdictState,
-) {
+) -> Arc<TagRefreshes> {
+    let refreshes = Arc::new(TagRefreshes::default());
     let pool = mirror.pool();
     let handler = UpstreamTagStaleHandler::new(
         PostgresRepositories::new(pool.clone()),
@@ -131,16 +134,18 @@ async fn delivered_judging_in<U: TagUpstream>(
             fetches: mirror.remote_fetches(),
             verdicts: Judged(judged),
             documents: mirror.documents(),
+            refreshes: refreshes.clone(),
         },
     );
     let stale = json!({ "repository": repository, "tag": "v1" });
     handler.handle(&stale).await.expect("the ask is handled");
+    refreshes
 }
 
 /// Has a worker handle the ask about `v1` of `mirror`, the image its upstream names judged
 /// `judged`.
-async fn delivered_judged(mirror: &Registry, judged: VerdictState) {
-    delivered_judging(mirror, HttpUpstream::new(), Some(INTERVAL), judged).await;
+async fn delivered_judged(mirror: &Registry, judged: VerdictState) -> Arc<TagRefreshes> {
+    delivered_judging(mirror, HttpUpstream::new(), Some(INTERVAL), judged).await
 }
 
 /// Refuses the pull of `digest`, as policy would a non-compliant image, and serves every other.
@@ -258,8 +263,11 @@ async fn mirrored_index(platforms_held: &[&str]) -> (Served, Registry, Indexed) 
 }
 
 /// Has a worker handle the ask about `v1` of `mirror`, judging each image as `judged` says.
-async fn delivered_judging_each(mirror: &Registry, judged: Vec<(String, VerdictState)>) {
-    delivered_reading(mirror, judged, mirror.documents()).await;
+async fn delivered_judging_each(
+    mirror: &Registry,
+    judged: Vec<(String, VerdictState)>,
+) -> Arc<TagRefreshes> {
+    delivered_reading(mirror, judged, mirror.documents()).await
 }
 
 /// The same, reading what an index lists from `documents`.
@@ -267,7 +275,8 @@ async fn delivered_reading(
     mirror: &Registry,
     judged: Vec<(String, VerdictState)>,
     documents: impl JsonDocuments + 'static,
-) {
+) -> Arc<TagRefreshes> {
+    let refreshes = Arc::new(TagRefreshes::default());
     let pool = mirror.pool();
     let handler = UpstreamTagStaleHandler::new(
         PostgresRepositories::new(pool.clone()),
@@ -279,10 +288,12 @@ async fn delivered_reading(
             fetches: mirror.remote_fetches(),
             verdicts: JudgedEach(judged),
             documents,
+            refreshes: refreshes.clone(),
         },
     );
     let stale = json!({ "repository": mirror.name, "tag": "v1" });
     handler.handle(&stale).await.expect("the ask is handled");
+    refreshes
 }
 
 /// The documents `mirror` holds, the one under `digest` unreadable.
@@ -1113,4 +1124,105 @@ async fn keeps_the_image_a_tag_left_in_a_place_the_tagged_ones_leave() {
     mirror.apply_retention().await;
 
     assert_eq!(expired(&mirror), Vec::<String>::new());
+}
+
+/// The outcomes `refreshes` counted, each with how many times.
+fn counted(refreshes: &TagRefreshes) -> Vec<(&'static str, f64)> {
+    let samples = refreshes.samples().into_iter();
+    samples
+        .filter(|sample| sample.value > 0.0)
+        .flat_map(|sample| {
+            let outcome = sample.labels.into_iter();
+            outcome
+                .filter(|(label, _)| *label == Label::Outcome)
+                .map(move |(_, outcome)| (outcome, sample.value))
+        })
+        .collect()
+}
+
+/// An upstream that no longer has the tag.
+struct WithoutTheTag;
+
+impl TagUpstream for WithoutTheTag {
+    async fn points_to(
+        &self,
+        _: &Upstream,
+        _: &TagName,
+    ) -> Result<Option<Digest>, TagUpstreamError> {
+        Ok(None)
+    }
+}
+
+/// `mirror`'s upstream moved `v1`, and the remote was asked about it past the interval.
+async fn moved_upstream() -> (Registry, Served) {
+    let (upstream, mirror, served, _) = mirrored().await;
+    upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    (mirror, served)
+}
+
+#[tokio::test]
+async fn counts_a_refresh_that_found_the_tag_where_it_was_as_unchanged() {
+    let (_, mirror, _served, _) = mirrored().await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    let refreshes = delivered_to(&mirror, HttpUpstream::new()).await;
+
+    assert_eq!(counted(&refreshes), vec![("unchanged", 1.0)]);
+}
+
+#[tokio::test]
+async fn counts_a_refresh_that_moved_the_tag_as_moved() {
+    let (mirror, _served) = moved_upstream().await;
+
+    let refreshes = delivered_judged(&mirror, VerdictState::Compliant).await;
+
+    assert_eq!(counted(&refreshes), vec![("moved", 1.0)]);
+}
+
+#[tokio::test]
+async fn counts_a_refresh_waiting_for_the_verdict_of_the_new_image_as_waiting() {
+    let (mirror, _served) = moved_upstream().await;
+
+    let refreshes = delivered_judged(&mirror, VerdictState::Pending).await;
+
+    assert_eq!(counted(&refreshes), vec![("waiting", 1.0)]);
+}
+
+#[tokio::test]
+async fn counts_a_tag_its_upstream_no_longer_has_as_gone() {
+    let (_, mirror, _served, _) = mirrored().await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    let refreshes = delivered_to(&mirror, WithoutTheTag).await;
+
+    assert_eq!(counted(&refreshes), vec![("gone", 1.0)]);
+}
+
+#[tokio::test]
+async fn counts_an_upstream_that_fails_as_failed() {
+    let (_, mirror, _served, _) = mirrored().await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    let refreshes = delivered_to(&mirror, Failing::default()).await;
+
+    assert_eq!(counted(&refreshes), vec![("failed", 1.0)]);
+}
+
+#[tokio::test]
+async fn counts_an_upstream_that_limits_requests_as_limited() {
+    let (_, mirror, _served, _) = mirrored().await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    let limiting = Limiting {
+        retry_after: Duration::from_secs(60),
+    };
+
+    let refreshes = delivered_to(&mirror, limiting).await;
+
+    assert_eq!(counted(&refreshes), vec![("limited", 1.0)]);
 }
