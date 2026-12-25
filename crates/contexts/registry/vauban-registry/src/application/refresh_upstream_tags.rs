@@ -3,20 +3,26 @@
 
 use std::time::Duration;
 
+use futures_util::future::join_all;
 use time::OffsetDateTime;
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates};
 use vauban_storage::contract::Digest;
 
 use super::port::{
-    AuditTrail, Manifests, ManifestsError, MissingManifests, Repositories, TagUpstream,
-    TagUpstreamError,
+    AuditTrail, JsonDocuments, Manifests, ManifestsError, MissingManifests, Repositories,
+    TagUpstream, TagUpstreamError,
 };
+use super::promoted_images::IndexDocument;
 use super::pull_through_package::record;
-use crate::domain::{Repository, TagName};
+use crate::domain::{LARGEST_MANIFEST, ListedManifest, Repository, RepositoryName, TagName};
 
 /// How long a worker holds a claim on a tag before another may take it over; longer than any
 /// answer of an upstream takes.
 const REFRESH_LEASE: Duration = Duration::from_secs(5 * 60);
+
+/// How long a worker waits for an image a tag moves onto, so that a slow one holds up no other
+/// delivery; its fetch goes on, and the next interval finds it held.
+const LONGEST_FETCH: Duration = Duration::from_secs(10);
 
 /// Asks a worker to ask the upstream of `repository` where the tag `reference` points, once per
 /// `interval`; never by digest, for a repository that is not a remote, nor an immutable one, nor
@@ -45,15 +51,22 @@ pub async fn ask_tag_refresh(
 }
 
 /// The upstreams a remote's tags are asked of, how long an answer is trusted, never asked when
-/// none, and where the image a tag moves onto is fetched and its verdict read.
-pub struct UpstreamTagRefresh<U, F, V> {
+/// none, and where the image a tag moves onto is fetched, read and its verdict read.
+pub struct UpstreamTagRefresh<U, F, V, D> {
     pub upstream: U,
     pub interval: Option<Duration>,
     pub fetches: F,
     pub verdicts: V,
+    pub documents: D,
 }
 
-impl<U: TagUpstream, F: MissingManifests, V: VerdictStates> UpstreamTagRefresh<U, F, V> {
+impl<U, F, V, D> UpstreamTagRefresh<U, F, V, D>
+where
+    U: TagUpstream,
+    F: MissingManifests,
+    V: VerdictStates,
+    D: JsonDocuments,
+{
     /// Asks the upstream of `repository` where `tag` points now, unless it was asked within the
     /// interval or another worker is asking it, and keeps the answer. A tag the upstream moved
     /// follows it once a verdict is kept for the image it now names, refused or not; until then it
@@ -116,7 +129,8 @@ impl<U: TagUpstream, F: MissingManifests, V: VerdictStates> UpstreamTagRefresh<U
     }
 
     /// Moves `tag` from the image held onto the one its upstream now names, once fetched and
-    /// judged in `repository`.
+    /// judging has finished with it; for an index, with the image it lists for each platform
+    /// `repository` held under the index before, fetched first.
     async fn follow(
         &self,
         manifests: &impl Manifests,
@@ -126,13 +140,28 @@ impl<U: TagUpstream, F: MissingManifests, V: VerdictStates> UpstreamTagRefresh<U
         (held, points): (&Digest, &Digest),
     ) -> Result<(), ManifestsError> {
         let name = repository.name();
-        if let Err(error) = self.fetches.fetch(name, points).await {
-            tracing::warn!(%error, repository = %name, %tag, upstream = %points, "the image an upstream tag names could not be fetched; the tag stays");
+        if !self
+            .are_fetched(name, tag, std::slice::from_ref(points))
+            .await
+        {
             return Ok(());
         }
-        if !self.is_judged(repository, points).await {
-            tracing::info!(repository = %name, %tag, upstream = %points, "the image an upstream tag names is not judged yet; the tag stays");
+        let Some(awaited) = self.awaited(manifests, name, held, points).await? else {
             return Ok(());
+        };
+        let listed: Vec<Digest> = awaited
+            .iter()
+            .filter(|image| *image != points)
+            .cloned()
+            .collect();
+        if !self.are_fetched(name, tag, &listed).await {
+            return Ok(());
+        }
+        for image in &awaited {
+            if !self.is_judged(repository, image).await {
+                tracing::info!(repository = %name, %tag, image = %image, "an image an upstream tag names is not judged yet; the tag stays");
+                return Ok(());
+            }
         }
         if manifests.move_tag(name, tag, held, points).await? {
             trail.tag_followed_upstream(repository, tag, points).await;
@@ -140,7 +169,83 @@ impl<U: TagUpstream, F: MissingManifests, V: VerdictStates> UpstreamTagRefresh<U
         Ok(())
     }
 
-    /// Whether a verdict is kept for `digest` in `repository`, whatever it says.
+    /// Whether `images` are all held in `name`, fetched together within [`LONGEST_FETCH`]; those
+    /// still coming are looked at again the next interval.
+    async fn are_fetched(&self, name: &RepositoryName, tag: &TagName, images: &[Digest]) -> bool {
+        let fetches = join_all(images.iter().map(|image| self.fetches.fetch(name, image)));
+        let Ok(fetched) = tokio::time::timeout(LONGEST_FETCH, fetches).await else {
+            tracing::info!(repository = %name, %tag, "images an upstream tag names are still being fetched; the tag stays");
+            return false;
+        };
+        let mut are_fetched = true;
+        for (image, fetched) in images.iter().zip(fetched) {
+            if let Err(error) = fetched {
+                tracing::warn!(%error, repository = %name, %tag, image = %image, "an image an upstream tag names could not be fetched; the tag stays");
+                are_fetched = false;
+            }
+        }
+        are_fetched
+    }
+
+    /// What must be judged before the tag moves from `held` onto `points`: `points` itself, or for
+    /// an index the image it lists for each platform held under `held`; none when unreadable.
+    async fn awaited(
+        &self,
+        manifests: &impl Manifests,
+        name: &RepositoryName,
+        held: &Digest,
+        points: &Digest,
+    ) -> Result<Option<Vec<Digest>>, ManifestsError> {
+        let Some(listed) = self.listed(points).await else {
+            return Ok(None);
+        };
+        if listed.is_empty() {
+            return Ok(Some(vec![points.clone()]));
+        }
+        let Some(listed_before) = self.listed(held).await else {
+            return Ok(None);
+        };
+        let mut awaited = Vec::new();
+        for before in listed_before {
+            if manifests.kept(name, &before.digest).await?.is_none() {
+                continue;
+            }
+            for now in listed
+                .iter()
+                .filter(|now| is_for_the_same_platform(now, &before))
+            {
+                if !awaited.contains(&now.digest) {
+                    awaited.push(now.digest.clone());
+                }
+            }
+        }
+        Ok(Some(awaited))
+    }
+
+    /// The images the index under `digest` lists for a platform, its attestations left out; empty
+    /// for what is no index, none when it cannot be read.
+    async fn listed(&self, digest: &Digest) -> Option<Vec<ListedManifest>> {
+        let read = self.documents.read(digest, LARGEST_MANIFEST).await;
+        let bytes = match read {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Some(Vec::new()),
+            Err(error) => {
+                tracing::warn!(%error, image = %digest, "an image an upstream tag names could not be read");
+                return None;
+            }
+        };
+        let Ok(index) = serde_json::from_slice::<IndexDocument>(&bytes) else {
+            return Some(Vec::new());
+        };
+        let entries = index.manifests.iter();
+        let listed = entries
+            .filter(|entry| !entry.is_marked_as_attestation())
+            .filter_map(|entry| entry.listed().ok())
+            .filter(|listed| listed.platform.is_some());
+        Some(listed.collect())
+    }
+
+    /// Whether judging has finished with `digest` in `repository`, whatever it found.
     async fn is_judged(&self, repository: &Repository, digest: &Digest) -> bool {
         let held = HeldArtefact {
             repository: repository.name().to_string(),
@@ -150,12 +255,23 @@ impl<U: TagUpstream, F: MissingManifests, V: VerdictStates> UpstreamTagRefresh<U
         match self.verdicts.of(&[held]).await {
             Ok(states) => matches!(
                 states.first(),
-                Some(VerdictState::Compliant | VerdictState::NonCompliant)
+                Some(
+                    VerdictState::Compliant
+                        | VerdictState::NonCompliant
+                        | VerdictState::Unevaluable
+                )
             ),
             Err(error) => {
                 tracing::warn!(%error, "the verdict of an image an upstream tag names could not be read");
                 false
             }
         }
+    }
+}
+
+fn is_for_the_same_platform(now: &ListedManifest, before: &ListedManifest) -> bool {
+    match (&now.platform, &before.platform) {
+        (Some(now), Some(before)) => now.is_the_same_as(before),
+        _ => false,
     }
 }

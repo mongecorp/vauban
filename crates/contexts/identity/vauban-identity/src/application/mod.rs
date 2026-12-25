@@ -73,17 +73,18 @@ pub use password_resets::{
     reset_password, withdraw_reset_link,
 };
 pub use port::{
-    AuditNames, AuditRecords, BreachedPasswords, DeclaredMember, DeclaredRepository, EnrolledAs,
-    EnrolledTotp, Enrolment, EnrolmentOutcome, Filing, Grants, HeldCredential, HeldPasskey,
-    HeldPasskeyCeremony, HeldPendingSession, HeldProviderSignIn, HeldSession, HeldToken,
-    IdentityProvider, IdentityStoreError, InstallGrantChange, InstallGrantChanges, Invitations,
-    KeptRecord, ListedPrincipal, LiveToken, OpenInvitation, OpenReset, PasskeyCeremonies,
-    PasskeyCeremonyKind, Passkeys, PasswordResets, Passwords, PasswordsBusy, PendingInvitation,
-    PendingRequest, PendingReset, PendingSessions, PersonAccess, PrincipalDirectory, Principals,
-    ProviderCreation, ProviderError, ProviderPrincipal, ProviderPrincipals, ProviderSignIns,
-    ReEnrolment, RecordFilter, RecordPlace, RecordTarget, RecoveryCodes, RepositoryDirectory,
-    SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, SecondStepProof, Sessions,
-    SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
+    AuditNames, AuditRecords, AwaitedGrant, BreachedPasswords, DeclaredMember, DeclaredRepository,
+    EnrolledAs, EnrolledTotp, Enrolment, EnrolmentOutcome, Filing, Grants, HeldCredential,
+    HeldPasskey, HeldPasskeyCeremony, HeldPendingSession, HeldProviderSignIn, HeldSession,
+    HeldToken, IdentityProvider, IdentityStoreError, InstallGrantChange, InstallGrantChanges,
+    Invitations, KeptRecord, ListedPrincipal, LiveToken, OpenInvitation, OpenReset,
+    PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, PasswordResets, Passwords, PasswordsBusy,
+    PendingInvitation, PendingRequest, PendingReset, PendingSessions, PersonAccess,
+    PrincipalDirectory, Principals, ProviderCreation, ProviderError, ProviderPrincipal,
+    ProviderPrincipals, ProviderSignIns, ReEnrolment, RecordFilter, RecordPlace, RecordTarget,
+    RecoveryCodes, RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch,
+    SecondFactorReset, SecondStepProof, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens,
+    TotpFactors,
 };
 pub use principal_listing::{
     PRINCIPALS_PAGE, PrincipalListingError, PrincipalPage, list_principals,
@@ -114,8 +115,9 @@ pub use sign_in::{
     SecondFactors, SignInAttempt, SignInError, SignInStep, SignedIn, forget_quiet_attempts, sign_in,
 };
 pub use sign_up::{
-    SignUpAdministrationError, SignUpError, SignUpRequest, approve_sign_up, decline_sign_up,
-    forget_expired_sign_up_requests, request_sign_up, sign_up_requests, switch_sign_up,
+    GrantedRepository, RequestUnderReview, SignUpAdministrationError, SignUpError, SignUpRequest,
+    approve_sign_up, decline_sign_up, forget_expired_sign_up_requests, request_sign_up,
+    sign_up_requests, switch_sign_up,
 };
 pub use tokens::{
     MintedToken, Reachable, ServiceTokens, TokenError, TokenRequest, create_service_account,

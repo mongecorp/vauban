@@ -6,6 +6,7 @@ use std::io::Write;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
+use sha2::{Digest as _, Sha256};
 use tempfile::NamedTempFile;
 use time::OffsetDateTime;
 use vauban_policy::application::port::Policies;
@@ -410,4 +411,123 @@ async fn a_signed_chart_with_its_signed_sbom_is_pulled_where_its_components_must
         .registry
         .asks("GET", &format!("/v2/{RELEASED}/manifests/1.0"), IMAGE, b"");
     assert_eq!(pulled.status, 200, "{}", pulled.body);
+}
+
+const SIMPLE_SIGNING: &str = "application/vnd.dev.cosign.simplesigning.v1+json";
+
+fn digest_of(content: &[u8]) -> String {
+    let hex: String = Sha256::digest(content)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("sha256:{hex}")
+}
+
+/// Pushes into [`BUILT`], under `image`'s signature tag, a signature `work` owes a reading it does
+/// not come to by itself.
+async fn signature_not_read_yet(registry: &ServedRegistry, image: &str) -> String {
+    let layer = b"signed by nobody";
+    let config = b"{}";
+    let signature = json!({
+        "schemaVersion": 2, "mediaType": IMAGE,
+        "config": {
+            "mediaType": "application/vnd.oci.image.config.v1+json",
+            "digest": registry.uploads(BUILT, config), "size": config.len(),
+        },
+        "layers": [{
+            "mediaType": SIMPLE_SIGNING,
+            "digest": registry.uploads(BUILT, layer), "size": layer.len(),
+        }],
+    })
+    .to_string();
+    let path = format!("/v2/{BUILT}/manifests/{}", signature_tag(image));
+    let pushed = registry.asks("PUT", &path, IMAGE, signature.as_bytes());
+    assert_eq!(pushed.status, 201, "{}", pushed.body);
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'artefact.ingested', $2, now() + interval '1 hour')",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(json!({ "repository": BUILT, "digest": digest_of(signature.as_bytes()), "media_type": IMAGE }))
+    .execute(&registry.database.pool().await)
+    .await
+    .expect("a reading is owed");
+    digest_of(signature.as_bytes())
+}
+
+/// What promoting `image` from [`BUILT`] to [`RELEASED`] is answered, asked once.
+fn asked_to_promote(registry: &ServedRegistry, image: &str) -> Answer {
+    let promotion = json!({ "source": BUILT, "target": RELEASED, "digest": image, "tag": "1.0" });
+    registry.asks(
+        "POST",
+        "/api/promotions",
+        "application/json",
+        promotion.to_string().as_bytes(),
+    )
+}
+
+#[tokio::test]
+async fn a_promotion_refused_as_unsigned_is_told_to_ask_later_once_a_signature_is_pushed_and_not_read()
+ {
+    let signing = requiring_a_signature_in_released().await;
+    let (chart, _) = refused_then_signed(&signing).await;
+
+    let answer = asked_to_promote(&signing.registry, &chart);
+
+    assert_eq!(
+        (answer.status, answer.json()["reason"].clone()),
+        (403, json!("attachments-not-read")),
+        "{}",
+        answer.body
+    );
+}
+
+/// A chart refused as unsigned where it is promoted, then given a signature not read yet.
+async fn refused_then_signed(signing: &RequiringASignature) -> (String, String) {
+    let chart = built_chart(&signing.registry);
+    let unsigned = asked_to_promote(&signing.registry, &chart);
+    assert_eq!(unsigned.status, 403, "{}", unsigned.body);
+    let signature = signature_not_read_yet(&signing.registry, &chart).await;
+    (chart, signature)
+}
+
+#[tokio::test]
+async fn a_promotion_is_refused_as_unsigned_again_once_the_reading_of_its_signature_is_given_up() {
+    let signing = requiring_a_signature_in_released().await;
+    let (chart, signature) = refused_then_signed(&signing).await;
+    let pool = signing.registry.database.pool().await;
+    for given_up in [
+        "UPDATE outbox SET parked_at = now() WHERE payload ->> 'digest' = $1",
+        "UPDATE outbox_delivery SET parked_at = now()
+          WHERE event_id IN (SELECT id FROM outbox WHERE payload ->> 'digest' = $1)",
+    ] {
+        sqlx::query(given_up)
+            .bind(&signature)
+            .execute(&pool)
+            .await
+            .expect("the reading is given up");
+    }
+
+    let answer = asked_to_promote(&signing.registry, &chart);
+
+    assert_eq!(
+        (answer.status, answer.json()["rule"].clone()),
+        (403, json!("signed")),
+        "{}",
+        answer.body
+    );
+}
+
+#[tokio::test]
+async fn a_signed_chart_is_promoted_while_something_else_attached_to_it_is_not_read_yet() {
+    let signing = requiring_a_signature_in_released().await;
+    let chart = built_chart(&signing.registry);
+    signed_in_built(&signing, &chart).await;
+    let promoted_once = asked_to_promote(&signing.registry, &chart);
+    assert_eq!(promoted_once.status, 201, "{}", promoted_once.body);
+    signature_not_read_yet(&signing.registry, &chart).await;
+
+    let answer = asked_to_promote(&signing.registry, &chart);
+
+    assert_eq!(answer.status, 201, "{}", answer.body);
 }
