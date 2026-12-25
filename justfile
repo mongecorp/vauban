@@ -354,6 +354,7 @@ web-check image:
 # Every image the build and the gates pull, pinned where Dependabot bumps it.
 images-test:
     ./tests/images/run.sh
+    ./tests/pulled/run.sh
 
 # Signs a published artefact keyless as this workflow, with its CycloneDX SBOM.
 sign artefact source=("registry:" + artefact):
@@ -368,9 +369,9 @@ sign artefact source=("registry:" + artefact):
         ${RELEASE_PLAIN_HTTP:+-e SYFT_REGISTRY_INSECURE_USE_HTTP=true} "$@"
     }
     artefact="{{ artefact }}"
-    oras=$({{ just_executable() }} image oras)
-    syft=$({{ just_executable() }} image syft)
-    cosign=$({{ just_executable() }} image cosign)
+    oras=$({{ just_executable() }} pulled oras)
+    syft=$({{ just_executable() }} pulled syft)
+    cosign=$({{ just_executable() }} pulled cosign)
     subject="${artefact%:*}@$(run "$oras" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
     run "$syft" scan "{{ source }}" -q -o cyclonedx-json=/work/sbom.json
     signed=(--yes ${SIGNING_KEY:+--key signing.key --signing-config signing-config.json})
@@ -391,8 +392,8 @@ attest-provenance artefact:
         -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN -e COSIGN_PASSWORD "$@"
     }
     artefact="{{ artefact }}"
-    oras=$({{ just_executable() }} image oras)
-    cosign=$({{ just_executable() }} image cosign)
+    oras=$({{ just_executable() }} pulled oras)
+    cosign=$({{ just_executable() }} pulled cosign)
     subject="${artefact%:*}@$(run "$oras" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
     jq -n --arg server "$GITHUB_SERVER_URL" --arg repository "$GITHUB_REPOSITORY" \
       --arg ref "$GITHUB_REF" --arg sha "$GITHUB_SHA" --arg event "$GITHUB_EVENT_NAME" \
@@ -662,15 +663,32 @@ hooks:
 
 up: hooks && migrate
     ./deploy/local/postgres/certificates.sh
+    {{ just_executable() }} pulled postgres
+    {{ just_executable() }} pulled garage
     docker compose -f deploy/local/compose.yaml up -d --wait
     ./deploy/local/garage-bootstrap.sh
 
 migrate:
     cargo run --bin vauban -- migrate
 
-# An image the gates or the release run, as `name:tag@sha256:…`.
+# An image the gates, the release or the local services run, as `name:tag@sha256:…`.
 image name:
-    @sed -n '/^  {{ name }}:$/,/^    image: /s/^    image: //p' deploy/ci/compose.yaml | grep .
+    @sed -n '/^  {{ name }}:$/,/^    image: /s/^    image: //p' deploy/ci/compose.yaml deploy/local/compose.yaml | grep .
+
+# The same, once it is held here: pulled if it is not, again when the registry cuts the connection.
+pulled name:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    image=$({{ just_executable() }} image "{{ name }}")
+    for wait in 2 5 10 20 0; do
+      if docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null; then
+        echo "$image"
+        exit 0
+      fi
+      sleep "$wait"
+    done
+    echo "$image could not be pulled in five tries" >&2
+    exit 1
 
 pg-floor:
     @{{ just_executable() }} image postgres-floor | sed -E 's/.*:([0-9]+)-alpine@.*/\1/'

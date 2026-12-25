@@ -998,6 +998,7 @@ describe('Artefact', () => {
               feed: 'osv',
               fixedVersion: '3.0.13-1',
               isVersionCompared: true,
+              isFeedSynced: true,
             },
             {
               advisory: 'CVE-2026-5678',
@@ -1005,6 +1006,7 @@ describe('Artefact', () => {
               path: 'var/lib/dpkg/status',
               feed: 'osv',
               isVersionCompared: true,
+              isFeedSynced: true,
             },
           ],
         },
@@ -1024,6 +1026,7 @@ describe('Artefact', () => {
       path: 'lib/apk/db/installed',
       feed: 'Alpine',
       isVersionCompared: true,
+      isFeedSynced: true,
     };
     const fixture = await read({ findings: FINDINGS }, [[FINDINGS.href, { findings: [about] }]]);
 
@@ -1049,6 +1052,7 @@ describe('Artefact', () => {
               path: 'var/lib/dpkg/status',
               feed: 'osv',
               isVersionCompared: true,
+              isFeedSynced: true,
             },
             {
               advisory: 'CVE-2026-5678',
@@ -1058,6 +1062,7 @@ describe('Artefact', () => {
               path: 'var/lib/dpkg/status',
               feed: 'osv',
               isVersionCompared: true,
+              isFeedSynced: true,
             },
           ],
         },
@@ -1082,6 +1087,7 @@ describe('Artefact', () => {
               path: 'var/lib/dpkg/status',
               feed: 'osv',
               isVersionCompared: true,
+              isFeedSynced: true,
             },
           ],
         },
@@ -1103,6 +1109,7 @@ describe('Artefact', () => {
               path: 'var/lib/dpkg/status',
               feed: 'osv',
               isVersionCompared: false,
+              isFeedSynced: true,
             },
           ],
         },
@@ -1111,6 +1118,22 @@ describe('Artefact', () => {
 
     expect(panel(fixture, 'Findings')).toContain(
       'Its version could not be compared with the advisory, so it may be affected',
+    );
+  });
+
+  it('says of a finding known from a feed no longer synced that nothing updates it', async () => {
+    const known = {
+      advisory: 'DEBIAN-CVE-2026-1234',
+      component: 'pkg:deb/debian/openssl@3.0.9-1',
+      path: 'var/lib/dpkg/status',
+      feed: 'Debian',
+      isVersionCompared: true,
+      isFeedSynced: false,
+    };
+    const fixture = await read({ findings: FINDINGS }, [[FINDINGS.href, { findings: [known] }]]);
+
+    expect(panel(fixture, 'Findings')).toContain(
+      'Known from Debian, a feed no longer synced: it still counts in the verdict, and nothing updates it.',
     );
   });
 

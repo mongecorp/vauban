@@ -525,7 +525,7 @@ fn verdict_text(verdict: Option<VerdictState>) -> &'static str {
     match verdict {
         VerdictState::Compliant => "compliant",
         VerdictState::NonCompliant => "non-compliant",
-        VerdictState::Unevaluable => "unevaluable",
+        VerdictState::Unevaluable | VerdictState::GivenUp => "unevaluable",
         VerdictState::Pending => "pending",
         VerdictState::Attached => "attached",
     }

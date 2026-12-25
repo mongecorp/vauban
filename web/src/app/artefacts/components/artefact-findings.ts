@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, input, LOCALE_ID } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
+import { noLongerSyncedSaid } from '@shared/feed';
 import { scoreSaid } from '@shared/score';
 import { severitySaid } from '@shared/severity';
 import { isPartlyUncompared, noFindingSaid, uncomparedSaid } from '../comparison';
@@ -37,6 +38,9 @@ type FindingView = components['schemas']['FindingView'];
                 >
               }
             </div>
+            @if (!finding.isFeedSynced) {
+              <p class="text-muted-foreground text-xs">{{ noLongerSyncedSaid(finding.feed) }}</p>
+            }
             <p class="font-mono text-xs break-all">{{ finding.component }}</p>
             @if (!finding.isVersionCompared) {
               <p i18n>Its version could not be compared with the advisory, so it may be affected</p>
@@ -80,6 +84,7 @@ export class ArtefactFindings {
   /** The advisory set the findings are read under, when the frame names it. */
   public readonly asOf = input<number>();
 
+  protected readonly noLongerSyncedSaid = noLongerSyncedSaid;
   protected readonly scoreSaid = scoreSaid;
   protected readonly severitySaid = severitySaid;
   protected readonly noFindingSaid = noFindingSaid;

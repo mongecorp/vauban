@@ -254,7 +254,7 @@ describe('Overview', () => {
     expect(signals(fixture)[0]).toContain('⚠ 4 pulls refused since yesterday');
   });
 
-  it('says when no feed has synced yet', async () => {
+  it('says when no feed is synced', async () => {
     await served({ overview: OVERVIEW });
 
     const fixture = await opened({
@@ -264,7 +264,7 @@ describe('Overview', () => {
       },
     });
 
-    expect(signals(fixture)[0]).toBe('⚠ No advisory feed has synced yet Check the feeds');
+    expect(signals(fixture)[0]).toBe('⚠ No feed keeps the advisories up to date Check the feeds');
   });
 
   it('lists what changed since yesterday, verdict changes first, each with its sign and where it is resolved', async () => {

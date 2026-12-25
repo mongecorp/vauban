@@ -76,11 +76,13 @@ fn billing_parent(n: u128, repository: &str) -> Placement {
     }
 }
 
-/// Non-compliant for the digests given, pending for every other; records each batch asked.
+/// Non-compliant or given up for the digests given, pending for every other; records each batch
+/// asked.
 #[derive(Clone, Default)]
 struct Judging {
     non_compliant: Vec<String>,
     attached: Vec<String>,
+    given_up: Vec<String>,
     asked: Arc<Mutex<Vec<usize>>>,
 }
 
@@ -141,11 +143,14 @@ impl VerdictStates for Judging {
             .iter()
             .map(|held| {
                 if self.attached.contains(&held.digest) {
-                    VerdictState::Attached
-                } else if self.non_compliant.contains(&held.digest) {
-                    VerdictState::NonCompliant
-                } else {
-                    VerdictState::Pending
+                    return VerdictState::Attached;
+                }
+                if self.non_compliant.contains(&held.digest) {
+                    return VerdictState::NonCompliant;
+                }
+                match self.given_up.contains(&held.digest) {
+                    true => VerdictState::GivenUp,
+                    false => VerdictState::Pending,
                 }
             })
             .collect())
@@ -1343,6 +1348,29 @@ async fn lists_only_the_artefacts_whose_verdict_is_the_one_asked() {
             &listed["artefacts"][0]["verdict"]
         ),
         (Some(1), &json!("non-compliant"))
+    );
+}
+
+#[tokio::test]
+async fn lists_an_artefact_whose_evaluation_was_given_up_as_unevaluable() {
+    let judging = Judging {
+        given_up: vec![digest_pushed(1)],
+        ..Judging::default()
+    };
+
+    let listed = list_judged(
+        pushed_one_a_minute(3),
+        judging,
+        "/api/artefacts?verdict=unevaluable",
+    )
+    .await;
+
+    assert_eq!(
+        (
+            listed["artefacts"].as_array().map(Vec::len),
+            &listed["artefacts"][0]["verdict"]
+        ),
+        (Some(1), &json!("unevaluable"))
     );
 }
 

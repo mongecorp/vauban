@@ -22,7 +22,8 @@ use vauban_registry::contract::{ArtefactHoldings, ReadableAuthorities};
 use super::advisory_feeds::{caller, instant, problem};
 use super::affected::AFFECTED;
 use crate::application::port::{
-    FindingsAccess, FindingsRegister, RegisterCursor, RegisterFilter, RegisterTotal,
+    FeedsNoLongerSynced, FindingsAccess, FindingsRegister, RegisterCursor, RegisterFilter,
+    RegisterTotal,
 };
 use crate::application::{RegisterPage, findings_register, register_total};
 use crate::contract::{BaseScore, CurrentAdvisorySet};
@@ -31,17 +32,22 @@ pub const FINDINGS_REGISTER: &str = "/api/findings";
 pub const FINDINGS_TOTAL: &str = "/api/findings/total";
 
 /// What the register is read from, and who is calling.
-pub struct FindingsRegisterApi<A, U, R, H, W, V, S> {
+pub struct FindingsRegisterApi<A, U, R, H, W, V, F, S> {
     access: A,
     authorities: U,
     register: R,
     holdings: H,
     waivers: W,
     advisory_sets: V,
+    feeds: F,
     sessions: S,
 }
 
-impl<A, U, R, H, W, V, S> FindingsRegisterApi<A, U, R, H, W, V, S> {
+impl<A, U, R, H, W, V, F, S> FindingsRegisterApi<A, U, R, H, W, V, F, S> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one thing the register is read from"
+    )]
     pub fn new(
         access: A,
         authorities: U,
@@ -49,6 +55,7 @@ impl<A, U, R, H, W, V, S> FindingsRegisterApi<A, U, R, H, W, V, S> {
         holdings: H,
         waivers: W,
         advisory_sets: V,
+        feeds: F,
         sessions: S,
     ) -> Self {
         Self {
@@ -58,12 +65,13 @@ impl<A, U, R, H, W, V, S> FindingsRegisterApi<A, U, R, H, W, V, S> {
             holdings,
             waivers,
             advisory_sets,
+            feeds,
             sessions,
         }
     }
 }
 
-type Shared<A, U, R, H, W, V, S> = State<Arc<FindingsRegisterApi<A, U, R, H, W, V, S>>>;
+type Shared<A, U, R, H, W, V, F, S> = State<Arc<FindingsRegisterApi<A, U, R, H, W, V, F, S>>>;
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -103,7 +111,7 @@ pub struct FindingsRegisterView {
     /// The advisory set the findings were matched against.
     #[schema(example = 12)]
     advisory_set: i64,
-    /// When the oldest feed's advisories are from; absent before the first sync.
+    /// When the oldest feed's advisories are from; absent where no feed is synced.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "2026-12-10T11:46:00Z")]
     refreshed_at: Option<String>,
@@ -135,6 +143,9 @@ pub struct RegisteredAdvisoryView {
     advisory: String,
     #[schema(example = "GHSA")]
     feed: String,
+    /// False where the feed is no longer synced: the advisory still counts in verdicts, and nothing
+    /// updates it.
+    is_feed_synced: bool,
     /// As the feed states it; absent when it states none.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "HIGH")]
@@ -193,8 +204,8 @@ pub struct Affordance {
         (status = 503, description = "The register cannot be read for now", body = super::advisory_feeds::Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<A, U, R, H, W, V, S>(
-    State(api): Shared<A, U, R, H, W, V, S>,
+pub async fn read<A, U, R, H, W, V, F, S>(
+    State(api): Shared<A, U, R, H, W, V, F, S>,
     Query(filter): Query<FilterQuery>,
     Query(query): Query<RegisterQuery>,
     headers: HeaderMap,
@@ -206,6 +217,7 @@ where
     H: ArtefactHoldings,
     W: WaiversInForce,
     V: CurrentAdvisorySet,
+    F: FeedsNoLongerSynced,
     S: Sessions,
 {
     let caller = match caller(&api.sessions, &headers).await {
@@ -226,6 +238,7 @@ where
         &api.holdings,
         &api.waivers,
         &api.advisory_sets,
+        &api.feeds,
         &caller,
         &filter,
         after.as_ref(),
@@ -251,8 +264,8 @@ where
         (status = 503, description = "The register cannot be read for now", body = super::advisory_feeds::Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn total<A, U, R, H, W, V, S>(
-    State(api): Shared<A, U, R, H, W, V, S>,
+pub async fn total<A, U, R, H, W, V, F, S>(
+    State(api): Shared<A, U, R, H, W, V, F, S>,
     Query(filter): Query<FilterQuery>,
     headers: HeaderMap,
 ) -> Response
@@ -306,6 +319,7 @@ fn view_of(page: RegisterPage, filter: &RegisterFilter) -> FindingsRegisterView 
                     },
                 },
                 advisory: registered.found.advisory,
+                is_feed_synced: !page.feeds_no_longer_synced.contains(&registered.found.feed),
                 feed: registered.found.feed,
                 severity: registered.found.severity,
                 score: registered.found.scoring.stated().map(BaseScore::value),
@@ -412,8 +426,8 @@ fn unavailable() -> Response {
     )
 }
 
-pub fn findings_register_router<A, U, R, H, W, V, S>(
-    api: FindingsRegisterApi<A, U, R, H, W, V, S>,
+pub fn findings_register_router<A, U, R, H, W, V, F, S>(
+    api: FindingsRegisterApi<A, U, R, H, W, V, F, S>,
 ) -> Router
 where
     A: FindingsAccess + 'static,
@@ -422,10 +436,11 @@ where
     H: ArtefactHoldings + 'static,
     W: WaiversInForce + 'static,
     V: CurrentAdvisorySet + 'static,
+    F: FeedsNoLongerSynced + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(FINDINGS_REGISTER, get(read::<A, U, R, H, W, V, S>))
-        .route(FINDINGS_TOTAL, get(total::<A, U, R, H, W, V, S>))
+        .route(FINDINGS_REGISTER, get(read::<A, U, R, H, W, V, F, S>))
+        .route(FINDINGS_TOTAL, get(total::<A, U, R, H, W, V, F, S>))
         .with_state(Arc::new(api))
 }

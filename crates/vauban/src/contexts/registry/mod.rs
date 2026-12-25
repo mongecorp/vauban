@@ -19,6 +19,7 @@ use vauban_policy_contract::VerdictStates;
 use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_registry::application::{PackagePullThrough, UpstreamTagRefresh};
 use vauban_registry::contract::{ATTACHMENTS_WANTED, UPSTREAM_PACKUMENT_STALE, UPSTREAM_TAG_STALE};
+use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::attachments_wanted_events::AttachmentsWantedHandler;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::http::{RemoteFetches, UpstreamDownloads};
@@ -233,10 +234,11 @@ pub fn subscribed(
                 fetches: RemoteFetches::new(
                     PostgresRepositories::new(pool.clone()),
                     PostgresManifests::new(pool.clone()),
-                    custody,
+                    custody.clone(),
                     UpstreamDownloads::new(oci_upstream.upstream()?, TAGGED_DOWNLOADED_AT_ONCE),
                 ),
                 verdicts: kept_verdicts(pool),
+                documents: StoredJsonDocuments(custody),
             },
         ),
     ))

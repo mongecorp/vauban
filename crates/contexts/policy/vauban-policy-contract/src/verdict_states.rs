@@ -15,11 +15,24 @@ pub enum VerdictState {
     Compliant,
     NonCompliant,
     Unevaluable,
+    /// Not evaluated, Vauban having given up reading what it is made of: shown as unevaluable,
+    /// and never to be read as judged.
+    GivenUp,
     /// Not judged under the inputs as they are now: never to be read as compliant.
     Pending,
     /// Signatures or attestations served beside their image, and not judged: never to be read as
     /// compliant.
     Attached,
+}
+
+impl VerdictState {
+    /// The state a list shows for it.
+    pub fn as_shown(self) -> Self {
+        match self {
+            Self::GivenUp => Self::Unevaluable,
+            shown => shown,
+        }
+    }
 }
 
 /// The verdict states of many held artefacts at once, from verdicts already judged.

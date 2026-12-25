@@ -159,7 +159,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `web-licences <report> <exceptions>` · `web-licences-test` | each package of a `pnpm licenses list --json` report under a licence `deny.toml` does not allow, unless `exceptions` names it under exactly that licence; `web-licence-check` runs it on `web/` with `web/licence-exceptions.json`. Run by `ci` |
 | `hooks-test` | the pre-commit hook refuses a commit when gitleaks is missing, passes a clean one, and `VAUBAN_SKIP_HOOKS` still bypasses it. Run by `ci` |
 | `empty-outbox-test` | `empty-outbox` refuses any database but the `just up` one before psql runs, and empties that one's outbox, which `test` starts from. Run by `ci` |
-| `image <name>` · `images-test` | an image the gates or the release run, read from `deploy/ci/compose.yaml`, where Dependabot bumps it; every image they pull carries its tag and digest, and none is named elsewhere. Run by `ci` |
+| `image <name>` · `pulled <name>` · `images-test` | an image the gates, the release or the local services run, read from the compose files Dependabot bumps; the same once it is held here, pulled again when the registry cuts the connection, which is how every suite asks for it; every image they pull carries its tag and digest, and none is named elsewhere. Run by `ci` |
 | `pg-floor` | the oldest PostgreSQL major supported, read from the same file; CI runs the gates against it |
 
 `web/` is its own pnpm workspace: `pnpm start`, `pnpm test`, `pnpm e2e` — see [web/README.md](./web/README.md).
@@ -737,6 +737,137 @@ the `publish` or `release` job on a GitHub-hosted runner. Level 2 asks the build
 generate it from the build itself: the job builds the images and signs the provenance, but the
 provenance is written by the job's own recipe, not by the platform.
 
+### Installing without a way out to the internet
+
+Carry in four things, from a machine that reaches the internet, then install by the
+[chart's guide](./deploy/chart/vauban/README.md#installing) from what you carried. With
+[oras](https://oras.land), [cosign](https://github.com/sigstore/cosign) and curl:
+
+**1. Gather,** signed in to the registry if it asks you to. The two images and the chart with their
+signatures, SBOMs and provenances, the root those signatures are checked against, and the advisories:
+
+```sh
+VERSION=1.0.0-rc.1
+for artefact in vauban:v$VERSION vauban-web:v$VERSION charts/vauban:$VERSION; do
+  oras copy --include-referrers "ghcr.io/mongecorp/$artefact" --to-oci-layout "$artefact"
+done
+curl -fsSO "https://raw.githubusercontent.com/mongecorp/vauban/v$VERSION/tests/release/trusted_root.json"
+for feed in Debian Alpine npm Maven; do
+  curl -fsS --create-dirs -o "feeds/$feed/all.zip" \
+    "https://osv-vulnerabilities.storage.googleapis.com/$feed/all.zip"
+done
+```
+
+Carry all it made to the other side: `vauban/`, `vauban-web/`, `charts/`, `trusted_root.json` and `feeds/`. The
+advisories aren't signed, so compare what `sha256sum feeds/*/all.zip` says on both sides.
+
+**2. Fill your registry,** on the other side, signed in to it if it asks you to, and verify there what you
+carried:
+
+```sh
+VERSION=1.0.0-rc.1
+REGISTRY=registry.example.com/mongecorp
+for artefact in vauban:v$VERSION vauban-web:v$VERSION charts/vauban:$VERSION; do
+  oras copy --include-referrers --from-oci-layout "$artefact" "$REGISTRY/$artefact"
+  cosign verify --trusted-root trusted_root.json \
+    --certificate-identity "https://github.com/mongecorp/vauban/.github/workflows/ci.yml@refs/tags/v$VERSION" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com "$REGISTRY/$artefact"
+done
+```
+
+**3. Prepare the namespace** by steps 1 and 2 of the chart's guide. If your registry asks for a sign-in, keep one
+there for the cluster; if not, leave `imagePullSecrets` out below:
+
+```sh
+kubectl -n vauban create secret docker-registry vauban-pull \
+  --docker-server=registry.example.com --docker-username=… --docker-password=…
+```
+
+Then give the advisories a volume, larger if you name more feeds than these four. A pod of Vauban's own image
+copies them. As `feeds.yaml`:
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: vauban-feeds, namespace: vauban }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 2Gi } }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: feeds, namespace: vauban }
+spec:
+  securityContext: { runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532 }
+  imagePullSecrets: [{ name: vauban-pull }]
+  containers:
+    - name: feeds
+      image: registry.example.com/mongecorp/vauban:v1.0.0-rc.1
+      command: [sleep, infinity]
+      volumeMounts: [{ name: feeds, mountPath: /feeds }]
+  volumes: [{ name: feeds, persistentVolumeClaim: { claimName: vauban-feeds } }]
+```
+
+```sh
+kubectl apply -f feeds.yaml
+kubectl -n vauban wait --for=condition=Ready pod/feeds --timeout=5m
+kubectl -n vauban cp feeds/. feeds:/feeds
+kubectl -n vauban delete pod feeds
+```
+
+**4. Install** with the guide's example, changed in three places: `image.registry` names your registry, with
+its sign-in, `mirrorClaim` takes the place of `source`, and no repository names a registry you can't reach:
+
+```yaml
+image:
+  registry: registry.example.com/mongecorp
+imagePullSecrets: [{ name: vauban-pull }]
+maintain:
+  advisories:
+    feeds: [Debian, Alpine, npm, Maven]
+    mirrorClaim: vauban-feeds
+```
+
+```sh
+helm upgrade --install vauban oci://registry.example.com/mongecorp/charts/vauban --version $VERSION \
+  --namespace vauban --values values.yaml
+kubectl -n vauban create job first-advisories --from=cronjob/vauban-maintain
+kubectl -n vauban wait --for=condition=complete job/first-advisories --timeout=30m &&
+  kubectl -n vauban delete job first-advisories
+```
+
+Then push an image: its findings are listed seconds later, and its verdict with them.
+
+**Keep it up to date.** Nothing renews by itself what you carried in:
+
+| What | When | How |
+| --- | --- | --- |
+| The advisories | as often as you want verdicts to follow them | gather every feed again and carry them in, then copy them all as below |
+| Vauban | at each release | steps 1, 2 and 4 with its version |
+| The trusted root of the signatures on your own images | when Sigstore changes it | [Renewing the trusted root](#renewing-the-trusted-root) |
+
+Copy the advisories while `maintain` is suspended, so that no run reads a file half copied:
+
+```sh
+kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":true}}'
+kubectl -n vauban get jobs   # wait for a maintain Job still running to end
+kubectl apply -f feeds.yaml
+kubectl -n vauban wait --for=condition=Ready pod/feeds --timeout=5m
+kubectl -n vauban cp feeds/. feeds:/feeds
+kubectl -n vauban delete pod feeds
+kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":false}}'
+```
+
+Vauban counts the age of the advisories from the newest one in your bundle, and warns you past a day. You carry a
+bundle in once a week? Set `maintain.advisories.staleAfterHours` to 192, eight days, and as much for
+`maximum_age_hours` if your policy has that rule
+([Advisory feeds](./deploy/chart/vauban/README.md#advisory-feeds)).
+
+**What doesn't work there:** a remote repository over a registry you can't reach, which still serves what it
+already holds; an identity provider outside; signing by identity through the public Sigstore, so sign with a key
+that [your repositories trust](#naming-whom-a-repository-trusts); and the check of a new password against known
+leaks, unless `serve.breachedPasswordsUrl` names a copy you host.
+
 ### Renewing the trusted root
 
 Signatures attached to images are verified offline, against a trusted root built into each release.
@@ -1081,7 +1212,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_PULLS_WAITING_AT_ONCE` | `serve` | How many pulls each `serve` holds so at once, 64 by default; one more is answered that 503 at once. `vauban_pulls_waiting` counts those held. `registry.pullsWaitingAtOnce` in the chart |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, and an untagged manifest nothing lists stays out of retention's count, a day by default; `maintain.gcGraceSeconds` in the chart |
 | `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. A Java archive, deployed to a Maven repository or found in a layer, and a jar inside it, are read whole up to the package database size or 128 MiB, whichever is smaller. Everything one archive inflates is bounded by four times that, past which nothing of the archive is recorded. A larger jar in a layer leaves the image's composition partial, naming the outermost archive that holds it; a larger deployed jar is recorded unknown, so the default policy's `known-composition` rule refuses it. Not set by the chart |
-| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared |
+| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared, and what is known from a feed taken off the list still counts in verdicts |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
 | `VAUBAN_ADVISORY_STALE_AFTER_HOURS` | `serve` | How old, in hours, the advisories of the oldest feed may be before the Overview says so: 24 by default. The chart sets it from `maintain.advisories.staleAfterHours`, which `VaubanAdvisoryFeedStale` also waits for |
@@ -1153,13 +1284,21 @@ when it is next asked for, as long as its upstream still has it.
 
 A path below such a remote may have a line of its own, as
 `dockerhub/library/alpine=registry-1.docker.io/library/alpine;keep-last=5`. Everything about it is
-then its own, whether or not an image was held there first: who may do what in it is what its line, or
-its entry in the access declared apart, says, and whether policy is enforced, its retention and its
-quota are what its line says. What they leave out isn't taken from the remote, with two exceptions,
-for a path an image was held in before: a line silent on `enforce` leaves enforcement as it was, and
-the path goes on trusting [whom the remote trusted](#naming-whom-a-repository-trusts), which the list
-can't say. Both are taken when the line is added, or at the upgrade for a line already there, and are
-the path's own from then on: the remote's may change later without it.
+then its own, whether or not an image was held there first: who may do what in it is what its line,
+or its entry in the access declared apart, says, and whether policy is enforced, its retention and
+its quota are what its line says. What they leave out isn't taken from the remote, with two
+exceptions, both when the line is added, or at the upgrade for a path an image was held in:
+
+- A line silent on `enforce` takes what the remote's line says of it in the same list, or else what
+  the remote has. It never turns enforcement off for a path an image was held in.
+- The path trusts [whom the remote trusts](#naming-whom-a-repository-trusts), which the list can't
+  say. One no image was held in does so only when it names the upstream the remote's line gives it,
+  and trusts nobody otherwise.
+
+A path no image was held in takes neither when the nearest repository above it is a local or a
+virtual one, or a remote the list leaves out. Both are the path's own from then on: the remote's may
+change later without it. Each time the list is applied, the log names every path that doesn't
+enforce policy below a remote that does, unless its line says `enforce=off`.
 
 The path counts in no quota but its own, and is covered by the waivers granted under it, not by the
 remote's. Retiring the remote leaves it in service. Taking its own line away retires it, as any other
@@ -1497,6 +1636,13 @@ curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
   --json "{\"source\": \"staging\", \"target\": \"released\", \"digest\": \"$DIGEST\", \"tag\": \"1.4\"}" \
   "$VAUBAN/api/promotions"
 ```
+
+A script asks a promotion again after a 403 `promotion-unevaluable` whose `reason` is
+`composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `being-fetched` or
+`too-many-fetches-waiting`: the artefact is still being judged, the third while a signature or an
+attestation pushed for it is not read yet, even where the target refused it before. Every other
+answer stands until the artefact, what is attached to it or the target's rules change:
+`promotion-refused` names its rule in `rule` and what clears it in `explanation`.
 
 ### What a pull would meet
 

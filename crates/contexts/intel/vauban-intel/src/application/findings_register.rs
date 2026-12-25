@@ -2,6 +2,8 @@
 //! released among them, and how many of those a waiver in force suppresses, across the install for
 //! whoever administers it and across the repositories they may read for anyone else.
 
+use std::collections::HashSet;
+
 use time::OffsetDateTime;
 use vauban_policy_contract::{HeldFinding, WaiversInForce, WaiversInForceUnavailable};
 use vauban_registry::contract::{
@@ -12,8 +14,8 @@ use vauban_storage::contract::Digest;
 use vauban_identity_contract::Caller;
 
 use super::port::{
-    AffectedComponent, FeedsAccessError, FindingsAccess, FindingsRegister, FoundAdvisory,
-    RegisterCursor, RegisterFilter, RegisterScope, RegisterTotal,
+    AffectedComponent, FeedsAccessError, FeedsNoLongerSynced, FindingsAccess, FindingsRegister,
+    FoundAdvisory, RegisterCursor, RegisterFilter, RegisterScope, RegisterTotal,
 };
 use crate::contract::{AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable};
 
@@ -45,9 +47,10 @@ pub struct RegisteredAdvisory {
 pub struct RegisterPage {
     /// The advisory set its findings were matched against.
     pub advisory_set: i64,
-    /// When the least recently refreshed feed was last refreshed; none before the first sync.
+    /// When the oldest feed's advisories are from; none where no feed is synced.
     pub refreshed_at: Option<OffsetDateTime>,
     pub advisories: Vec<RegisteredAdvisory>,
+    pub feeds_no_longer_synced: HashSet<String>,
     /// Each severity a feed states of an advisory the caller may read of, whatever the filter.
     pub severities: Vec<String>,
     /// Where the next page starts; none after the last.
@@ -62,6 +65,7 @@ pub async fn findings_register(
     holdings: &impl ArtefactHoldings,
     waivers: &impl WaiversInForce,
     advisory_sets: &impl CurrentAdvisorySet,
+    feeds: &impl FeedsNoLongerSynced,
     caller: &Caller,
     filter: &RegisterFilter,
     after: Option<&RegisterCursor>,
@@ -90,6 +94,7 @@ pub async fn findings_register(
         advisory_set,
         refreshed_at,
         advisories,
+        feeds_no_longer_synced: feeds.no_longer_synced().await?,
         severities,
         next,
     })

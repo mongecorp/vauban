@@ -9,8 +9,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-CRANE_IMAGE="$(just image crane)"
-PSQL_IMAGE="$(just image postgres-floor)"
+CRANE_IMAGE="$(just pulled crane)"
+PSQL_IMAGE="$(just pulled postgres-floor)"
 PORT="${VAUBAN_ENFORCEMENT_PORT:-18082}"
 PRINCIPAL="enforcement-$(date +%s)"
 REPOSITORY="enforcement/run-$(date +%s)"
