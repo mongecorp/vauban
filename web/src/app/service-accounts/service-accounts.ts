@@ -92,6 +92,11 @@ type TokenView = components['schemas']['TokenView'];
                   </button>
                 }
               </div>
+              @if (account.isDeclared) {
+                <p class="text-muted-foreground text-sm" i18n>
+                  Listed by the access declaration. Taken off the list, it goes out of use.
+                </p>
+              }
               @if (install.issued(); as issued) {
                 @if (issued.account === account.name) {
                   <div
@@ -136,7 +141,17 @@ type TokenView = components['schemas']['TokenView'];
                 </ul>
               }
             </section>
-          } @empty {
+          }
+          @for (name of accounts.outOfUse; track name) {
+            <section [attr.aria-label]="name" class="flex flex-col gap-3">
+              <h3 class="font-medium break-all">{{ name }}</h3>
+              <p class="text-muted-foreground text-sm" i18n>
+                Out of use: the access declaration no longer lists it, and its tokens are refused.
+                Listed again, it needs new ones.
+              </p>
+            </section>
+          }
+          @if (accounts.serviceAccounts.length === 0 && accounts.outOfUse.length === 0) {
             <p class="text-muted-foreground rounded-md border p-3 text-sm" i18n>
               No service account yet. A pipeline that pulls or pushes gets one here, with a token of
               its own.

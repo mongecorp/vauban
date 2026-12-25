@@ -162,7 +162,9 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
-    use crate::application::{HeldCredential, HeldSession, NoSecondFactors, SecondStepProof};
+    use crate::application::{
+        HeldCredential, HeldSession, ListedServiceAccount, NoSecondFactors, SecondStepProof,
+    };
     use crate::domain::{PasswordHash, SessionHash, SessionLifetime, ThrottlePolicy};
 
     const RIGHT: &str = "correct horse battery staple";
@@ -217,7 +219,7 @@ mod tests {
             Ok(None)
         }
 
-        async fn services(&self) -> Result<Vec<PrincipalName>, IdentityStoreError> {
+        async fn services(&self) -> Result<Vec<ListedServiceAccount>, IdentityStoreError> {
             Ok(Vec::new())
         }
     }
