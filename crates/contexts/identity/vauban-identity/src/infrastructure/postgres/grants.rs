@@ -2,7 +2,9 @@ use sqlx::PgPool;
 
 use super::awaited_grants::hold_arrivals;
 use super::store_error;
-use crate::application::{Grants, Holder, IdentityStoreError, InstallGrantChanges};
+use crate::application::{
+    Grants, Holder, IdentityStoreError, InstallGrantChange, InstallGrantChanges,
+};
 use vauban_identity_contract::{Action, PrincipalId};
 
 use crate::domain::Grant;
@@ -184,38 +186,57 @@ impl Grants for PostgresGrants {
                 .filter(|(declared, _)| *declared == action)
                 .map(|(_, name)| name.as_str())
                 .collect();
-            let taken_back = sqlx::query_scalar!(
-                "DELETE FROM permission_grant
-                 WHERE repository IS NULL AND action = $1 AND is_taken_back_when_undeclared
-                   AND principal_id NOT IN (SELECT id FROM principal
-                                            WHERE name = ANY($2)
-                                              AND kind = 'person' AND state = 'active')
-                 RETURNING principal_id",
+            let taken_back = sqlx::query!(
+                r#"WITH taken_back AS (
+                       DELETE FROM permission_grant
+                       WHERE repository IS NULL AND action = $1 AND is_taken_back_when_undeclared
+                         AND principal_id NOT IN (SELECT id FROM principal
+                                                  WHERE name = ANY($2)
+                                                    AND kind = 'person' AND state = 'active')
+                       RETURNING principal_id
+                   )
+                   SELECT principal.id AS "principal!", principal.name AS "name!"
+                   FROM taken_back JOIN principal ON principal.id = taken_back.principal_id
+                   ORDER BY principal.name"#,
                 action.code(),
                 &names as &[&str]
             )
             .fetch_all(&mut *transaction)
             .await
             .map_err(store_error)?;
-            let given = sqlx::query_scalar!(
-                "INSERT INTO permission_grant
-                   (principal_id, action, repository, is_taken_back_when_undeclared)
-                 SELECT id, $1, NULL, true FROM principal
-                 WHERE name = ANY($2) AND kind = 'person' AND state = 'active'
-                 ON CONFLICT (principal_id, action, COALESCE(repository, '00000000-0000-0000-0000-000000000000'))
-                 DO NOTHING
-                 RETURNING principal_id",
+            let given = sqlx::query!(
+                r#"WITH given AS (
+                       INSERT INTO permission_grant
+                         (principal_id, action, repository, is_taken_back_when_undeclared)
+                       SELECT id, $1, NULL, true FROM principal
+                       WHERE name = ANY($2) AND kind = 'person' AND state = 'active'
+                       ON CONFLICT (principal_id, action, COALESCE(repository, '00000000-0000-0000-0000-000000000000'))
+                       DO NOTHING
+                       RETURNING principal_id
+                   )
+                   SELECT principal.id AS "principal!", principal.name AS "name!"
+                   FROM given JOIN principal ON principal.id = given.principal_id
+                   ORDER BY principal.name"#,
                 action.code(),
                 &names as &[&str]
             )
             .fetch_all(&mut *transaction)
             .await
             .map_err(store_error)?;
-            let of_action = |id| (action, PrincipalId::from_uuid(id));
             changes
                 .taken_back
-                .extend(taken_back.into_iter().map(of_action));
-            changes.given.extend(given.into_iter().map(of_action));
+                .extend(taken_back.into_iter().map(|row| InstallGrantChange {
+                    action,
+                    principal: PrincipalId::from_uuid(row.principal),
+                    name: row.name,
+                }));
+            changes
+                .given
+                .extend(given.into_iter().map(|row| InstallGrantChange {
+                    action,
+                    principal: PrincipalId::from_uuid(row.principal),
+                    name: row.name,
+                }));
         }
         let names: Vec<&str> = declared.iter().map(|(_, name)| name.as_str()).collect();
         changes.unheld = sqlx::query_scalar!(

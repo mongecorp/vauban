@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH taken_back AS (\n                       DELETE FROM permission_grant\n                       WHERE repository IS NULL AND action = $1 AND is_taken_back_when_undeclared\n                         AND principal_id NOT IN (SELECT id FROM principal\n                                                  WHERE name = ANY($2)\n                                                    AND kind = 'person' AND state = 'active')\n                       RETURNING principal_id\n                   )\n                   SELECT principal.id AS \"principal!\", principal.name AS \"name!\"\n                   FROM taken_back JOIN principal ON principal.id = taken_back.principal_id\n                   ORDER BY principal.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "principal!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "principal",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "principal",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "a2fbbe0be3d1e018de9f8888885a52a960071525305b6e303bc069070be2f13d"
+}

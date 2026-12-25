@@ -40,13 +40,19 @@ x-vauban: &vauban
     VAUBAN_OCI_ENABLED: "true"
     # The account to sign in with.
     VAUBAN_BOOTSTRAP_PRINCIPAL: operator
-    # The repository Get started names, which operator reads, writes and sets the policy of.
-    VAUBAN_REPOSITORIES: released;read=operator;write=operator;set-policy=operator
+    # The repository Get started names.
+    VAUBAN_REPOSITORIES: released
+    # Who may do what, operator first: edit deploy/try/access.json, then
+    # docker compose -f deploy/try/compose.yaml run --rm declare
+    VAUBAN_ACCESS_FILE: /access.json
     # The advisories artefacts are compared with, downloaded from OSV.
     VAUBAN_ADVISORY_FEEDS: ${VAUBAN_ADVISORY_FEEDS:-Alpine}
     VAUBAN_ADVISORY_SOURCE: https://osv-vulnerabilities.storage.googleapis.com
     VAUBAN_ADVISORY_MIRROR: /advisories
   volumes: ["secrets:/secrets:ro"]
+  configs:
+    - source: access
+      target: /access.json
 
 services:
   # Writes every password and key this install needs, once, at its first start.
@@ -188,6 +194,8 @@ volumes:
   files:
 
 configs:
+  access:
+    file: ./access.json
   edge:
     content: |
       server {

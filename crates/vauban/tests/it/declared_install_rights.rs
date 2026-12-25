@@ -404,3 +404,73 @@ async fn a_service_account_the_same_file_declares_refuses_it_by_name_and_nothing
         "{said}"
     );
 }
+
+#[tokio::test]
+async fn each_right_given_or_taken_back_on_the_install_is_said_by_name() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    people(&pool, &["ana", "ben"]).await;
+    let first = applied(
+        &database,
+        &access_file(r#"{"install": {"administer": ["ana"], "set-policy": ["ben"]}}"#),
+    );
+
+    let second = applied(
+        &database,
+        &access_file(r#"{"install": {"administer": ["ana"]}}"#),
+    );
+
+    let (first, second) = (
+        String::from_utf8_lossy(&first.stdout),
+        String::from_utf8_lossy(&second.stdout),
+    );
+    assert_eq!(
+        (
+            first.contains("gave `ana` the right to administer the install"),
+            first.contains("gave `ben` the right to set the install's policy"),
+            second.contains("took back from `ben` the right to set the install's policy"),
+            second.contains("`ana`"),
+        ),
+        (true, true, true, false),
+        "{first}{second}"
+    );
+}
+
+#[tokio::test]
+async fn a_name_skipped_on_the_install_is_said_with_its_group_and_what_to_do() {
+    let database = OwnDatabase::migrated().await;
+    let access = access_file(
+        r#"{"groups": {"security": ["sam"]}, "install": {"set-policy": ["@security"]}}"#,
+    );
+
+    let output = applied(&database, &access);
+
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        (
+            said.contains("`sam` through `@security`"),
+            said.contains("apply the declaration again once their account is active")
+        ),
+        (true, true),
+        "{said}"
+    );
+}
+
+#[tokio::test]
+async fn a_declaration_naming_no_repository_says_the_access_file_is_not_applied_either() {
+    let database = OwnDatabase::migrated().await;
+    let access = access_file(r#"{"install": {"administer": ["ana"]}}"#);
+
+    let output = database
+        .vauban("maintain")
+        .arg("--apply-declaration")
+        .env("VAUBAN_ACCESS_FILE", &access)
+        .output()
+        .expect("vauban maintain runs");
+
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("nothing applied, the access declaration included"),
+        "{said}"
+    );
+}
