@@ -110,23 +110,9 @@ where
         let Verdict::NonCompliant { key, .. } = &verdict else {
             return Ok(verdict);
         };
-        let (_, policy) = self.policies.current().await.map_err(failed)?;
-        let inherited = policy.by_reached(repository, authority);
-        if !inherited.judges_attachments() && !inherited.judges_supply() {
-            return Ok(verdict);
-        }
-        let attachments_unread = inherited.judges_attachments()
-            && self
-                .provenance
-                .has_unread_attachments(digest, &key.repository)
-                .await
-                .map_err(failed)?;
-        let supply_unread = inherited.judges_supply()
-            && self
-                .provenance
-                .has_unread_referrers(digest, &key.repository)
-                .await
-                .map_err(failed)?;
+        let (attachments_unread, supply_unread) = self
+            .unread_judged(repository, authority, digest, key)
+            .await?;
         if !attachments_unread && !supply_unread {
             return self
                 .judged_again_if_read_since(verdict, repository, authority, digest, pushed_at, now)
@@ -158,6 +144,32 @@ where
             key: key.clone(),
             reason: UnevaluableReason::AttachmentsNotRead,
         })
+    }
+
+    /// Whether what is attached to the artefact, and an SBOM referring to it or that SBOM's
+    /// signature, are still to be read, each only where its repository's policy judges it.
+    async fn unread_judged(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        key: &VerdictKey,
+    ) -> Result<(bool, bool), JudgingError> {
+        let (_, policy) = self.policies.current().await.map_err(failed)?;
+        let inherited = policy.by_reached(repository, authority);
+        let attachments_unread = inherited.judges_attachments()
+            && self
+                .provenance
+                .has_unread_attachments(digest, &key.repository)
+                .await
+                .map_err(failed)?;
+        let supply_unread = inherited.judges_supply()
+            && self
+                .provenance
+                .has_unread_referrers(digest, &key.repository)
+                .await
+                .map_err(failed)?;
+        Ok((attachments_unread, supply_unread))
     }
 
     /// `refusal`, unless what it was judged from moved since: something was read while it was
@@ -557,19 +569,20 @@ where
         ArtefactJudging::judge(self, repository, authority, digest, pushed_at, now).await
     }
 
-    async fn refusal_unless_unread(
+    async fn is_awaiting_reading(
         &self,
-        refusal: Verdict,
+        refusal: &Verdict,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
-        pushed_at: OffsetDateTime,
-        now: OffsetDateTime,
-    ) -> Result<Verdict, JudgingError> {
-        self.refusal_unless_attachments_unread(
-            refusal, repository, authority, digest, pushed_at, now,
-        )
-        .await
+    ) -> Result<bool, JudgingError> {
+        let Verdict::NonCompliant { key, .. } = refusal else {
+            return Ok(false);
+        };
+        let (attachments_unread, supply_unread) = self
+            .unread_judged(repository, authority, digest, key)
+            .await?;
+        Ok(attachments_unread || supply_unread)
     }
 
     /// Each input is read once for every [`JUDGED_AT_ONCE`]; where one cannot be, each of these is

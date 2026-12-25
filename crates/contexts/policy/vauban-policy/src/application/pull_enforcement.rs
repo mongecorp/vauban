@@ -232,7 +232,7 @@ where
             .await
             .map_err(unavailable)?;
         if let Some(cached) = self.cache.find(&key).await.map_err(unavailable)? {
-            return self.standing(pull, cached).await;
+            return self.standing(pull, cached, held_until).await;
         }
         let lacking = self
             .judging
@@ -247,6 +247,16 @@ where
             .pushed_at()
             .await
             .ok_or_else(|| unavailable("when it was pushed cannot be read"))?;
+        self.judged_in_turn(pull, pushed_at, held_until).await
+    }
+
+    /// The verdict judged in its turn: at once or not at all, or until `held_until`.
+    async fn judged_in_turn(
+        &self,
+        pull: &Pull<'_, impl PulledArtefact>,
+        pushed_at: OffsetDateTime,
+        held_until: Option<Instant>,
+    ) -> Result<Verdict, Undecided> {
         let judging_room = Arc::clone(&self.judging_room);
         let (room, deadline) = match held_until {
             None => (
@@ -265,32 +275,24 @@ where
         self.judged(pull, pushed_at, room, deadline).await
     }
 
-    /// `cached`, unless it is a refusal that what is still to be read may yet meet.
+    /// `cached`, unless it is a refusal still awaiting what is read: then judged again in its turn.
     async fn standing(
         &self,
         pull: &Pull<'_, impl PulledArtefact>,
         cached: Verdict,
+        held_until: Option<Instant>,
     ) -> Result<Verdict, Undecided> {
-        if !matches!(cached, Verdict::NonCompliant { .. }) {
+        let awaiting = self
+            .judging
+            .is_awaiting_reading(&cached, pull.repository, pull.authority, pull.digest)
+            .await;
+        if !awaiting.is_ok_and(|is_awaiting| is_awaiting) {
             return Ok(cached);
         }
-        let pushed_at = pull
-            .pulled
-            .pushed_at()
-            .await
-            .ok_or_else(|| unavailable("when it was pushed cannot be read"))?;
-        let now = OffsetDateTime::now_utc();
-        self.judging
-            .refusal_unless_unread(
-                cached,
-                pull.repository,
-                pull.authority,
-                pull.digest,
-                pushed_at,
-                now,
-            )
-            .await
-            .map_err(unavailable)
+        let Some(pushed_at) = pull.pulled.pushed_at().await else {
+            return Ok(cached);
+        };
+        self.judged_in_turn(pull, pushed_at, held_until).await
     }
 
     /// The verdict judged there and then in `room`, which is kept until judging ends even when that

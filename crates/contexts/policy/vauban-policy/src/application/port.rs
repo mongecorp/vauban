@@ -648,18 +648,16 @@ pub trait JudgeArtefact: Send + Sync {
         one_at_a_time(self, holdings, now)
     }
 
-    /// `refusal`, kept for the artefact, unless what is still to be read may meet every rule
-    /// refusing it.
-    fn refusal_unless_unread(
+    /// Whether something still to be read is of a kind a rule of the policy `refusal` was judged
+    /// under judges, so that `refusal` may yet be taken back.
+    fn is_awaiting_reading(
         &self,
-        refusal: Verdict,
+        _refusal: &Verdict,
         _repository: &str,
         _authority: Uuid,
         _digest: &Digest,
-        _pushed_at: OffsetDateTime,
-        _now: OffsetDateTime,
-    ) -> impl Future<Output = Result<Verdict, JudgingError>> + Send {
-        std::future::ready(Ok(refusal))
+    ) -> impl Future<Output = Result<bool, JudgingError>> + Send {
+        std::future::ready(Ok(false))
     }
 }
 
@@ -707,17 +705,15 @@ impl<J: JudgeArtefact> JudgeArtefact for std::sync::Arc<J> {
         (**self).judge_among(holdings, now).await
     }
 
-    async fn refusal_unless_unread(
+    async fn is_awaiting_reading(
         &self,
-        refusal: Verdict,
+        refusal: &Verdict,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
-        pushed_at: OffsetDateTime,
-        now: OffsetDateTime,
-    ) -> Result<Verdict, JudgingError> {
+    ) -> Result<bool, JudgingError> {
         (**self)
-            .refusal_unless_unread(refusal, repository, authority, digest, pushed_at, now)
+            .is_awaiting_reading(refusal, repository, authority, digest)
             .await
     }
 }
