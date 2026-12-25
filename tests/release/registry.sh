@@ -21,6 +21,7 @@ cat > "${WORK}/bin/docker" <<'STUB'
 echo "docker $*" >> "${CALLS}"
 case "$*" in
   *imagetools*) if refused; then echo "manifest unknown" >&2; exit 1; fi; echo "${PUSHED}" ;;
+  *" attach "*) echo "${PUSHED}" ;;
   *--metadata-file*)
     while [[ $1 != --metadata-file ]]; do shift; done
     echo "{\"containerimage.digest\": \"${PUSHED}\"}" > "$2" ;;
@@ -45,6 +46,8 @@ expect() {
 after() { echo "$1" > "${REFUSALS}"; : > "${CALLS}"; shift; "$@" > "${WORK}/said" 2>&1; }
 refused_after() { ! after "$@"; }
 said() { grep -q -- "$1" "${WORK}/said"; }
+# A call matching `$1` comes right before the one matching `$2`.
+called_before() { grep -B1 -E -- "$2" "${CALLS}" | head -1 | grep -qE -- "$1"; }
 called() { [[ $(grep -cE -- "$2" "${CALLS}") == "$1" ]]; }
 
 served() { just served registry.test/vauban:v1 "$1" 5; }
@@ -62,6 +65,13 @@ expect "a chart the registry never finds is refused" refused_after 1000 chart
 export HELM_FAILURE="denied: permission_denied"
 expect "a chart refused for another reason is not pushed" refused_after 1 chart
 expect "nor tried again" called 1 '^helm push '
+
+echo '{}' > "${WORK}/sbom.json"
+sign_chart() { just sign registry.test/charts/vauban:1 "sbom:${WORK}/sbom.json"; }
+after 3 sign_chart || true
+expect "an attached SBOM is waited for before it is signed" \
+  called_before "imagetools inspect .*registry\.test/charts/vauban@${PUSHED}" " sign .*registry\.test/charts/vauban@${PUSHED}"
+expect "one the registry never serves is refused" refused_after 1000 sign_chart
 
 release_images() { VAUBAN_REGISTRY=registry.test just release-images v1 1.0.0; }
 expect "both released images are waited for" after 1 release_images

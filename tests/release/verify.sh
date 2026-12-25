@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # An artefact Vauban publishes verifies with egress blocked — its signature, its
-# CycloneDX SBOM and its SLSA provenance — against the workflow that publishes it.
+# CycloneDX SBOM and its SLSA provenance — against the workflow that publishes it. A chart
+# also has its SBOM attached as a referrer, signed.
 set -euo pipefail
 
 ARTEFACT="${1:?the artefact to verify}"
@@ -56,4 +57,12 @@ offline "${COSIGN_IMAGE}" verify "${verified[@]}" "${copy}" >/dev/null
 for predicate in cyclonedx slsaprovenance1; do
   offline "${COSIGN_IMAGE}" verify-attestation "${verified[@]}" --type "${predicate}" "${copy}" >/dev/null
 done
+if [[ "${ARTEFACT}" == */charts/* ]]; then
+  attached="$(offline "${ORAS_IMAGE}" discover --plain-http --format json \
+    --artifact-type application/vnd.cyclonedx+json "${copy}" | jq -r '.referrers[]?.digest')"
+  [[ -n "${attached}" ]] || { echo "${ARTEFACT} comes without an SBOM attached" >&2; exit 1; }
+  for sbom in ${attached}; do
+    offline "${COSIGN_IMAGE}" verify "${verified[@]}" "${copy%@*}@${sbom}" >/dev/null
+  done
+fi
 echo "✓ ${ARTEFACT%:*}@${digest}: signature, SBOM and provenance verified offline"
