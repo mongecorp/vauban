@@ -137,6 +137,7 @@ async fn ingested_while(
         digest: digest.to_string(),
         media_type: media_type.to_owned(),
         pushed_by: Some(PUBLISHER.to_owned()),
+        is_pulled_through: false,
         held_as: None,
     })
     .expect("a serialisable event");

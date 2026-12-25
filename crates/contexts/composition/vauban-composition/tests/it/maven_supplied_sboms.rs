@@ -98,6 +98,7 @@ async fn archive_ingested(deployed: &Deployed, pool: &PgPool) {
         digest: deployed.archive.to_string(),
         media_type: MAVEN_JAR.to_owned(),
         pushed_by: Some(DEPLOYER.to_owned()),
+        is_pulled_through: false,
         held_as: None,
     })
     .expect("a serialisable event");

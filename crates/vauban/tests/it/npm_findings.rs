@@ -120,6 +120,7 @@ async fn composed_tarball(
         digest: digest.to_string(),
         media_type: NPM_TARBALL.to_owned(),
         pushed_by: None,
+        is_pulled_through: false,
         held_as: None,
     };
     vauban_outbox::enqueue(&mut transaction, ARTEFACT_INGESTED, &ingested)

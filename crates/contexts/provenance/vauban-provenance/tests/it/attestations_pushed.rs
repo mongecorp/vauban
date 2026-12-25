@@ -152,6 +152,7 @@ async fn handled(
         digest: digest.to_string(),
         media_type: media_type.to_owned(),
         pushed_by: None,
+        is_pulled_through: false,
         held_as: None,
     })
     .expect("a serialisable event");

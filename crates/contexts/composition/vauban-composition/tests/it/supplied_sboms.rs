@@ -72,6 +72,20 @@ fn pushed_as(image_layers: &[Vec<u8>], document: Vec<u8>, media_type: &str) -> P
 }
 
 async fn deliver(pushed: &Pushed, pool: &PgPool, digest: &Digest, pushed_by: &str) {
+    arrive(pushed, pool, digest, pushed_by, false).await;
+}
+
+async fn pulled_through(pushed: &Pushed, pool: &PgPool, digest: &Digest) {
+    arrive(pushed, pool, digest, VAUBAN, true).await;
+}
+
+async fn arrive(
+    pushed: &Pushed,
+    pool: &PgPool,
+    digest: &Digest,
+    pushed_by: &str,
+    is_pulled_through: bool,
+) {
     let traversal = StoredLayerTraversal::new(pushed.store.clone(), TraversalLimits::default());
     let composer = Composer::new(
         StoredImageManifests::new(pushed.store.clone()),
@@ -84,6 +98,7 @@ async fn deliver(pushed: &Pushed, pool: &PgPool, digest: &Digest, pushed_by: &st
         digest: digest.to_string(),
         media_type: IMAGE_MANIFEST.to_owned(),
         pushed_by: Some(pushed_by.to_owned()),
+        is_pulled_through,
         held_as: None,
     })
     .expect("a serialisable event");
@@ -236,6 +251,22 @@ async fn an_sbom_vauban_attached_itself_is_not_a_supplied_one() {
         .await
         .expect("the read model is readable");
     assert!(supplied.is_empty());
+}
+
+#[tokio::test]
+async fn an_sbom_pulled_through_from_an_upstream_is_a_supplied_one() {
+    let pool = pool().await;
+    let pushed = pushed(
+        &[layer(&[Entry::File(DPKG_STATUS, ZLIB_PACKAGE)])],
+        cyclonedx(&[ZLIB]),
+    );
+    pulled_through(&pushed, &pool, &pushed.image).await;
+    pulled_through(&pushed, &pool, &pushed.sbom).await;
+    let supplied = records(&pool)
+        .supplied(&pushed.image.to_string())
+        .await
+        .expect("the read model is readable");
+    assert_eq!(supplied.len(), 1);
 }
 
 #[tokio::test]

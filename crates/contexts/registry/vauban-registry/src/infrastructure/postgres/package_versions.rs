@@ -426,6 +426,7 @@ fn ingested_tarball(
         digest: tarball,
         media_type: NPM_TARBALL.to_owned(),
         pushed_by: Some(published_by.to_string()),
+        is_pulled_through: false,
         held_as: Some(HeldAs::npm(&package, &version)),
     }
 }
