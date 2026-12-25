@@ -741,7 +741,7 @@ provenance is written by the job's own recipe, not by the platform.
 
 Carry in four things, from a machine that reaches the internet, then install by the
 [chart's guide](./deploy/chart/vauban/README.md#installing) from what you carried. With
-[oras](https://oras.land), [cosign](https://github.com/sigstore/cosign) and curl:
+[oras](https://oras.land) 1.5 or later, [cosign](https://github.com/sigstore/cosign) 3.1.7 or later and curl:
 
 **1. Gather,** signed in to the registry if it asks you to. The two images and the chart with their
 signatures, SBOMs and provenances, the root those signatures are checked against, and the advisories:
@@ -846,7 +846,9 @@ Then push an image: its findings are listed seconds later, and its verdict with 
 | Vauban | at each release | steps 1, 2 and 4 with its version |
 | The trusted root of the signatures on your own images | when Sigstore changes it | [Renewing the trusted root](#renewing-the-trusted-root) |
 
-Copy the advisories while `maintain` is suspended, so that no run reads a file half copied:
+Copy the advisories while `maintain` is suspended, so that no run reads a file half copied. If a tool such as
+Argo CD keeps the cluster to what Git says, pause its sync first, as
+[for a backup](#backing-up-and-restoring): it would undo the `suspend`.
 
 ```sh
 kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":true}}'
