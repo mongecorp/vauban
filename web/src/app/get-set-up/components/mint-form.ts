@@ -34,44 +34,46 @@ const EXPIRIES = [30, 90, 180, 365] as const;
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <form [formRoot]="mintForm" class="flex flex-col gap-4">
-      <hlm-field>
-        <label hlmFieldLabel for="token-name" i18n>Name (required)</label>
-        <input
-          hlmInput
-          type="text"
-          id="token-name"
-          [aria-describedby]="'token-name-rule'"
-          [formField]="mintForm.name"
-        />
-        <p hlmFieldDescription id="token-name-rule" i18n>
-          Lowercase letters, digits and <code class="font-mono">.</code>&ngsp;<code
-            class="font-mono"
-            >_</code
-          >&ngsp;<code class="font-mono">-</code>, starting with a letter or a digit.
-        </p>
-        @if (mintForm.name().touched()) {
-          @for (error of mintForm.name().errors(); track error) {
-            <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+    <form [formRoot]="mintForm" class="flex flex-col gap-4 rounded-lg border p-5">
+      <div class="grid items-start gap-4 sm:grid-cols-2">
+        <hlm-field>
+          <label hlmFieldLabel for="token-name" i18n>Name (required)</label>
+          <input
+            hlmInput
+            type="text"
+            id="token-name"
+            [aria-describedby]="'token-name-rule'"
+            [formField]="mintForm.name"
+          />
+          <p hlmFieldDescription id="token-name-rule" i18n>
+            Lowercase letters, digits and <code class="font-mono">.</code>&ngsp;<code
+              class="font-mono"
+              >_</code
+            >&ngsp;<code class="font-mono">-</code>, starting with a letter or a digit.
+          </p>
+          @if (mintForm.name().touched()) {
+            @for (error of mintForm.name().errors(); track error) {
+              <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+            }
           }
-        }
-      </hlm-field>
-      <hlm-field>
-        <label hlmFieldLabel for="token-expiry" i18n>Expires (required)</label>
-        <select
-          hlmInput
-          id="token-expiry"
-          [formField]="mintForm.expiresInDays"
-          [aria-describedby]="'token-expiry-hint'"
-        >
-          @for (days of expiries; track days) {
-            <option [value]="days" i18n>{{ days }} days</option>
-          }
-        </select>
-        <p id="token-expiry-hint" class="text-muted-foreground text-sm" i18n>
-          Tokens without expiry cannot be safely inherited.
-        </p>
-      </hlm-field>
+        </hlm-field>
+        <hlm-field>
+          <label hlmFieldLabel for="token-expiry" i18n>Expires (required)</label>
+          <select
+            hlmInput
+            id="token-expiry"
+            [formField]="mintForm.expiresInDays"
+            [aria-describedby]="'token-expiry-hint'"
+          >
+            @for (days of expiries; track days) {
+              <option [value]="days" i18n>{{ days }} days</option>
+            }
+          </select>
+          <p id="token-expiry-hint" class="text-muted-foreground text-sm" i18n>
+            Tokens without expiry cannot be safely inherited.
+          </p>
+        </hlm-field>
+      </div>
       @if (reachable().length > 0) {
         <fieldset class="flex flex-col gap-2">
           <legend class="text-sm font-medium" i18n>Narrow it to (optional)</legend>

@@ -41,6 +41,19 @@ const unevaluableReasons = (): Readonly<Record<string, string>> => ({
   'policy-inputs-unavailable': $localize`:@@unevaluable.policy-inputs-unavailable:the policy’s inputs were unavailable`,
 });
 
+const chips: Readonly<Record<string, string>> = {
+  compliant: 'border-compliant-border bg-compliant-surface text-compliant',
+  'non-compliant': 'border-refused-border bg-refused-surface text-refused',
+  unevaluable: 'border-undetermined-border bg-undetermined-surface text-undetermined',
+  'given-up': 'border-undetermined-border bg-undetermined-surface text-undetermined',
+  pending: 'border-undetermined-border bg-undetermined-surface text-undetermined',
+};
+
+/** The status surface a verdict's chip is drawn on; none for what was not judged. */
+export function verdictChip(verdict: string): string {
+  return chips[verdict] ?? '';
+}
+
 export function verdictSaid(verdict: string): VerdictSaid {
   return verdicts()[verdict] ?? { said: verdict, icon: 'lucideCircleHelp' };
 }

@@ -21,6 +21,7 @@ import { severitySaid } from '@shared/severity';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { DenialPage } from './denial-page';
 import { shortfallSaid } from './provenance-shortfall';
+import { Page } from '@shared/page';
 
 type DenialView = components['schemas']['DenialView'];
 type GrantWaiver = components['schemas']['GrantWaiver'];
@@ -28,11 +29,11 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
 /** Denial: one refusal, permanent at its reference, and what can be done about it. */
 @Component({
   selector: 'vb-denial',
-  imports: [DatePipe, GrantForm, HlmButtonImports, NgTemplateOutlet, Refusal, RouterLink],
+  imports: [Page, DatePipe, GrantForm, HlmButtonImports, NgTemplateOutlet, Refusal, RouterLink],
   providers: [DenialPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex max-w-3xl flex-col gap-6 p-6">
+    <section vbPage reading class="gap-6">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>Refused by policy</h1>
         <p class="text-muted-foreground font-mono text-sm break-all">{{ reference() }}</p>
@@ -88,7 +89,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
           <h2 id="can-do" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             What you can do
           </h2>
-          <div class="flex flex-col gap-2 rounded-md border p-4 text-sm">
+          <div class="flex flex-col gap-2 rounded-lg border p-4 text-sm">
             @let trusting = denial.trustDeclaredBy ?? denial.repository;
             @if (isSuperseded) {
               @if (page.nowInForce(); as inForce) {

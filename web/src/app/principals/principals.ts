@@ -56,6 +56,7 @@ import {
   withdrawResetLinkSaid,
   withdrawSaid,
 } from './words';
+import { Page } from '@shared/page';
 
 type InvitationView = components['schemas']['InvitationView'];
 type Problem = components['schemas']['Problem'];
@@ -74,6 +75,7 @@ interface LeftRow {
 @Component({
   selector: 'vb-principals',
   imports: [
+    Page,
     Confirmation,
     DatePipe,
     FreshProofDialog,
@@ -87,10 +89,12 @@ interface LeftRow {
   providers: [FreshProof, InstallPrincipals],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex max-w-3xl flex-col gap-8 p-6">
+    <section vbPage reading class="gap-8">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>Principals</h1>
-        <p class="text-muted-foreground" i18n>Who joins the install, and how everyone signs in.</p>
+        <p class="text-muted-foreground text-sm" i18n>
+          Who joins the install, and how everyone signs in.
+        </p>
       </header>
       @if (!install.isOffered()) {
         <p class="text-muted-foreground" i18n>There are no principals for you to administer.</p>
@@ -121,7 +125,7 @@ interface LeftRow {
           }
           @if (install.issued(); as issued) {
             <div
-              class="flex flex-col gap-2 rounded-md border p-4"
+              class="flex flex-col gap-2 rounded-lg border p-4"
               [vbKeepsSecret]="leavingQuestion()"
             >
               <p class="font-medium" i18n>The link for {{ issued.name }} — shown once, here, now</p>
@@ -137,7 +141,7 @@ interface LeftRow {
           <p role="status" class="text-sm" [class.sr-only]="!invitationWithdrawn()">
             {{ invitationWithdrawn() }}
           </p>
-          <ul class="divide-y rounded-md border">
+          <ul class="divide-y rounded-lg border">
             @for (invitation of invitations.invitations; track invitation.name) {
               <li class="flex items-center justify-between gap-3 p-3 text-sm">
                 <span>{{ invitation.name }}</span>
@@ -173,7 +177,7 @@ interface LeftRow {
           </h2>
           @if (install.issuedReset(); as issued) {
             <div
-              class="flex flex-col gap-2 rounded-md border p-4"
+              class="flex flex-col gap-2 rounded-lg border p-4"
               [vbKeepsSecret]="leavingQuestion()"
             >
               <p class="font-medium" i18n>
@@ -207,7 +211,7 @@ interface LeftRow {
           <p role="status" class="text-sm" [class.sr-only]="!resetLinkWithdrawn()">
             {{ resetLinkWithdrawn() }}
           </p>
-          <ul class="divide-y rounded-md border">
+          <ul class="divide-y rounded-lg border">
             @for (link of resetLinks.resetLinks; track link.name) {
               <li class="flex items-center justify-between gap-3 p-3 text-sm">
                 <span>{{ link.name }}</span>
@@ -257,7 +261,7 @@ interface LeftRow {
             <vb-refusal [problem]="refusal" />
           }
           <p role="status" id="sign-up-answered" class="text-sm">{{ requestAnswered() }}</p>
-          <ul class="divide-y rounded-md border">
+          <ul class="divide-y rounded-lg border">
             @for (request of signUp.requests; track request.name) {
               <li class="flex flex-col gap-2 p-3 text-sm">
                 <div class="flex flex-wrap items-center justify-between gap-3">
@@ -385,7 +389,7 @@ interface LeftRow {
           @if (principalRefusal(); as refusal) {
             <vb-refusal [problem]="refusal" />
           }
-          <ul class="divide-y rounded-md border">
+          <ul class="divide-y rounded-lg border">
             @for (principal of principals; track principal.name) {
               <li class="flex flex-wrap items-center gap-3 p-3 text-sm">
                 <span class="mr-auto">

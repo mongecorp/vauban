@@ -22,6 +22,7 @@ import { Snippet } from '@shared/snippet';
 import { TokenRow } from '@shared/token-row';
 import { OwnTokens } from './own-tokens.service';
 import { tokenLeavingQuestion } from './words';
+import { Page } from '@shared/page';
 
 type ClientEcosystem = components['schemas']['ClientEcosystemView'];
 type ReachableView = components['schemas']['ReachableView'];
@@ -31,6 +32,7 @@ type TokenView = components['schemas']['TokenView'];
 @Component({
   selector: 'vb-get-set-up',
   imports: [
+    Page,
     FreshProofDialog,
     KeepsSecret,
     MavenPublishing,
@@ -44,10 +46,10 @@ type TokenView = components['schemas']['TokenView'];
   providers: [FreshProof, OwnTokens],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex max-w-3xl flex-col gap-8 p-6">
+    <section vbPage reading class="gap-8">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>Get set up</h1>
-        <p class="text-muted-foreground" i18n>
+        <p class="text-muted-foreground text-sm" i18n>
           Create a token, copy the login that uses it, and see what it reaches.
         </p>
       </header>
@@ -62,7 +64,7 @@ type TokenView = components['schemas']['TokenView'];
           <vb-mint-form [offered]="tokens.affordances.mint" [reachable]="tokens.reachable" />
           @if (own.minted(); as minted) {
             <div
-              class="flex flex-col gap-2 rounded-md border p-4"
+              class="flex flex-col gap-2 rounded-lg border p-4"
               [vbKeepsSecret]="leavingQuestion()"
             >
               <p #mintedStatement tabindex="-1" class="font-medium" i18n>
@@ -127,7 +129,7 @@ type TokenView = components['schemas']['TokenView'];
           <h2 id="reach" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             3 · What this token will reach
           </h2>
-          <ul class="divide-y rounded-md border">
+          <ul class="divide-y rounded-lg border">
             @for (reachable of reached(); track reachable.repository) {
               <li class="flex justify-between gap-3 p-3 text-sm">
                 <span class="min-w-0 wrap-anywhere">{{ reachable.repository }}</span><span
@@ -148,7 +150,7 @@ type TokenView = components['schemas']['TokenView'];
           <h2 id="your-tokens" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             Your tokens
           </h2>
-          <ul class="divide-y rounded-md border">
+          <ul class="divide-y rounded-lg border">
             @for (token of tokens.tokens; track token.id) {
               <li>
                 <vb-token-row

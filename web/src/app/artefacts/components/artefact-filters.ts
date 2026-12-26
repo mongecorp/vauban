@@ -29,9 +29,9 @@ const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending', 'attac
       role="search"
       aria-label="Filter artefacts"
       i18n-aria-label
-      class="grid grid-cols-2 items-end gap-3 lg:grid-cols-6"
+      class="flex flex-wrap items-end gap-3"
     >
-      <hlm-field class="col-span-2">
+      <hlm-field class="min-w-48 flex-1">
         <label hlmFieldLabel for="artefacts-search" i18n>Search</label>
         <input
           #search
@@ -43,7 +43,7 @@ const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending', 'attac
           [formField]="filterForm.q"
         />
       </hlm-field>
-      <hlm-field>
+      <hlm-field class="w-32">
         <label hlmFieldLabel for="artefacts-repository" i18n>Repository</label>
         <input
           hlmInput
@@ -54,7 +54,7 @@ const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending', 'attac
           [formField]="filterForm.repository"
         />
       </hlm-field>
-      <hlm-field>
+      <hlm-field class="w-32">
         <label hlmFieldLabel for="artefacts-ecosystem" i18n>Ecosystem</label>
         <select hlmInput id="artefacts-ecosystem" [formField]="filterForm.ecosystem">
           <option value="" i18n>Any</option>
@@ -63,7 +63,7 @@ const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending', 'attac
           }
         </select>
       </hlm-field>
-      <hlm-field>
+      <hlm-field class="w-32">
         <label hlmFieldLabel for="artefacts-verdict" i18n>Verdict</label>
         <select hlmInput id="artefacts-verdict" [formField]="filterForm.verdict">
           <option value="" i18n>Any</option>
@@ -72,14 +72,14 @@ const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending', 'attac
           }
         </select>
       </hlm-field>
-      <hlm-field>
+      <hlm-field class="w-32">
         <label hlmFieldLabel for="artefacts-signed" i18n>Signature</label>
         <select hlmInput id="artefacts-signed" [formField]="filterForm.signed">
           <option value="" i18n>Any</option>
           <option value="true" i18n>With a signature that verifies</option>
         </select>
       </hlm-field>
-      <div class="col-span-2 flex gap-2 lg:col-span-6">
+      <div class="flex gap-2">
         <button hlmBtn type="submit" i18n>Filter</button>
         <button hlmBtn variant="outline" type="button" (click)="clear()" i18n>Clear</button>
       </div>

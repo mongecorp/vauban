@@ -17,6 +17,7 @@ import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
 import { WaiverRow } from './components/waiver-row';
 import { WaiverRegister } from './waiver-register.service';
+import { Page } from '@shared/page';
 
 type Affordance = components['schemas']['Affordance'];
 type GrantWaiver = components['schemas']['GrantWaiver'];
@@ -26,14 +27,14 @@ type WaiverView = components['schemas']['WaiverView'];
 /** Waivers: the exceptions in force, those about to expire, and those ended. */
 @Component({
   selector: 'vb-waivers',
-  imports: [GrantForm, NgIcon, Refusal, WaiverRow],
+  imports: [Page, GrantForm, NgIcon, Refusal, WaiverRow],
   providers: [WaiverRegister, provideIcons({ lucideClock })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex max-w-3xl flex-col gap-8 p-6">
+    <section vbPage class="gap-8">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>Waivers</h1>
-        <p class="text-muted-foreground" i18n>
+        <p class="text-muted-foreground text-sm" i18n>
           The exceptions in force, those about to expire, and those that have ended.
         </p>
       </header>
@@ -58,11 +59,14 @@ type WaiverView = components['schemas']['WaiverView'];
             <ng-icon name="lucideClock" aria-hidden="true" />
             Expiring within 7 days
           </h2>
-          <ul class="divide-y rounded-md border">
+          <ul
+            class="divide-y rounded-lg border"
+            [class.border-undetermined-border]="register.expiring().length > 0"
+          >
             @for (waiver of register.expiring(); track waiver.id) {
               <li><vb-waiver-row [waiver]="waiver" [revoking]="revoke" /></li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm" i18n>None expires within 7 days.</li>
+              <li class="text-muted-foreground p-4 text-sm" i18n>None expires within 7 days.</li>
             }
           </ul>
         </section>
@@ -70,11 +74,11 @@ type WaiverView = components['schemas']['WaiverView'];
           <h2 #inForceHeading id="in-force" tabindex="-1" class="text-lg font-semibold" i18n>
             In force
           </h2>
-          <ul class="divide-y rounded-md border">
+          <ul class="divide-y rounded-lg border">
             @for (waiver of register.inForce(); track waiver.id) {
               <li><vb-waiver-row [waiver]="waiver" [revoking]="revoke" /></li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm" i18n>No other waiver is in force.</li>
+              <li class="text-muted-foreground p-4 text-sm" i18n>No other waiver is in force.</li>
             }
           </ul>
         </section>
@@ -107,11 +111,11 @@ type WaiverView = components['schemas']['WaiverView'];
         </section>
         <section aria-labelledby="ended" class="flex flex-col gap-3">
           <h2 id="ended" class="text-lg font-semibold" i18n>Ended</h2>
-          <ul class="divide-y rounded-md border">
+          <ul class="divide-y rounded-lg border">
             @for (waiver of register.ended(); track waiver.id) {
               <li><vb-waiver-row [waiver]="waiver" [revoking]="revoke" /></li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm" i18n>No waiver has ended.</li>
+              <li class="text-muted-foreground p-4 text-sm" i18n>No waiver has ended.</li>
             }
           </ul>
         </section>

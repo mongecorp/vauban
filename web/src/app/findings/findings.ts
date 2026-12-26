@@ -15,11 +15,13 @@ import { AffectedArtefacts } from './components/affected-artefacts';
 import { FindingFilters } from './components/finding-filters';
 import { FindingsTotal } from './components/findings-total';
 import { FindingsRegister } from './findings-register';
+import { Page } from '@shared/page';
 
 /** Findings: each advisory found where something is held, the most released first. */
 @Component({
   selector: 'vb-findings',
   imports: [
+    Page,
     AffectedArtefacts,
     DegradedBanners,
     FindingFilters,
@@ -36,10 +38,12 @@ import { FindingsRegister } from './findings-register';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <vb-degraded-banners [degraded]="register.staleFeeds()" />
-    <section class="flex flex-col gap-6 p-6">
+    <section vbPage class="gap-6">
       <header class="flex flex-col gap-1">
         <h1 id="findings" class="text-2xl font-semibold" i18n>Findings</h1>
-        <p class="text-muted-foreground" i18n>One row per advisory, the most released first.</p>
+        <p class="text-muted-foreground text-sm" i18n>
+          One row per advisory, the most released first.
+        </p>
         @if (register.advisorySet(); as advisorySet) {
           <p class="text-muted-foreground text-sm">
             @if (register.refreshedAt(); as refreshedAt) {

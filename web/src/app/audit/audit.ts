@@ -7,31 +7,32 @@ import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { AuditRecords } from './audit-record.service';
 import { AuditFilters } from './components/audit-filters';
 import { AuditTable } from './components/audit-table';
+import { Page } from '@shared/page';
 
 /** Audit: who did what, on whose authority, and how it ended. */
 @Component({
   selector: 'vb-audit',
-  imports: [AuditFilters, AuditTable, HlmButtonImports, HlmSkeletonImports, NoMatch, Refusal],
+  imports: [Page, AuditFilters, AuditTable, HlmButtonImports, HlmSkeletonImports, NoMatch, Refusal],
   providers: [AuditRecords],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex flex-col gap-6 p-6">
-      <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Audit</h1>
-        <p class="text-muted-foreground" i18n>
-          Who did what, on whose authority, and how it ended.
-        </p>
+    <section vbPage class="gap-6">
+      <header class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex flex-col gap-1">
+          <h1 class="text-2xl font-semibold" i18n>Audit</h1>
+          <p class="text-muted-foreground text-sm" i18n>
+            Who did what, on whose authority, and how it ended.
+          </p>
+        </div>
+        @if (record.isServed()) {
+          @if (record.export(); as offered) {
+            <a hlmBtn variant="outline" [href]="offered.href" download i18n>Export as CSV</a>
+          }
+        }
       </header>
       @if (record.isServed()) {
         <vb-audit-filters />
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <p class="text-sm" aria-live="polite">{{ record.statement() }}</p>
-          @if (record.export(); as offered) {
-            <a hlmBtn variant="outline" size="sm" [href]="offered.href" download i18n
-              >Export as CSV</a
-            >
-          }
-        </div>
+        <p class="text-sm" aria-live="polite">{{ record.statement() }}</p>
         @if (record.refusal(); as refusal) {
           <vb-refusal [problem]="refusal" />
         } @else if (record.records(); as records) {
