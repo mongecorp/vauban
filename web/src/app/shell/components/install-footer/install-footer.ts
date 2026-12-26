@@ -9,7 +9,10 @@ const modes = () => ({ standalone: $localize`Standalone` }) as const;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (frame.view(); as view) {
-      <p class="text-muted-foreground px-2 text-xs group-data-[collapsible=icon]:hidden" i18n>
+      <p
+        class="text-muted-foreground px-2.5 text-[11px] leading-normal group-data-[collapsible=icon]:hidden"
+        i18n
+      >
         {{ modes[view.mode] }} · advisory set {{ view.advisorySet }}
       </p>
     }

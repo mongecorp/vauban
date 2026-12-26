@@ -5,20 +5,28 @@ import { Snippet } from '@shared/snippet';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { Step } from './step';
 import { InstallProgress } from './install-progress';
+import { Page } from '@shared/page';
 
 /** Get started: five steps from a fresh install, each ticked by the install's state. */
 @Component({
   selector: 'vb-get-started',
-  imports: [HlmSkeletonImports, RouterLink, Refusal, Snippet, Step],
+  imports: [Page, HlmSkeletonImports, RouterLink, Refusal, Snippet, Step],
   providers: [InstallProgress],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex max-w-3xl flex-col gap-6 p-6">
-      <header class="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 class="text-2xl font-semibold" i18n>Get started</h1>
+    <section vbPage class="gap-6">
+      <header class="flex flex-col gap-1">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h1 class="text-2xl font-semibold" i18n>Get started</h1>
+          @if (progress.steps()) {
+            <p class="text-muted-foreground text-sm">
+              <span i18n>{{ progress.done() }} of {{ progress.of() }}</span>
+            </p>
+          }
+        </div>
         @if (progress.steps()) {
-          <p class="text-muted-foreground text-sm">
-            <span i18n>{{ progress.done() }} of {{ progress.of() }}</span>
+          <p class="text-muted-foreground" i18n>
+            This checklist is a view of real state. Doing any step from a terminal ticks it here.
           </p>
         }
       </header>
@@ -26,7 +34,7 @@ import { InstallProgress } from './install-progress';
         <p class="text-muted-foreground" i18n>There is nothing for you to set up.</p>
       }
       @if (progress.isReading()) {
-        <div class="flex flex-col gap-5 rounded-md border p-4" aria-hidden="true">
+        <div class="flex flex-col gap-5 rounded-lg border p-4" aria-hidden="true">
           @for (width of placeholders; track $index) {
             <hlm-skeleton class="h-5" [class]="width" />
           }
@@ -36,7 +44,7 @@ import { InstallProgress } from './install-progress';
         <vb-refusal [problem]="refusal" />
       }
       @if (progress.steps(); as steps) {
-        <ol class="flex flex-col divide-y rounded-md border">
+        <ol class="flex flex-col gap-2">
           <li
             vbStep
             heading="1 · Create a repository"
@@ -105,9 +113,6 @@ import { InstallProgress } from './install-progress';
             </p>
           </li>
         </ol>
-        <p class="text-muted-foreground text-sm" i18n>
-          This checklist is a view of real state. Doing any step from a terminal ticks it here.
-        </p>
       }
     </section>
   `,

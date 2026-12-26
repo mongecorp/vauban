@@ -28,6 +28,7 @@ import {
   issueTokenSaid,
   tokenSaid,
 } from './words';
+import { Page } from '@shared/page';
 
 type TokenView = components['schemas']['TokenView'];
 
@@ -35,6 +36,7 @@ type TokenView = components['schemas']['TokenView'];
 @Component({
   selector: 'vb-service-accounts',
   imports: [
+    Page,
     CreateForm,
     FreshProofDialog,
     HlmButtonImports,
@@ -47,10 +49,10 @@ type TokenView = components['schemas']['TokenView'];
   providers: [FreshProof, InstallServiceAccounts],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex max-w-3xl flex-col gap-8 p-6">
+    <section vbPage reading class="gap-8">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>Service accounts</h1>
-        <p class="text-muted-foreground" i18n>
+        <p class="text-muted-foreground text-sm" i18n>
           Principals that hold grants and tokens for automation, and never sign in.
         </p>
       </header>
@@ -103,7 +105,7 @@ type TokenView = components['schemas']['TokenView'];
                 @if (install.issued(); as issued) {
                   @if (issued.account === account.name) {
                     <div
-                      class="flex flex-col gap-2 rounded-md border p-4"
+                      class="flex flex-col gap-2 rounded-lg border p-4"
                       [vbKeepsSecret]="leavingQuestion()"
                     >
                       <p #issuedStatement tabindex="-1" class="font-medium break-all" i18n>
@@ -129,7 +131,7 @@ type TokenView = components['schemas']['TokenView'];
                       (cancelled)="cancelIssuing(account.name)"
                     />
                   }
-                  <ul class="divide-y rounded-md border">
+                  <ul class="divide-y rounded-lg border">
                     @for (token of held.tokens; track token.id) {
                       <li>
                         <vb-token-row
@@ -156,7 +158,7 @@ type TokenView = components['schemas']['TokenView'];
             }
           </div>
           @if (accounts.serviceAccounts.length === 0 && accounts.outOfUse.length === 0) {
-            <p class="text-muted-foreground rounded-md border p-3 text-sm" i18n>
+            <p class="text-muted-foreground rounded-lg border p-3 text-sm" i18n>
               No service account yet. A pipeline that pulls or pushes gets one here, with a token of
               its own.
             </p>

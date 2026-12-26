@@ -17,9 +17,9 @@ import { FindingsRegister, NO_FILTERS } from '../findings-register';
       role="search"
       aria-label="Filter findings"
       i18n-aria-label
-      class="flex flex-wrap items-end gap-4"
+      class="flex flex-wrap items-end gap-3"
     >
-      <hlm-field class="w-auto">
+      <hlm-field class="w-44">
         <label hlmFieldLabel for="findings-severity" i18n>Severity</label>
         <select hlmInput id="findings-severity" [formField]="filterForm.severity">
           <option value="" i18n>Any</option>
@@ -28,7 +28,7 @@ import { FindingsRegister, NO_FILTERS } from '../findings-register';
           }
         </select>
       </hlm-field>
-      <hlm-field class="w-auto">
+      <hlm-field class="w-44">
         <label hlmFieldLabel for="findings-fix" i18n>Fix</label>
         <select hlmInput id="findings-fix" [formField]="filterForm.fix">
           <option value="" i18n>Any</option>

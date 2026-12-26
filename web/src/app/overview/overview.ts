@@ -2,20 +2,22 @@ import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/cor
 import { RouterLink } from '@angular/router';
 import { DegradedBanners } from '@shared/degraded-banners';
 import { Refusal } from '@shared/refusal';
+import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { PlatformToday } from './platform-today';
+import { Page } from '@shared/page';
 
 /** Overview: how the platform is working today, and what changed since yesterday. */
 @Component({
   selector: 'vb-overview',
-  imports: [DegradedBanners, Refusal, RouterLink],
+  imports: [Page, DegradedBanners, HlmButtonImports, Refusal, RouterLink],
   providers: [PlatformToday],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <vb-degraded-banners [degraded]="today.degraded()" />
-    <section class="flex max-w-3xl flex-col gap-6 p-6">
+    <section vbPage class="gap-6">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>Overview</h1>
-        <p class="text-muted-foreground" i18n>How is my platform working today?</p>
+        <p class="text-muted-foreground text-sm" i18n>How is my platform working today?</p>
       </header>
       @if (today.refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />
@@ -24,11 +26,22 @@ import { PlatformToday } from './platform-today';
         <ul
           aria-label="Health"
           i18n-aria-label
-          class="flex flex-wrap gap-x-6 gap-y-2 rounded-md border p-4 text-sm"
+          class="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4"
         >
           @for (signal of today.signals(); track signal.sentence) {
-            <li [class.font-semibold]="signal.isBreaching">
-              <span aria-hidden="true">{{ signal.isBreaching ? '⚠' : '✓' }}</span>
+            <li
+              class="rounded-lg border p-4"
+              [class.font-semibold]="signal.isBreaching"
+              [class.border-undetermined-border]="signal.isBreaching"
+              [class.bg-undetermined-surface]="signal.isBreaching"
+              [class.text-undetermined]="signal.isBreaching"
+            >
+              <span
+                class="font-bold"
+                [class.text-compliant]="!signal.isBreaching"
+                aria-hidden="true"
+                >{{ signal.isBreaching ? '⚠' : '✓' }}</span
+              >
               {{ signal.sentence }}
               @if (signal.resolution; as resolution) {
                 <a
@@ -52,15 +65,22 @@ import { PlatformToday } from './platform-today';
             Since yesterday
           </h2>
           @if (changes.length) {
-            <ul class="flex flex-col divide-y rounded-md border text-sm">
+            <ul class="flex flex-col divide-y rounded-lg border text-sm">
               @for (change of changes; track change.sentence) {
-                <li class="flex items-baseline gap-2 p-3">
-                  <span class="w-[1.25em] shrink-0 font-bold" aria-hidden="true">{{
-                    change.sign
-                  }}</span>
-                  <span class="flex-1">{{ change.sentence }}</span>
+                <li class="flex items-center gap-3 p-4">
+                  <span
+                    class="w-[1.25em] shrink-0 font-bold"
+                    [class.text-refused]="change.sign === '✕'"
+                    [class.text-undetermined]="change.sign === '⚠'"
+                    [class.text-compliant]="change.sign === '✓'"
+                    aria-hidden="true"
+                    >{{ change.sign }}</span
+                  >
+                  <span class="flex-1 font-semibold">{{ change.sentence }}</span>
                   <a
-                    class="underline"
+                    hlmBtn
+                    variant="outline"
+                    size="sm"
                     [routerLink]="change.resolution.route"
                     [queryParams]="change.resolution.query"
                     >{{ change.resolution.label }}</a
@@ -69,7 +89,7 @@ import { PlatformToday } from './platform-today';
               }
             </ul>
           } @else {
-            <p class="flex flex-wrap gap-x-1 rounded-md border p-3 text-sm">
+            <p class="flex flex-wrap gap-x-1 rounded-lg border p-4 text-sm">
               <span i18n>Nothing changed since yesterday.</span>
               @if (today.isGetStartedOffered()) {
                 <a class="underline" routerLink="/supply/start" i18n>Get started</a>

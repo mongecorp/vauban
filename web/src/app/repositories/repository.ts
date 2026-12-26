@@ -23,6 +23,7 @@ import { StopEnforcementDialog } from './stop-enforcement-dialog';
 import { ecosystemSaid } from '@shared/ecosystem';
 import { SIZE_UNITS, SizeUnit } from '@shared/size';
 import { kindSaid } from './words';
+import { Page } from '@shared/page';
 
 type QuotaView = components['schemas']['RepositoryQuotaView'];
 type RetentionView = components['schemas']['RepositoryRetentionView'];
@@ -35,6 +36,7 @@ const QUOTA_WARNING_SHARE = 0.9;
 @Component({
   selector: 'vb-repository',
   imports: [
+    Page,
     EnforcementDialog,
     HlmButtonImports,
     Refusal,
@@ -45,7 +47,7 @@ const QUOTA_WARNING_SHARE = 0.9;
   providers: [RepositorySettings, RepositoryTrust],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex max-w-3xl flex-col gap-6 p-6">
+    <section vbPage reading class="gap-6">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold break-all">{{ name() }}</h1>
       </header>
@@ -59,12 +61,12 @@ const QUOTA_WARNING_SHARE = 0.9;
       }
       @if (settings.repository(); as repository) {
         @if (repository.isRetired) {
-          <p class="rounded-md border p-3 text-sm" i18n>
+          <p class="rounded-lg border p-3 text-sm" i18n>
             No longer declared: kept as it was, read-only, until its configuration declares it
             again.
           </p>
         }
-        <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
+        <dl class="grid grid-cols-[max-content_1fr] gap-x-8 gap-y-3 rounded-lg border p-5 text-sm">
           <dt class="text-muted-foreground" i18n>Kind</dt>
           <dd>{{ kindSaid(repository.kind) }}</dd>
           <dt class="text-muted-foreground" i18n>Ecosystem</dt>

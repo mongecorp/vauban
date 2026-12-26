@@ -18,15 +18,24 @@ import { RuleList } from './components/rule-list';
 import { SaveDialog } from './components/save-dialog';
 import { UndeclaredRepositories } from './components/undeclared-repositories';
 import { PolicyDraft } from './policy-draft';
+import { Page } from '@shared/page';
 
 /** Policies: the policy in force as rules and as text, a draft saved only once its consequence is shown. */
 @Component({
   selector: 'vb-policies',
-  imports: [HlmButtonImports, Refusal, RouterLink, RuleList, SaveDialog, UndeclaredRepositories],
+  imports: [
+    Page,
+    HlmButtonImports,
+    Refusal,
+    RouterLink,
+    RuleList,
+    SaveDialog,
+    UndeclaredRepositories,
+  ],
   providers: [PolicyDraft],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex flex-col gap-6 p-6">
+    <section vbPage class="gap-6">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>Policies</h1>
         @if (policy.inForce(); as inForce) {

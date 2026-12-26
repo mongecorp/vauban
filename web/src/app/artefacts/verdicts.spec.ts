@@ -1,5 +1,5 @@
 import { clearTranslations, loadTranslations } from '@angular/localize';
-import { unevaluableBecause, verdictSaid } from './verdicts';
+import { unevaluableBecause, verdictChip, verdictSaid } from './verdicts';
 
 describe('the verdict vocabulary', () => {
   beforeAll(() =>
@@ -52,5 +52,12 @@ describe('the verdict vocabulary', () => {
 
   it('says an untranslated verdict in English, the source language', () => {
     expect(verdictSaid('compliant').said).toBe('Compliant');
+  });
+
+  it('draws a refusal, a pass and what is not settled on their own status surfaces, and the rest on none', () => {
+    expect(verdictChip('non-compliant')).toContain('bg-refused-surface');
+    expect(verdictChip('compliant')).toContain('bg-compliant-surface');
+    expect(verdictChip('pending')).toContain('bg-undetermined-surface');
+    expect(verdictChip('attached')).toBe('');
   });
 });

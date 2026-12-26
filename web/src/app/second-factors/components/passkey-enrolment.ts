@@ -37,7 +37,7 @@ type Problem = components['schemas']['Problem'];
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (isNaming()) {
-      <form [formRoot]="passkeyForm" class="flex flex-col gap-3 rounded-md border p-4 text-sm">
+      <form [formRoot]="passkeyForm" class="flex flex-col gap-3 rounded-lg border p-4 text-sm">
         <hlm-field>
           <label hlmFieldLabel for="passkey-name" i18n>Name of the passkey (required)</label>
           <input

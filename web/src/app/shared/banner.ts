@@ -12,7 +12,7 @@ let banners = 0;
   template: `
     <section
       [attr.aria-labelledby]="titleId"
-      class="bg-muted m-6 mb-0 flex flex-wrap items-start gap-3 rounded-md border p-4 text-sm"
+      class="bg-muted m-6 mb-0 flex flex-wrap items-start gap-3 rounded-lg border p-4 text-sm"
     >
       <ng-content select="[bannerSign]" />
       <div class="flex min-w-60 flex-1 flex-col gap-1">

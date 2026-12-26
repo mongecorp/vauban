@@ -23,7 +23,7 @@ interface Crumb {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav aria-label="Breadcrumb" i18n-aria-label>
-      <ol class="text-muted-foreground flex items-center gap-1.5 text-sm">
+      <ol class="text-muted-foreground flex items-center gap-1.5 text-[12.5px]">
         @for (crumb of crumbs(); track $index; let last = $last) {
           <li class="flex items-center gap-1.5">
             @if (last) {

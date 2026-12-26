@@ -8,11 +8,13 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { AffectedAnswer, causeSaid } from './affected-answer';
 import { AdvisoryQuestion } from './components/advisory-question';
 import { HeldAs } from './components/held-as';
+import { Page } from '@shared/page';
 
 /** Find affected: what an advisory affects across every held artefact the person reads. */
 @Component({
   selector: 'vb-affected',
   imports: [
+    Page,
     AdvisoryQuestion,
     DecimalPipe,
     DegradedBanners,
@@ -26,10 +28,10 @@ import { HeldAs } from './components/held-as';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <vb-degraded-banners [degraded]="page.staleFeeds()" />
-    <section class="flex max-w-4xl flex-col gap-6 p-6">
+    <section vbPage class="gap-6">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>What {{ id() }} affects</h1>
-        <p class="text-muted-foreground" i18n>
+        <p class="text-muted-foreground text-sm" i18n>
           Every held artefact you read, released first. An artefact whose composition is not known
           complete is undetermined, never unaffected.
         </p>
@@ -76,7 +78,7 @@ import { HeldAs } from './components/held-as';
           <section
             aria-label="What it affects"
             i18n-aria-label
-            class="grid rounded-md border sm:grid-cols-3"
+            class="grid rounded-lg border sm:grid-cols-3"
           >
             <div class="flex flex-col gap-1 p-4">
               <p class="flex items-center gap-1 text-sm font-semibold">
@@ -128,7 +130,7 @@ import { HeldAs } from './components/held-as';
           @if (page.affected().length > 0) {
             <section aria-labelledby="affected" class="flex flex-col gap-2">
               <h2 id="affected" class="text-lg font-semibold" i18n>Affected</h2>
-              <ul class="flex flex-col divide-y rounded-md border">
+              <ul class="flex flex-col divide-y rounded-lg border">
                 @for (artefact of page.affected(); track artefact.digest) {
                   <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
                     <vb-held-as [placements]="artefact.placements" />
@@ -167,7 +169,7 @@ import { HeldAs } from './components/held-as';
           @if (page.undetermined().length > 0) {
             <section aria-labelledby="undetermined" class="flex flex-col gap-2">
               <h2 id="undetermined" class="text-lg font-semibold" i18n>Undetermined</h2>
-              <ul class="flex flex-col divide-y rounded-md border">
+              <ul class="flex flex-col divide-y rounded-lg border">
                 @for (artefact of page.undetermined(); track artefact.digest) {
                   <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
                     <vb-held-as [placements]="artefact.placements" />

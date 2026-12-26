@@ -49,6 +49,8 @@
 - main:
   - heading "Audit" [level=1]
   - paragraph: Who did what, on whose authority, and how it ended.
+  - link "Export as CSV":
+    - /url: /api/audit/export
   - form "Filter the record":
     - group:
       - text: Actor
@@ -81,8 +83,6 @@
     - button "Filter"
     - button "Clear"
   - paragraph: Showing every record, newest first.
-  - link "Export as CSV":
-    - /url: /api/audit/export
   - region "The audit record":
     - table "The audit record, newest first":
       - caption: The audit record, newest first

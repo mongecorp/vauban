@@ -14,13 +14,13 @@ import { HlmInputImports } from '@spartan-ng/helm/input';
       <input
         hlmInput
         id="affected-id"
-        class="flex-1"
+        class="h-11 flex-1 font-mono"
         placeholder="CVE-2026-1234"
         i18n-placeholder
         [value]="id()"
         (input)="id.set($any($event.target).value)"
       />
-      <button hlmBtn type="submit" i18n>Find</button>
+      <button hlmBtn type="submit" class="h-11 px-6" i18n>Find</button>
     </form>
   `,
 })

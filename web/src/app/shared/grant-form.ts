@@ -170,7 +170,7 @@ const EXPIRY_REFUSED = [
           }
         }
       </hlm-field>
-      <div [class]="consequence() ? 'flex flex-col gap-2 rounded-md border p-4' : 'contents'">
+      <div [class]="consequence() ? 'flex flex-col gap-2 rounded-lg border p-4' : 'contents'">
         <div role="status" class="flex flex-col gap-2" [class.sr-only]="!consequence()">
           @if (consequence(); as shown) {
             @if (typeof shown.suppressedFindings === 'number') {

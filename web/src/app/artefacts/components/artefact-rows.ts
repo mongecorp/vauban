@@ -20,7 +20,7 @@ import {
 } from '@ng-icons/lucide';
 import { TableImports } from '@shared/table';
 import { kindSaid, packageVersion } from '@shared/named';
-import { verdictSaid } from '../verdicts';
+import { verdictChip, verdictSaid } from '../verdicts';
 
 type ListedArtefactView = components['schemas']['ListedArtefactView'];
 type ReferredSubjectView = components['schemas']['ReferredSubjectView'];
@@ -59,7 +59,7 @@ type ReferredSubjectView = components['schemas']['ReferredSubjectView'];
               <div class="flex flex-col gap-1">
                 <div class="flex flex-wrap items-center gap-2">
                   <a
-                    class="font-medium wrap-anywhere underline-offset-4 hover:underline"
+                    class="font-semibold wrap-anywhere underline-offset-4 hover:underline"
                     [routerLink]="'/supply/artefacts/' + artefact.digest"
                     [attr.aria-label]="linkName(artefact)"
                     (keydown.arrowdown)="step($event, 1)"
@@ -103,7 +103,10 @@ type ReferredSubjectView = components['schemas']['ReferredSubjectView'];
       </tbody>
     </table>
     <ng-template #verdictOf let-artefact>
-      <div class="flex items-start gap-1">
+      <div
+        class="inline-flex items-start gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold"
+        [class]="chip(artefact)"
+      >
         <ng-icon [name]="verdict(artefact).icon" class="mt-0.5 shrink-0" aria-hidden="true" />
         <span>{{ verdict(artefact).said }}</span>
       </div>
@@ -167,5 +170,9 @@ export class ArtefactRows {
 
   protected verdict(artefact: ListedArtefactView) {
     return verdictSaid(artefact.verdict);
+  }
+
+  protected chip(artefact: ListedArtefactView): string {
+    return verdictChip(artefact.verdict);
   }
 }

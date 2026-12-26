@@ -21,6 +21,7 @@ import { PasskeyEnrolment } from './components/passkey-enrolment';
 import { Refusal } from '@shared/refusal';
 import { TotpEnrolment } from './components/totp-enrolment';
 import { OwnFactors } from './own-factors.service';
+import { Page } from '@shared/page';
 
 type Affordance = components['schemas']['Affordance'];
 type Problem = components['schemas']['Problem'];
@@ -29,6 +30,7 @@ type Problem = components['schemas']['Problem'];
 @Component({
   selector: 'vb-second-factors',
   imports: [
+    Page,
     Confirmation,
     FactorRow,
     FreshProofDialog,
@@ -42,13 +44,13 @@ type Problem = components['schemas']['Problem'];
   providers: [FreshProof, OwnFactors, provideIcons({ lucideCircleCheck })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex max-w-3xl flex-col gap-8 p-6">
+    <section vbPage reading class="gap-8">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>Your second factors</h1>
         @if (own.refusal(); as refusal) {
           <p class="text-muted-foreground">{{ refusal.detail }}</p>
         } @else {
-          <p class="text-muted-foreground" i18n>
+          <p class="text-muted-foreground text-sm" i18n>
             What finishes your sign-in after the password, and the recovery codes for when you lose
             it.
           </p>
@@ -63,7 +65,7 @@ type Problem = components['schemas']['Problem'];
           >
             Authenticator apps
           </h2>
-          <ul class="divide-y rounded-md border">
+          <ul class="divide-y rounded-lg border">
             @for (factor of factors.totp; track factor.id) {
               <li><vb-factor-row [factor]="factor" kind="Authenticator app" i18n-kind /></li>
             } @empty {
@@ -76,7 +78,7 @@ type Problem = components['schemas']['Problem'];
           <h2 id="passkeys" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             Passkeys
           </h2>
-          <ul class="divide-y rounded-md border">
+          <ul class="divide-y rounded-lg border">
             @for (factor of factors.passkeys; track factor.id) {
               <li><vb-factor-row [factor]="factor" kind="Passkey" i18n-kind /></li>
             } @empty {
@@ -94,7 +96,7 @@ type Problem = components['schemas']['Problem'];
             Recovery codes
           </h2>
           @if (own.shownCodes(); as shown) {
-            <div class="flex flex-col gap-3 rounded-md border p-4">
+            <div class="flex flex-col gap-3 rounded-lg border p-4">
               <p #codesStatement tabindex="-1" class="flex items-center gap-2 font-medium">
                 <ng-icon name="lucideCircleCheck" aria-hidden="true" />
                 @if (shown.isWithFirstFactor) {
@@ -118,11 +120,13 @@ type Problem = components['schemas']['Problem'];
               }
             </div>
           }
-          <p class="font-medium" i18n>{{ factors.recoveryCodesLeft }} of 10 left</p>
-          <p class="text-muted-foreground text-sm" i18n>
-            Issuing new codes replaces all ten: the ones you hold stop working at once.
-          </p>
-          <div>
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
+            <div class="flex flex-col gap-1">
+              <p class="font-medium" i18n>{{ factors.recoveryCodesLeft }} of 10 left</p>
+              <p class="text-muted-foreground text-sm" i18n>
+                Issuing new codes replaces all ten: the ones you hold stop working at once.
+              </p>
+            </div>
             <button
               hlmBtn
               variant="outline"

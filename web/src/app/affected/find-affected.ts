@@ -1,16 +1,17 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { AdvisoryQuestion } from './components/advisory-question';
+import { Page } from '@shared/page';
 
 /** Find affected: the question, asked by an advisory id. */
 @Component({
   selector: 'vb-find-affected',
-  imports: [AdvisoryQuestion],
+  imports: [Page, AdvisoryQuestion],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex max-w-2xl flex-col gap-6 p-6">
+    <section vbPage reading class="gap-6">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>Find affected</h1>
-        <p class="text-muted-foreground" i18n>
+        <p class="text-muted-foreground text-sm" i18n>
           What is affected? Ask by a CVE, a GHSA or a feed's id.
         </p>
       </header>

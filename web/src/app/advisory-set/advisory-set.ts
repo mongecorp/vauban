@@ -3,19 +3,20 @@ import { ChangeDetectionStrategy, Component, effect, inject, input } from '@angu
 import { RouterLink } from '@angular/router';
 import { Refusal } from '@shared/refusal';
 import { AdvisorySetPage } from './advisory-set-page';
+import { Page } from '@shared/page';
 
 /** Advisory set: what changed, and what it did to us. */
 @Component({
   selector: 'vb-advisory-set',
-  imports: [DecimalPipe, Refusal, RouterLink],
+  imports: [Page, DecimalPipe, Refusal, RouterLink],
   providers: [AdvisorySetPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex max-w-4xl flex-col gap-6 p-6">
+    <section vbPage class="gap-6">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>Advisory set {{ version() }}</h1>
         @if (page.changes(); as changes) {
-          <p class="text-muted-foreground" i18n>
+          <p class="text-muted-foreground text-sm" i18n>
             @if (changes.previous > 0) {
               What changed since advisory set {{ changes.previous }}.
             } @else {
@@ -33,7 +34,7 @@ import { AdvisorySetPage } from './advisory-set-page';
             Released artefacts it made non-compliant
           </h2>
           @if (changes.becameNonCompliant.length > 0) {
-            <ul class="flex flex-col divide-y rounded-md border">
+            <ul class="flex flex-col divide-y rounded-lg border">
               @for (became of changes.becameNonCompliant; track became.denialReference) {
                 <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
                   <span class="font-medium">{{ became.repository }}</span>
@@ -60,7 +61,7 @@ import { AdvisorySetPage } from './advisory-set-page';
         <section aria-labelledby="changed" class="flex flex-col gap-2">
           <h2 id="changed" class="text-lg font-semibold" i18n>Advisories it changed</h2>
           @if (changes.changedAdvisories.length > 0) {
-            <ul class="flex flex-col divide-y rounded-md border">
+            <ul class="flex flex-col divide-y rounded-lg border">
               @for (advisory of changes.changedAdvisories; track advisory.feed + advisory.id) {
                 <li class="flex flex-wrap gap-2 p-3 text-sm">
                   <a
@@ -93,7 +94,7 @@ import { AdvisorySetPage } from './advisory-set-page';
       @if (page.feeds(); as feeds) {
         <section aria-labelledby="feeds" class="flex flex-col gap-2">
           <h2 id="feeds" class="text-lg font-semibold" i18n>Feeds</h2>
-          <ul class="flex flex-col divide-y rounded-md border">
+          <ul class="flex flex-col divide-y rounded-lg border">
             @for (feed of feeds; track feed.name) {
               <li class="p-3 text-sm" i18n>
                 {{ feed.name }}, advisories as of {{ moment(feed.lastRefreshedAt) }}

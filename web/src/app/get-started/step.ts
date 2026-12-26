@@ -5,7 +5,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
   selector: 'li[vbStep]',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    class: 'flex gap-3 p-4',
+    class: 'flex gap-3 rounded-lg border p-4',
     '[class.flex-col]': '!isDone()',
     '[class.flex-wrap]': 'isDone()',
     '[class.items-baseline]': 'isDone()',

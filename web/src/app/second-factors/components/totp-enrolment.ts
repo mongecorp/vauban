@@ -43,7 +43,7 @@ const WRONG_CODE = 'urn:vauban:problem:totp-code-wrong';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (awaiting(); as awaiting) {
-      <div class="flex flex-col gap-3 rounded-md border p-4 text-sm">
+      <div class="flex flex-col gap-3 rounded-lg border p-4 text-sm">
         <p i18n>
           Add this setup key to your authenticator app, then name it and type the code it shows.
         </p>

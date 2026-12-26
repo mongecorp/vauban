@@ -1,18 +1,21 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
 import { Refusal } from '@shared/refusal';
 import { CacheActivity } from './cache-activity';
+import { Page } from '@shared/page';
 
 /** Storage and cache: what the read cache did, never how full it is. */
 @Component({
   selector: 'vb-storage-and-cache',
-  imports: [Refusal],
+  imports: [Page, Refusal],
   providers: [CacheActivity],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex max-w-3xl flex-col gap-8 p-6">
+    <section vbPage reading class="gap-8">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>Storage and cache</h1>
-        <p class="text-muted-foreground" i18n>What the read cache did for the pulls it served.</p>
+        <p class="text-muted-foreground text-sm" i18n>
+          What the read cache did for the pulls it served.
+        </p>
       </header>
       @if (!activity.isOffered()) {
         <p class="text-muted-foreground" i18n>

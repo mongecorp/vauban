@@ -3,20 +3,21 @@ import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/cor
 import { Refusal } from '@shared/refusal';
 import { TableImports } from '@shared/table';
 import { InstallConnections } from './install-connections';
+import { Page } from '@shared/page';
 
 const INSTANT = 'yyyy-MM-dd HH:mm';
 
 /** Feeds: where advisories come from, and every destination Vauban reaches. */
 @Component({
   selector: 'vb-feeds',
-  imports: [DatePipe, Refusal, TableImports],
+  imports: [Page, DatePipe, Refusal, TableImports],
   providers: [InstallConnections],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex max-w-3xl flex-col gap-8 p-6">
+    <section vbPage reading class="gap-8">
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>Feeds</h1>
-        <p class="text-muted-foreground" i18n>
+        <p class="text-muted-foreground text-sm" i18n>
           Where advisories come from, and every destination Vauban connects to.
         </p>
       </header>

@@ -44,7 +44,7 @@ const EXPIRIES = [30, 90, 180, 365] as const;
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <form [formRoot]="issueForm" class="flex flex-col gap-4 rounded-md border p-4">
+    <form [formRoot]="issueForm" class="flex flex-col gap-4 rounded-lg border p-4">
       <hlm-field>
         <label hlmFieldLabel for="service-token-name" i18n>Token name (required)</label>
         <input

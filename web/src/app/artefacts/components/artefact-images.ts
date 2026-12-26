@@ -28,7 +28,7 @@ type IndexedImageView = components['schemas']['IndexedImageView'];
         </p>
       }
       @if (images().length > 0) {
-        <ul class="flex flex-col divide-y rounded-md border">
+        <ul class="flex flex-col divide-y rounded-lg border">
           @for (image of images(); track $index) {
             <li class="flex flex-col gap-1 p-3 text-sm">
               <div class="flex flex-wrap items-center gap-2">

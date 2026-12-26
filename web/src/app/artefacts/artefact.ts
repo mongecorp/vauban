@@ -18,11 +18,13 @@ import { ArtefactRepositories } from './components/artefact-repositories';
 import { ArtefactWaivers } from './components/artefact-waivers';
 import { PromotionDialog } from './components/promotion-dialog';
 import { mediaTypeSaid } from '@shared/named';
+import { Page } from '@shared/page';
 
 /** Artefact: one digest, where it is held, and how it stands. */
 @Component({
   selector: 'vb-artefact',
   imports: [
+    Page,
     ArtefactComposition,
     SuppliedComposition,
     ArtefactFindings,
@@ -41,7 +43,7 @@ import { mediaTypeSaid } from '@shared/named';
   providers: [ArtefactPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex flex-col gap-6 p-6">
+    <section vbPage class="gap-6">
       <header class="flex flex-col gap-2">
         <h1 class="text-2xl font-semibold">
           @if (page.title(); as title) {

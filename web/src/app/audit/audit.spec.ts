@@ -219,7 +219,7 @@ describe('Audit', () => {
   it('lays the record out in the table look every list shares', async () => {
     await opened();
 
-    expect(document.querySelector('thead')?.classList).toContain('border-b');
+    expect(document.querySelector('thead')?.classList).toContain('bg-muted');
     expect(Array.from(document.querySelectorAll('th'), (cell) => cell.className)).toEqual(
       Array(5).fill(expect.stringContaining('p-3 font-semibold')),
     );

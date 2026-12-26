@@ -11,11 +11,13 @@ import { DeclaredRepositories } from './declared-repositories';
 import { ECOSYSTEMS, ecosystemSaid } from '@shared/ecosystem';
 import { keepInAddress } from '@shared/filters-in-address';
 import { kindSaid } from './words';
+import { Page } from '@shared/page';
 
 /** Repositories: one flat list, filtered rather than nested. */
 @Component({
   selector: 'vb-repositories',
   imports: [
+    Page,
     HlmInputImports,
     HlmLabelImports,
     ListStatement,
@@ -28,10 +30,10 @@ import { kindSaid } from './words';
   providers: [DeclaredRepositories],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex max-w-4xl flex-col gap-6 p-6">
+    <section vbPage class="gap-6">
       <header class="flex flex-col gap-1">
         <h1 id="repositories" class="text-2xl font-semibold" i18n>Repositories</h1>
-        <p class="text-muted-foreground" i18n>
+        <p class="text-muted-foreground text-sm" i18n>
           The repositories you may read, and how each is set.
         </p>
       </header>
@@ -44,7 +46,19 @@ import { kindSaid } from './words';
           aria-label="Filter repositories"
           i18n-aria-label
         >
-          <div class="flex flex-col gap-1">
+          <div class="flex min-w-64 flex-1 flex-col gap-1">
+            <label hlmLabel for="repository-prefix" i18n>Name starts with</label>
+            <input
+              hlmInput
+              type="search"
+              id="repository-prefix"
+              placeholder="released/"
+              i18n-placeholder
+              [value]="declared.filter().prefix ?? ''"
+              (input)="narrow('prefix', $event)"
+            />
+          </div>
+          <div class="flex w-36 flex-col gap-1">
             <label hlmLabel for="repository-kind" i18n>Kind</label>
             <select
               hlmInput
@@ -58,7 +72,7 @@ import { kindSaid } from './words';
               <option value="virtual" i18n>Virtual</option>
             </select>
           </div>
-          <div class="flex flex-col gap-1">
+          <div class="flex w-36 flex-col gap-1">
             <label hlmLabel for="repository-ecosystem" i18n>Ecosystem</label>
             <select hlmInput id="repository-ecosystem" (change)="narrow('ecosystem', $event)">
               <option value="" i18n>Any</option>
@@ -69,7 +83,7 @@ import { kindSaid } from './words';
               }
             </select>
           </div>
-          <div class="flex flex-col gap-1">
+          <div class="flex w-36 flex-col gap-1">
             <label hlmLabel for="repository-enforcement" i18n>Enforcement</label>
             <select
               hlmInput
@@ -81,18 +95,6 @@ import { kindSaid } from './words';
               <option value="enabled" i18n>Enforced</option>
               <option value="disabled" i18n>Not enforced</option>
             </select>
-          </div>
-          <div class="flex flex-col gap-1">
-            <label hlmLabel for="repository-prefix" i18n>Name starts with</label>
-            <input
-              hlmInput
-              type="search"
-              id="repository-prefix"
-              placeholder="released/"
-              i18n-placeholder
-              [value]="declared.filter().prefix ?? ''"
-              (input)="narrow('prefix', $event)"
-            />
           </div>
         </form>
         <vb-list-statement

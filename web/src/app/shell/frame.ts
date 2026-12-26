@@ -17,7 +17,7 @@ import { FrameState } from './frame-state';
   selector: 'vb-frame',
   imports: [HlmSidebarImports, InstallFooter, RouterOutlet, Rail, ReEnrolmentBanner, Topbar],
   providers: [
-    provideHlmSidebarConfig({ mobileBreakpoint: '639.98px' }),
+    provideHlmSidebarConfig({ mobileBreakpoint: '639.98px', sidebarWidth: '14.3125rem' }),
     HlmSidebarService,
     FrameState,
   ],
@@ -25,7 +25,7 @@ import { FrameState } from './frame-state';
   template: `
     <div class="[--header-height:calc(var(--spacing)*12+1px)] flex h-svh flex-col overflow-hidden">
       <vb-topbar />
-      <div hlmSidebarWrapper class="min-h-0 flex-1 [--sidebar-width:calc(var(--spacing)*64)]">
+      <div hlmSidebarWrapper class="min-h-0 flex-1">
         <hlm-sidebar
           collapsible="icon"
           srOnlySheetTitle="Navigation"
