@@ -17,7 +17,7 @@ import { Trail } from '../trail/trail';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header
-      class="bg-card sticky top-0 z-10 flex h-(--header-height) shrink-0 items-center gap-2 border-b px-4 sm:gap-3 lg:px-6"
+      class="bg-card sticky top-0 z-10 flex h-(--header-height) shrink-0 items-center gap-2 border-b px-4 sm:gap-3.5"
     >
       <button
         hlmSidebarTrigger
@@ -25,7 +25,7 @@ import { Trail } from '../trail/trail';
         i18n-srOnlyText
         class="sm:hidden"
       ></button>
-      <a routerLink="/supply" class="flex items-center gap-2 font-medium">
+      <a routerLink="/supply" class="flex items-center gap-2 text-[13.5px] font-[650]">
         <ng-icon class="text-primary" name="lucideShield" aria-hidden="true" />
         <span class="sr-only sm:not-sr-only" i18n="the product's name, not translated">Vauban</span>
       </a>
@@ -33,6 +33,7 @@ import { Trail } from '../trail/trail';
         hlmBtn
         variant="outline"
         size="sm"
+        class="h-7.5 text-[12.5px]"
         aria-label="Application: Supply"
         i18n-aria-label
         [hlmDropdownMenuTrigger]="applications"
@@ -51,7 +52,7 @@ import { Trail } from '../trail/trail';
         hlmBtn
         variant="outline"
         size="sm"
-        class="ml-auto"
+        class="text-muted-foreground ml-auto h-7.5 justify-start text-xs font-normal sm:min-w-44"
         [hlmDropdownMenuTrigger]="jumpMenu"
         i18n
       >

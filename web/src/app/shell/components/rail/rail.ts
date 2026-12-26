@@ -38,10 +38,16 @@ import { GET_STARTED, QUESTIONS, RailEntry, WORKING_SURFACES } from '../../navig
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav aria-label="Supply" i18n-aria-label>
-      <div hlmSidebarGroup>
-        <div hlmSidebarGroupLabel class="tracking-wide uppercase" i18n>Supply</div>
+      <div hlmSidebarGroup class="px-2 pt-3 pb-0">
+        <div
+          hlmSidebarGroupLabel
+          class="h-auto px-2.5 pt-1.5 pb-2 text-[10px] leading-3 font-semibold tracking-[0.08em] uppercase"
+          i18n
+        >
+          Supply
+        </div>
         @if (frame.view()?.gettingStarted; as progress) {
-          <ul hlmSidebarMenu>
+          <ul hlmSidebarMenu class="gap-0.5">
             <ng-container
               *ngTemplateOutlet="
                 railEntry;
@@ -56,14 +62,14 @@ import { GET_STARTED, QUESTIONS, RailEntry, WORKING_SURFACES } from '../../navig
         }
         <ng-container *ngTemplateOutlet="entries; context: { $implicit: questions }" />
       </div>
-      <hlm-sidebar-separator />
-      <div hlmSidebarGroup>
+      <hlm-sidebar-separator class="mx-4.5 my-2.5" />
+      <div hlmSidebarGroup class="px-2 py-0">
         <ng-container *ngTemplateOutlet="entries; context: { $implicit: workingSurfaces }" />
       </div>
     </nav>
 
     <ng-template #entries let-group>
-      <ul hlmSidebarMenu>
+      <ul hlmSidebarMenu class="gap-0.5">
         @for (entry of group; track entry.path) {
           <ng-container
             *ngTemplateOutlet="
@@ -83,7 +89,7 @@ import { GET_STARTED, QUESTIONS, RailEntry, WORKING_SURFACES } from '../../navig
       <li hlmSidebarMenuItem>
         <a
           hlmSidebarMenuButton
-          class="data-active:bg-primary/15 data-active:text-sidebar-foreground data-active:font-semibold"
+          class="h-auto px-2.5 py-[7px] text-[13.5px] leading-normal data-active:bg-primary data-active:text-primary-foreground data-active:hover:bg-primary data-active:hover:text-primary-foreground data-active:font-semibold"
           [tooltip]="entry.label"
           [routerLink]="entry.path"
           routerLinkActive
@@ -99,7 +105,10 @@ import { GET_STARTED, QUESTIONS, RailEntry, WORKING_SURFACES } from '../../navig
           />
           <span>{{ entry.label }}</span>
           @if (count !== undefined && count !== null) {
-            <span hlmSidebarMenuBadge>
+            <span
+              hlmSidebarMenuBadge
+              class="text-muted-foreground in-data-active:text-primary-foreground top-[9px]! text-[11px] font-normal"
+            >
               {{ count }}<span class="sr-only"> {{ meaning }}</span>
             </span>
           }

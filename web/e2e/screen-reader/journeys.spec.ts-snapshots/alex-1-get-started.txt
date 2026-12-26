@@ -3,6 +3,9 @@ heading, Get started, level 1
 paragraph
 <n> of <n>
 end of paragraph
+paragraph
+This checklist is a view of real state. Doing any step from a terminal ticks it here.
+end of paragraph
 list
 listitem, level 1, position 1, set size 5
 heading, <n> · Create a repository, level 2
@@ -35,7 +38,4 @@ end of heading, <n> · Turn on enforcement, level 2
 Done
 end of listitem, level 1, position 5, set size 5
 end of list
-paragraph
-This checklist is a view of real state. Doing any step from a terminal ticks it here.
-end of paragraph
 end of main

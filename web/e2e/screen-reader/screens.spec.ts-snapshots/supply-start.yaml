@@ -49,6 +49,7 @@
 - main:
   - heading "Get started" [level=1]
   - paragraph: <n> of <n>
+  - paragraph: This checklist is a view of real state. Doing any step from a terminal ticks it here.
   - list:
     - listitem:
       - heading "<n> · Create a repository" [level=2]
@@ -78,4 +79,3 @@
     - listitem:
       - heading "<n> · Turn on enforcement" [level=2]
       - text: Done
-  - paragraph: This checklist is a view of real state. Doing any step from a terminal ticks it here.

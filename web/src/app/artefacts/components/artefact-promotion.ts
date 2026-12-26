@@ -26,7 +26,7 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
   imports: [HlmButtonImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="flex flex-col gap-2 rounded-md border p-3 text-sm">
+    <div class="flex flex-col gap-2 rounded-lg border p-3 text-sm">
       <p class="font-medium" i18n>From {{ from() }}</p>
       @for (target of targets(); track target.repository) {
         <div class="flex flex-col gap-1">

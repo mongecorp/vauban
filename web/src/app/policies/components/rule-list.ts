@@ -13,7 +13,7 @@ type PolicyRuleView = components['schemas']['PolicyRuleView'];
   template: `
     <ol class="flex flex-col gap-3">
       @for (rule of rules(); track rule.id) {
-        <li class="border-border flex flex-col gap-1 rounded-md border p-3 text-sm">
+        <li class="border-border flex flex-col gap-1 rounded-lg border p-3 text-sm">
           <p class="font-semibold">{{ rule.id }}</p>
           <p class="text-muted-foreground">{{ rule.kind }}</p>
           @if (rule.parameters.length > 0) {

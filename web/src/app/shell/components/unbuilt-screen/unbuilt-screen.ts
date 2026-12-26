@@ -5,7 +5,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
   selector: 'vb-unbuilt-screen',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="flex flex-col gap-2 p-6">
+    <section class="flex flex-col gap-2 p-6 lg:px-10 lg:pt-8 lg:pb-10">
       <h1 class="text-2xl font-semibold">{{ heading() }}</h1>
       @if (question()) {
         <p class="text-muted-foreground">{{ question() }}</p>

@@ -19,7 +19,7 @@ const ACTIONS = ['read', 'write', 'promote', 'administer', 'waive', 'set_policy'
       [formRoot]="filterForm"
       aria-label="Filter the record"
       i18n-aria-label
-      class="grid grid-cols-2 items-end gap-3 lg:grid-cols-4"
+      class="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4"
     >
       <hlm-field>
         <label hlmFieldLabel for="audit-actor" i18n>Actor</label>
@@ -54,7 +54,7 @@ const ACTIONS = ['read', 'write', 'promote', 'administer', 'waive', 'set_policy'
         <label hlmFieldLabel for="audit-to" i18n>Before (UTC)</label>
         <input hlmInput type="date" id="audit-to" [formField]="filterForm.to" />
       </hlm-field>
-      <div class="flex gap-2">
+      <div class="flex gap-2 sm:col-span-2 sm:justify-end">
         <button hlmBtn type="submit" i18n>Filter</button>
         <button hlmBtn variant="outline" type="button" (click)="clear()" i18n>Clear</button>
       </div>

@@ -47,7 +47,7 @@ export interface Holding {
       <h2 id="held-in" class="text-lg font-semibold" i18n>
         {count, plural, =1 {In 1 repository} other {In {{ count }} repositories}}
       </h2>
-      <ul class="flex flex-col divide-y rounded-md border">
+      <ul class="flex flex-col divide-y rounded-lg border">
         @for (holding of holdings(); track holding.placement.repository) {
           @let placement = holding.placement;
           <li class="flex flex-col gap-1 p-3 text-sm">
