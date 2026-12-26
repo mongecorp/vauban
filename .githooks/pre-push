@@ -16,8 +16,7 @@ fi
 run "just lint"          just lint
 run "just crate-rules"   just crate-rules
 run "just licence-check" just licence-check
-run "just test"          just test
 
-(( FAILED )) || ok "static gates green — check-sql, api-check, e2e, conformance and airgap remain to CI"
+(( FAILED )) || ok "static gates green — the tests, check-sql, api-check, e2e, conformance and airgap remain to CI"
 
 finish
