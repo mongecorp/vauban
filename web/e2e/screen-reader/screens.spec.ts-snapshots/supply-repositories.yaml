@@ -50,6 +50,8 @@
   - heading "Repositories" [level=1]
   - paragraph: The repositories you may read, and how each is set.
   - search "Filter repositories":
+    - text: Name starts with
+    - searchbox "Name starts with"
     - text: Kind
     - combobox "Kind":
       - option "Any" [selected]
@@ -67,8 +69,6 @@
       - option "Any" [selected]
       - option "Enforced"
       - option "Not enforced"
-    - text: Name starts with
-    - searchbox "Name starts with"
   - paragraph: Showing every repository you may read.
   - region "Repositories":
     - table:
