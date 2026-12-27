@@ -12,7 +12,7 @@ import { Page } from '@shared/page';
   template: `
     <section vbPage reading class="gap-8">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Storage and cache</h1>
+        <h1 class="page-title" i18n>Storage and cache</h1>
         <p class="text-muted-foreground text-sm" i18n>
           What the read cache did for the pulls it served.
         </p>
@@ -27,9 +27,7 @@ import { Page } from '@shared/page';
       }
       @if (activity.signals(); as signals) {
         <section aria-labelledby="read-cache" class="flex flex-col gap-3">
-          <h2 id="read-cache" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
-            Read cache
-          </h2>
+          <h2 id="read-cache" class="section-title" i18n>Read cache</h2>
           <p class="text-sm" i18n>Over the last {{ signals.hours }} hours, across every replica:</p>
           <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
             <dt class="text-muted-foreground" i18n>Hits</dt>

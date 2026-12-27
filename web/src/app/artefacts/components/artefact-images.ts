@@ -3,7 +3,8 @@ import { ChangeDetectionStrategy, Component, inject, input, LOCALE_ID } from '@a
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleCheck, lucideCircleMinus, lucideDownload } from '@ng-icons/lucide';
+import { lucideDownload } from '@ng-icons/lucide';
+import { signCheck, signDash } from '@shared/signs';
 import { shortDigest } from '../listed-image';
 
 type IndexedImageView = components['schemas']['IndexedImageView'];
@@ -12,11 +13,11 @@ type IndexedImageView = components['schemas']['IndexedImageView'];
 @Component({
   selector: 'vb-artefact-images',
   imports: [DecimalPipe, NgIcon, RouterLink],
-  providers: [provideIcons({ lucideCircleCheck, lucideCircleMinus, lucideDownload })],
+  providers: [provideIcons({ lucideDownload, signCheck, signDash })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section aria-labelledby="images" class="flex flex-col gap-2">
-      <h2 id="images" class="text-lg font-semibold" i18n>
+      <h2 id="images" class="section-title" i18n>
         {count(), plural, =1 {Lists 1 image} other {Lists {{ count() | number }} images}}
       </h2>
       @if (images().length < count()) {
@@ -28,9 +29,9 @@ type IndexedImageView = components['schemas']['IndexedImageView'];
         </p>
       }
       @if (images().length > 0) {
-        <ul class="flex flex-col divide-y rounded-lg border">
+        <ul class="flex flex-col ruled divide-y border-b">
           @for (image of images(); track $index) {
-            <li class="flex flex-col gap-1 p-3 text-sm">
+            <li class="flex flex-col gap-1 py-3 text-sm">
               <div class="flex flex-wrap items-center gap-2">
                 @if (image.platform; as platform) {
                   <span class="font-medium">{{ platform }}</span>
@@ -52,7 +53,7 @@ type IndexedImageView = components['schemas']['IndexedImageView'];
               </div>
               @if (image.heldIn.length > 0) {
                 <p class="flex items-center gap-1">
-                  <ng-icon name="lucideCircleCheck" aria-hidden="true" />
+                  <ng-icon name="signCheck" aria-hidden="true" />
                   {{ heldIn(image.heldIn) }}
                 </p>
               }
@@ -65,7 +66,7 @@ type IndexedImageView = components['schemas']['IndexedImageView'];
                       pulled</ng-container
                     >
                   } @else {
-                    <ng-icon name="lucideCircleMinus" aria-hidden="true" />
+                    <ng-icon name="signDash" aria-hidden="true" />
                     <ng-container i18n>Not held in {{ lacking.repository }}</ng-container>
                   }
                 </p>

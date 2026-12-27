@@ -29,7 +29,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
     @if (enrolled(); as enrolled) {
       <hlm-field-group>
         <div class="flex flex-col items-center gap-1 text-center">
-          <h1 tabindex="-1" class="text-2xl font-bold" i18n>Save your recovery codes</h1>
+          <h1 tabindex="-1" class="page-title" i18n>Save your recovery codes</h1>
           <p class="text-muted-foreground text-sm text-balance" i18n>
             Each code signs you in once if you lose your second factor. Keep them somewhere safe:
             they are shown only now.
@@ -43,7 +43,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
     } @else if (enrolment.due(); as due) {
       <hlm-field-group>
         <div class="flex flex-col items-center gap-1 text-center">
-          <h1 class="text-2xl font-bold" i18n>Set up a second factor</h1>
+          <h1 class="page-title" i18n>Set up a second factor</h1>
           <p class="text-muted-foreground text-sm text-balance">{{ due.detail }}</p>
         </div>
         @if (awaiting(); as awaiting) {

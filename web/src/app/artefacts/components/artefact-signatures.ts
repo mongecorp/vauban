@@ -22,9 +22,9 @@ type ArtefactSignaturesView = components['schemas']['ArtefactSignaturesView'];
         @if (signatures().signatures.length === 0) {
           <p class="text-sm" i18n>No signature is attached to this digest.</p>
         } @else {
-          <ul class="flex flex-col divide-y rounded-lg border">
+          <ul class="flex flex-col ruled divide-y border-b">
             @for (signature of signatures().signatures; track signature.digest) {
-              <li class="flex flex-col gap-1 p-3 text-sm">
+              <li class="flex flex-col gap-1 py-3 text-sm">
                 @if (signature.signedBy; as signer) {
                   <p class="break-all" i18n>
                     Signed by <bdi>{{ signer.identity }}</bdi>, identity issued by

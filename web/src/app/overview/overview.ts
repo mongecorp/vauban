@@ -16,7 +16,7 @@ import { Page } from '@shared/page';
     <vb-degraded-banners [degraded]="today.degraded()" />
     <section vbPage class="gap-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Overview</h1>
+        <h1 class="page-title" i18n>Overview</h1>
         <p class="text-muted-foreground text-sm" i18n>How is my platform working today?</p>
       </header>
       @if (today.refusal(); as refusal) {
@@ -57,17 +57,11 @@ import { Page } from '@shared/page';
       }
       @if (today.changes(); as changes) {
         <section aria-labelledby="since-yesterday" class="flex flex-col gap-3">
-          <h2
-            id="since-yesterday"
-            class="text-muted-foreground text-xs font-semibold uppercase"
-            i18n
-          >
-            Since yesterday
-          </h2>
+          <h2 id="since-yesterday" class="section-title" i18n>Since yesterday</h2>
           @if (changes.length) {
-            <ul class="flex flex-col divide-y rounded-lg border text-sm">
+            <ul class="flex flex-col ruled divide-y border-b text-sm">
               @for (change of changes; track change.sentence) {
-                <li class="flex items-center gap-3 p-4">
+                <li class="flex items-center gap-3 py-4">
                   <span
                     class="w-[1.25em] shrink-0 font-bold"
                     [class.text-refused]="change.sign === '✕'"

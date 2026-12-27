@@ -48,13 +48,7 @@ type Problem = components['schemas']['Problem'];
             </ul>
             @if (impact.refusedByRepository.length > 0 || impact.refusedElsewhere) {
               <section aria-labelledby="refused-by-repository" class="flex flex-col gap-1">
-                <h3
-                  id="refused-by-repository"
-                  class="text-muted-foreground text-xs font-semibold uppercase"
-                  i18n
-                >
-                  Refused by repository
-                </h3>
+                <h3 id="refused-by-repository" class="section-title" i18n>Refused by repository</h3>
                 <ul class="text-sm">
                   @for (counted of impact.refusedByRepository; track counted.repository) {
                     <li>{{ counted.repository }}: {{ counted.artefacts }}</li>
@@ -74,13 +68,7 @@ type Problem = components['schemas']['Problem'];
             }
             @if (impact.refusedByRule.length > 0) {
               <section aria-labelledby="refused-by-rule" class="flex flex-col gap-1">
-                <h3
-                  id="refused-by-rule"
-                  class="text-muted-foreground text-xs font-semibold uppercase"
-                  i18n
-                >
-                  Refused by rule
-                </h3>
+                <h3 id="refused-by-rule" class="section-title" i18n>Refused by rule</h3>
                 <ul class="text-sm">
                   @for (counted of impact.refusedByRule; track counted.rule) {
                     <li>{{ counted.rule }}: {{ counted.artefacts }}</li>

@@ -2,12 +2,7 @@ import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleCheck,
-  lucideCircleMinus,
-  lucideClock,
-  lucidePaperclip,
-} from '@ng-icons/lucide';
+import { signAttached, signCheck, signDash, signPending } from '@shared/signs';
 
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 
@@ -15,7 +10,7 @@ type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 @Component({
   selector: 'vb-artefact-quality',
   imports: [DecimalPipe, NgIcon],
-  providers: [provideIcons({ lucideCircleCheck, lucideCircleMinus, lucideClock, lucidePaperclip })],
+  providers: [provideIcons({ signAttached, signCheck, signDash, signPending })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let view = composition();
@@ -24,7 +19,7 @@ type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
       <li class="flex items-center gap-2">
         @switch (stated()) {
           @case ('complete') {
-            <ng-icon name="lucideCircleCheck" aria-hidden="true" />
+            <ng-icon name="signCheck" aria-hidden="true" />
             <span i18n
               >Composition complete ·
               {count, plural, =1 {1 component} other {{{ count | number }} components}}</span
@@ -45,11 +40,11 @@ type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
             <span i18n>Composition unknown</span>
           }
           @case ('supplied') {
-            <ng-icon name="lucidePaperclip" aria-hidden="true" />
+            <ng-icon name="signAttached" aria-hidden="true" />
             <span i18n>Composition supplied as a signed SBOM</span>
           }
           @case ('not-read') {
-            <ng-icon name="lucideCircleMinus" aria-hidden="true" />
+            <ng-icon name="signDash" aria-hidden="true" />
             <span i18n>Vauban does not read what is inside this kind of artefact.</span>
           }
           @case ('given-up') {
@@ -57,11 +52,11 @@ type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
             <span i18n>Reading its composition failed. Nothing will be read again by itself.</span>
           }
           @case ('per-image') {
-            <ng-icon name="lucideCircleMinus" aria-hidden="true" />
+            <ng-icon name="signDash" aria-hidden="true" />
             <span i18n>Each image it lists has its own composition.</span>
           }
           @default {
-            <ng-icon name="lucideClock" aria-hidden="true" />
+            <ng-icon name="signPending" aria-hidden="true" />
             <span i18n>Composition not recorded yet</span>
           }
         }

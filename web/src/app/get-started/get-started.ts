@@ -17,7 +17,7 @@ import { Page } from '@shared/page';
     <section vbPage class="gap-6">
       <header class="flex flex-col gap-1">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <h1 class="text-2xl font-semibold" i18n>Get started</h1>
+          <h1 class="page-title" i18n>Get started</h1>
           @if (progress.steps()) {
             <p class="text-muted-foreground text-sm">
               <span i18n>{{ progress.done() }} of {{ progress.of() }}</span>

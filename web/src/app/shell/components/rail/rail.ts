@@ -39,13 +39,7 @@ import { GET_STARTED, QUESTIONS, RailEntry, WORKING_SURFACES } from '../../navig
   template: `
     <nav aria-label="Supply" i18n-aria-label>
       <div hlmSidebarGroup class="px-2 pt-3 pb-0">
-        <div
-          hlmSidebarGroupLabel
-          class="h-auto px-2.5 pt-1.5 pb-2 text-[10px] leading-3 font-semibold tracking-[0.08em] uppercase"
-          i18n
-        >
-          Supply
-        </div>
+        <div hlmSidebarGroupLabel class="column-title text-base" i18n>Supply</div>
         @if (frame.view()?.gettingStarted; as progress) {
           <ul hlmSidebarMenu class="gap-0.5">
             <ng-container
@@ -89,7 +83,7 @@ import { GET_STARTED, QUESTIONS, RailEntry, WORKING_SURFACES } from '../../navig
       <li hlmSidebarMenuItem>
         <a
           hlmSidebarMenuButton
-          class="h-auto px-2.5 py-[7px] text-[13.5px] leading-normal data-active:bg-primary data-active:text-primary-foreground data-active:hover:bg-primary data-active:hover:text-primary-foreground data-active:font-semibold"
+          class="h-auto px-2 py-1.5 text-sm data-active:bg-primary data-active:text-primary-foreground data-active:hover:bg-primary data-active:hover:text-primary-foreground data-active:font-semibold"
           [tooltip]="entry.label"
           [routerLink]="entry.path"
           routerLinkActive
@@ -107,7 +101,7 @@ import { GET_STARTED, QUESTIONS, RailEntry, WORKING_SURFACES } from '../../navig
           @if (count !== undefined && count !== null) {
             <span
               hlmSidebarMenuBadge
-              class="text-muted-foreground in-data-active:text-primary-foreground top-[9px]! text-[11px] font-normal"
+              class="text-muted-foreground in-data-active:text-primary-foreground top-1.5! text-xs font-normal"
             >
               {{ count }}<span class="sr-only"> {{ meaning }}</span>
             </span>

@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { RouterLink } from '@angular/router';
 import { Session } from '@core/session/session';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideKeyRound } from '@ng-icons/lucide';
+import { signKey } from '@shared/signs';
 import { Banner } from '@shared/banner';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 
@@ -11,7 +11,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 @Component({
   selector: 'vb-re-enrolment-banner',
   imports: [Banner, HlmButtonImports, NgIcon, RouterLink],
-  providers: [provideIcons({ lucideKeyRound })],
+  providers: [provideIcons({ signKey })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (invitation(); as invitation) {
@@ -20,7 +20,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
         i18n-title
         (putOff)="isDismissed.set(true)"
       >
-        <ng-icon bannerSign name="lucideKeyRound" class="mt-0.5" aria-hidden="true" />
+        <ng-icon bannerSign name="signKey" class="mt-0.5" aria-hidden="true" />
         <p i18n>
           That code is used up.
           {invitation.recoveryCodesLeft, plural,

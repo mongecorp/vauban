@@ -5,31 +5,31 @@ export interface VerdictSaid {
 }
 
 const verdicts = (): Readonly<Record<string, VerdictSaid>> => ({
-  compliant: { said: $localize`:@@verdict.compliant:Compliant`, icon: 'lucideCircleCheck' },
+  compliant: { said: $localize`:@@verdict.compliant:Compliant`, icon: 'signCheck' },
   'non-compliant': {
     said: $localize`:@@verdict.non-compliant:Non-compliant`,
-    icon: 'lucideCircleX',
+    icon: 'signCross',
   },
   unevaluable: {
     said: $localize`:@@verdict.unevaluable:Not evaluated — served without a policy check`,
-    icon: 'lucideCircleHelp',
+    icon: 'signQuestion',
   },
   'given-up': {
     said: $localize`:@@verdict.given-up:Could not be evaluated`,
-    icon: 'lucideCircleX',
+    icon: 'signAttention',
   },
-  pending: { said: $localize`:@@verdict.pending:Pending`, icon: 'lucideClock' },
+  pending: { said: $localize`:@@verdict.pending:Pending`, icon: 'signPending' },
   'judged-by-image': {
     said: $localize`:@@verdict.judged-by-image:Judged image by image`,
     icon: 'lucideLayers',
   },
   attached: {
     said: $localize`:@@verdict.attached:Attached to an image — not judged`,
-    icon: 'lucidePaperclip',
+    icon: 'signAttached',
   },
   'nothing-to-judge': {
     said: $localize`:@@verdict.nothing-to-judge:Nothing to judge — it holds only a pom`,
-    icon: 'lucideCircleMinus',
+    icon: 'signDash',
   },
 });
 
@@ -59,7 +59,7 @@ export function verdictChip(verdict: string): string {
 }
 
 export function verdictSaid(verdict: string): VerdictSaid {
-  return verdicts()[verdict] ?? { said: verdict, icon: 'lucideCircleHelp' };
+  return verdicts()[verdict] ?? { said: verdict, icon: 'signQuestion' };
 }
 
 /** Why an artefact could not be judged, in words. */

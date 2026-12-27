@@ -41,7 +41,7 @@ import { Page } from '@shared/page';
   template: `
     <section vbPage class="gap-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Artefacts</h1>
+        <h1 class="page-title" i18n>Artefacts</h1>
         <p class="text-muted-foreground text-sm" i18n>
           What is available in Vauban, newest push first.
         </p>

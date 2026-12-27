@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideClock } from '@ng-icons/lucide';
+import { signAttention } from '@shared/signs';
 import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
 import { WaiverRow } from './components/waiver-row';
@@ -28,12 +28,12 @@ type WaiverView = components['schemas']['WaiverView'];
 @Component({
   selector: 'vb-waivers',
   imports: [Page, GrantForm, NgIcon, Refusal, WaiverRow],
-  providers: [WaiverRegister, provideIcons({ lucideClock })],
+  providers: [WaiverRegister, provideIcons({ signAttention })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section vbPage class="gap-8">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Waivers</h1>
+        <h1 class="page-title" i18n>Waivers</h1>
         <p class="text-muted-foreground text-sm" i18n>
           The exceptions in force, those about to expire, and those that have ended.
         </p>
@@ -53,39 +53,35 @@ type WaiverView = components['schemas']['WaiverView'];
             #expiringHeading
             id="expiring"
             tabindex="-1"
-            class="flex items-center gap-2 text-lg font-semibold"
+            class="flex items-center gap-2 section-title"
             i18n
           >
-            <ng-icon name="lucideClock" aria-hidden="true" />
+            <ng-icon name="signAttention" aria-hidden="true" />
             Expiring within 7 days
           </h2>
           <ul
-            class="divide-y rounded-lg border"
+            class="ruled divide-y border-b"
             [class.border-undetermined-border]="register.expiring().length > 0"
           >
             @for (waiver of register.expiring(); track waiver.id) {
               <li><vb-waiver-row [waiver]="waiver" [revoking]="revoke" /></li>
             } @empty {
-              <li class="text-muted-foreground p-4 text-sm" i18n>None expires within 7 days.</li>
+              <li class="text-muted-foreground py-4 text-sm" i18n>None expires within 7 days.</li>
             }
           </ul>
         </section>
         <section aria-labelledby="in-force" class="flex flex-col gap-3">
-          <h2 #inForceHeading id="in-force" tabindex="-1" class="text-lg font-semibold" i18n>
-            In force
-          </h2>
-          <ul class="divide-y rounded-lg border">
+          <h2 #inForceHeading id="in-force" tabindex="-1" class="section-title" i18n>In force</h2>
+          <ul class="ruled divide-y border-b">
             @for (waiver of register.inForce(); track waiver.id) {
               <li><vb-waiver-row [waiver]="waiver" [revoking]="revoke" /></li>
             } @empty {
-              <li class="text-muted-foreground p-4 text-sm" i18n>No other waiver is in force.</li>
+              <li class="text-muted-foreground py-4 text-sm" i18n>No other waiver is in force.</li>
             }
           </ul>
         </section>
         <section aria-labelledby="grant" class="flex flex-col gap-3">
-          <h2 #grantHeading id="grant" tabindex="-1" class="text-lg font-semibold" i18n>
-            Grant a waiver
-          </h2>
+          <h2 #grantHeading id="grant" tabindex="-1" class="section-title" i18n>Grant a waiver</h2>
           <p role="status" class="text-sm" [class.sr-only]="!register.isGranted()">
             @if (register.isGranted()) {
               <ng-container i18n>Waiver granted.</ng-container>
@@ -110,12 +106,12 @@ type WaiverView = components['schemas']['WaiverView'];
           }
         </section>
         <section aria-labelledby="ended" class="flex flex-col gap-3">
-          <h2 id="ended" class="text-lg font-semibold" i18n>Ended</h2>
-          <ul class="divide-y rounded-lg border">
+          <h2 id="ended" class="section-title" i18n>Ended</h2>
+          <ul class="ruled divide-y border-b">
             @for (waiver of register.ended(); track waiver.id) {
               <li><vb-waiver-row [waiver]="waiver" [revoking]="revoke" /></li>
             } @empty {
-              <li class="text-muted-foreground p-4 text-sm" i18n>No waiver has ended.</li>
+              <li class="text-muted-foreground py-4 text-sm" i18n>No waiver has ended.</li>
             }
           </ul>
         </section>
