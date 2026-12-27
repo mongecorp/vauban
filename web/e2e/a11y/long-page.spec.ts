@@ -33,5 +33,5 @@ test('the main region shows where focus is once it takes it, and does not take i
 
   await expect(main).toBeFocused();
   await expect.poll(() => main.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  expect(await main.evaluate((element) => getComputedStyle(element).boxShadow)).not.toBe('none');
+  expect(await main.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe('solid');
 });
