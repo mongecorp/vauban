@@ -148,6 +148,9 @@ input[type='checkbox'] {
   body {
     @apply bg-background text-foreground;
   }
+  input[type='date'] {
+    appearance: none;
+  }
   select {
     appearance: none;
     padding-right: 2rem;
