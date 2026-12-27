@@ -43,6 +43,7 @@ use vauban_storage::application::CacheSignals;
 use vauban_storage::infrastructure::custody::Custody;
 use vauban_storage::infrastructure::read_cache::{ReadCache, ReadCacheSettings};
 
+use crate::connections;
 use crate::contexts::ecosystem;
 use crate::contexts::identity::signing_keys;
 use crate::contexts::policy::{
@@ -124,12 +125,17 @@ pub async fn protocols(
     answers: Arc<vauban_api::Answers>,
 ) -> Result<(Router, ObservedCache), Box<dyn std::error::Error>> {
     let tag_refresh = settings.tag_refresh();
-    let pool = settings.durable.pool().await?;
+    let pool = settings.durable.pool_of(connections::PROTOCOLS).await?;
     let manifests = settings.durable.manifests();
     let names = declarations(&settings.repositories).map_err(|error| error.to_string())?;
     let access = access_in(settings.access_file.as_deref())?;
     let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
-    let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
+    let audit = PostgresAudit::new(
+        PgPoolOptions::new()
+            .max_connections(connections::PROTOCOLS_AUDIT)
+            .connect(&audit_url)
+            .await?,
+    );
     let secrets = settings.pull_secrets.as_deref();
     let not_taken = apply_repository_declaration(&pool, &audit, &names, &access, secrets).await?;
     for refusal in not_taken {

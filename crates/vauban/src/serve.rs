@@ -30,18 +30,10 @@ use crate::openapi::contexts_openapi;
 use crate::stalled_connections::{DEFAULT_STALL_LIMIT, serve_until};
 use crate::termination::termination;
 use crate::work::outbox_subscribers;
-use crate::{frame, home, overview};
+use crate::{connections, frame, home, overview};
 
 /// How often serve writes the pulls it held.
 const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
-
-/// How many connections the screens that only read share, and how many everything else the screens
-/// do.
-const READING_CONNECTIONS: u32 = 5;
-const SCREENS_CONNECTIONS: u32 = 5;
-/// The same, for the audit record.
-const AUDIT_READING_CONNECTIONS: u32 = 2;
-const AUDIT_CONNECTIONS: u32 = 8;
 
 #[derive(clap::Args)]
 pub struct Settings {
@@ -96,10 +88,10 @@ pub async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>>
     if registry.durable.database_url.is_some() {
         let proxies = identity.trusted_proxies.clone();
         let public_url = identity.public_url.clone();
-        let pool = registry.durable.pool_of(SCREENS_CONNECTIONS).await?;
+        let pool = registry.durable.pool_of(connections::SCREENS).await?;
         let reads = registry
             .durable
-            .reading_pool_of(READING_CONNECTIONS)
+            .reading_pool_of(connections::SCREENS_READS)
             .await?;
         let lifetime = identity.lifetime.lifetime();
         app = app.merge(composition::lineage(&pool, &reads, lifetime));
@@ -227,10 +219,10 @@ async fn screens(
         ));
     };
     let audit = PgPoolOptions::new()
-        .max_connections(AUDIT_CONNECTIONS)
+        .max_connections(connections::SCREENS_AUDIT)
         .connect(audit_url)
         .await?;
-    let audit_reads = PgPoolOptions::new().max_connections(AUDIT_READING_CONNECTIONS);
+    let audit_reads = PgPoolOptions::new().max_connections(connections::SCREENS_AUDIT_READS);
     let audit_reads = stopping_reads_after(READ_LIMIT, audit_reads)
         .connect(audit_url)
         .await?;

@@ -41,6 +41,7 @@ use vauban_policy::infrastructure::postgres::{PostgresJudgedOnClaims, PostgresWa
 use vauban_registry::contract::{HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED};
 use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPlacements};
 
+use crate::connections;
 use crate::contexts::Screens;
 use crate::contexts::identity::AuditSettings;
 use crate::contexts::policy::upkeep::reevaluate_released_artefacts;
@@ -245,9 +246,9 @@ pub async fn rebuild_findings_when_asked(
     audit: &AuditSettings,
     database_storage: Option<NonZeroU64>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = durable.pool().await?;
+    let pool = durable.task_pool().await?;
     let migration = PgPoolOptions::new()
-        .max_connections(2)
+        .max_connections(connections::TASK_MIGRATION)
         .connect(&audit.migration_database_url)
         .await?;
     let rebuilt = rebuild_findings(
@@ -278,7 +279,7 @@ pub async fn sync_advisory_feeds(
     durable: &DurableSettings,
     settings: &AdvisorySettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = durable.pool().await?;
+    let pool = durable.task_pool().await?;
     let sets = PostgresAdvisorySets::new(pool.clone());
     let feeds = settings.named_feeds();
     sets.sync_only(&feeds).await?;

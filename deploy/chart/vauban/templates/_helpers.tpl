@@ -196,6 +196,24 @@ the collector, and trusting the operator's certificate authority beside the imag
 {{- $names | uniq | sortAlpha | toJson }}
 {{- end }}
 
+{{- define "vauban.mostReplicas" -}}
+{{- .autoscaling.enabled | ternary .autoscaling.maxReplicas .replicas }}
+{{- end }}
+
+{{- define "vauban.checkConnections" -}}
+{{- $perServe := 31 }}
+{{- $perWork := 8 }}
+{{- $tasks := 15 }}
+{{- $steady := mul $perServe (include "vauban.mostReplicas" .Values.serve) }}
+{{- if .Values.registry.enabled }}
+{{- $steady = add $steady (mul $perWork (include "vauban.mostReplicas" .Values.work)) }}
+{{- end }}
+{{- $needed := add (mul 2 $steady) $tasks .Values.database.otherConnections }}
+{{- if gt $needed (int64 .Values.database.maxConnections) }}
+{{- fail (printf "at its most replicas this install needs %d connections, and database.maxConnections is %d: raise PostgreSQL's max_connections, then this value, or run fewer replicas" $needed (int64 .Values.database.maxConnections)) }}
+{{- end }}
+{{- end }}
+
 {{- define "vauban.advisoriesStaleAfterHours" -}}
 {{- $hours := toString .Values.maintain.advisories.staleAfterHours }}
 {{- if not (regexMatch "^[1-9][0-9]*$" $hours) }}
