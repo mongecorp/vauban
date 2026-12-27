@@ -6,8 +6,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 tag=$1
 
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a version tag: $tag" >&2; exit 1; }
-"$release/check-notes.sh" "$tag"
 version=${tag#v}
+"$release/check-version.sh" "$version"
+"$release/check-notes.sh" "$tag"
+"$release/check-unpublished.sh" "$version"
 "$release/promote.sh" "$version" "$version"
 "$release/move-tags.sh" "$version"
 "$release/publish-notes.sh" "$tag"

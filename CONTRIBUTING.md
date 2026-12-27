@@ -213,8 +213,10 @@ read aloud, and `theme-check` that every colour pair meets WCAG AA in both modes
 1. Write `releases/vX.Y.Z.md` in a pull request: what the release brings, what to do before and after the
    upgrade, its known limits, and how to verify it. `./scripts/release/check-notes.sh vX.Y.Z` says which section is missing.
 2. Tag the commit of `main` to release `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. CI runs every gate again,
-   publishes the images and the chart, signs them, and creates the release's page with those notes. A tag
-   without notes is refused before an image is built.
-3. Raise the version in `deploy/chart/vauban/Chart.yaml` to the next minor, and copy `contract/openapi.json` as
+   publishes the images and the chart, signs them, and creates the release's page with those notes. Before an
+   image is built, it refuses a tag without notes, one of another version than `Cargo.toml` and
+   `deploy/chart/vauban/Chart.yaml` say, and one an image or the chart already carries in the registry. A
+   published version is never replaced, so a release that stopped halfway goes out under the next number.
+3. Raise the version in both files to the next minor, and copy `contract/openapi.json` as
    the tag has it to `contract/openapi.base.json`. Until both are done, `just newer-than-released` fails on
    every commit after the tag: `main`'s charts would sort below the release for an install that follows them.

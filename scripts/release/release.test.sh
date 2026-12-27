@@ -33,16 +33,27 @@ expect "no image is touched for a refused tag" untouched
 
 mkdir "${WORK}/release"
 cp "${ROOT}/scripts/release/"{release,common}.sh "${WORK}/release"
-for step in check-notes promote move-tags publish-notes; do
-  printf '#!/usr/bin/env bash\necho "%s $*" >> "%s/steps"\n' "${step}" "${WORK}" > "${WORK}/release/${step}.sh"
-  chmod +x "${WORK}/release/${step}.sh"
-done
+stub() {
+  printf '#!/usr/bin/env bash\necho "%s $*" >> "%s/steps"\nexit %s\n' "$1" "${WORK}" "$2" > "${WORK}/release/$1.sh"
+  chmod +x "${WORK}/release/$1.sh"
+}
+for step in check-version check-notes check-unpublished promote move-tags publish-notes; do stub "${step}" 0; done
+refused_by() {
+  local status=0
+  rm -f "${WORK}/steps"
+  stub "$1" 1
+  "${WORK}/release/release.sh" v1.2.3 || status=$?
+  stub "$1" 0
+  (( status != 0 )) && ! grep -q '^promote' "${WORK}/steps"
+}
 released_as() {
   rm -f "${WORK}/steps"
   "${WORK}/release/release.sh" "$1" \
-    && diff <(printf '%s\n' "check-notes $1" "promote $2 $2" "move-tags $2" "publish-notes $1") "${WORK}/steps"
+    && diff <(printf '%s\n' "check-version $2" "check-notes $1" "check-unpublished $2" "promote $2 $2" "move-tags $2" "publish-notes $1") "${WORK}/steps"
 }
-expect "a version tag is released under its version, its notes checked first" released_as v1.2.3 1.2.3
+expect "a version tag is released under its version, checked first" released_as v1.2.3 1.2.3
 expect "a pre-release version tag too" released_as v1.2.3-rc.1 1.2.3-rc.1
+expect "nothing is built for a version already published" refused_by check-unpublished
+expect "nor for one the code does not carry" refused_by check-version
 
 (( failures == 0 ))
