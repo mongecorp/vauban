@@ -110,6 +110,7 @@ three do.
 | Only in CI, under `scripts/` | What it does |
 | --- | --- |
 | `release/publish.sh` · `release/release.sh <tag>` | on `main` and on a version tag: both images (`images.sh`), refused unless binary, images and chart name the same version (`versions-agree.sh`), then the chart, all three signed (`sign.sh`), their provenance attested (`attest-provenance.sh`) and verified offline (`verify.sh`). A candidate is never promoted. A final version then moves `X.Y`, `X` and `latest` on both images, where it is the newest of that line (`move-tags.sh`), and a release gets its page, with the notes of `releases/` |
+| `release/prune-builds.sh [true]` | every three hours: `main`'s builds more than a week old and not among the ten newest, with their signatures, counted, then deleted, 600 versions a run, where the repository variable `VAUBAN_PRUNE_ENABLED` is `true`. A release and the tags that follow it stay |
 | `ci/prune-build.sh` | on `main`: every build output the gates no longer use, dropped before the Rust cache is saved |
 
 `web/` is a pnpm workspace of its own: [web/README.md](./web/README.md) has its commands.
@@ -153,7 +154,7 @@ deploy/
 └─ try/                  compose: Vauban built and started on one machine, to try it
 justfile                 every gate, and what you run while you work. CI invokes the same recipes
 scripts/                 what only CI runs, called by its workflows: ci/ for its caches and summaries,
-                         release/ for what is published and signed. A script's test is beside it, as
+                         release/ for what is published, signed and pruned. A script's test is beside it, as
                          <script>.test.sh, run by `scripts-test`
 releases/                the notes of each release, written before its tag
 deny.toml                the licence boundary, as cargo-deny reads it
