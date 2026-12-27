@@ -8,6 +8,7 @@ import {
   LOCALE_ID,
 } from '@angular/core';
 import { components } from '@contract';
+import { Sign } from '@shared/sign';
 
 type UpstreamStandingView = components['schemas']['UpstreamStandingView'];
 
@@ -16,10 +17,11 @@ const SINCE = 'yyyy-MM-dd HH:mm';
 /** Whether a remote's upstream answered when last asked, and since when, in words. */
 @Component({
   selector: 'vb-upstream-standing',
+  imports: [Sign],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (standing().kind === 'servingFromCache') {
-      <span aria-hidden="true">⚠</span>
+      <vb-sign name="signAttention" class="align-text-bottom" />
     }
     {{ said() }}
   `,

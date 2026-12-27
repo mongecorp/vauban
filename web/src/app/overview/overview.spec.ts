@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { withSigns } from '@shared/sign.testing';
 import { provideRouter } from '@angular/router';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
@@ -93,15 +94,15 @@ describe('Overview', () => {
 
   function signals(fixture: ComponentFixture<Overview>) {
     const element = fixture.nativeElement as HTMLElement;
-    return Array.from(element.querySelectorAll('[aria-label="Health"] li'), (item) =>
-      (item.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    return Array.from(element.querySelectorAll('[aria-labelledby="health"] li'), (item) =>
+      Array.from(item.children, (part) => (withSigns(part).textContent ?? '').trim()).join(' '),
     );
   }
 
   function changes(fixture: ComponentFixture<Overview>) {
     const element = fixture.nativeElement as HTMLElement;
     return Array.from(element.querySelectorAll('[aria-labelledby="since-yesterday"] li'), (item) =>
-      Array.from(item.children, (part) => (part.textContent ?? '').trim()).join(' '),
+      Array.from(item.children, (part) => (withSigns(part).textContent ?? '').trim()).join(' '),
     );
   }
 
@@ -278,7 +279,7 @@ describe('Overview', () => {
       '⚠ 5 advisories new in advisory set 42 See findings',
       '⚠ 2 waivers expiring soon Review',
       '✓ 847 artefacts ingested See them',
-      '⚠ 31 ingested with composition undetermined Why?',
+      '? 31 ingested with composition undetermined Why?',
     ]);
     expect(link(fixture, 'Review')).toBe('/supply/waivers');
     expect(link(fixture, 'See them')).toBe('/supply/artefacts');

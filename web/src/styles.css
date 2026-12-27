@@ -188,6 +188,33 @@
   color: var(--refused);
 }
 
+/* a fact a line: its name, then what it is */
+@utility facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+
+  & > dt,
+  & > dd {
+    border-bottom-width: 1px;
+    padding-block: calc(var(--spacing) * 2.5);
+  }
+
+  & > dt {
+    padding-right: calc(var(--spacing) * 6);
+  }
+}
+
+/* one side in five of a drawing seen from above, turned to `--side-from` */
+@utility one-side {
+  mask-image: conic-gradient(
+    from calc(var(--side-from) * 1deg),
+    transparent 0,
+    black 6deg,
+    black 72deg,
+    transparent 78deg
+  );
+}
+
 /* what is said once and never again */
 @utility shown-once {
   border: 1px dashed var(--undetermined-border);

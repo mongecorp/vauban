@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { noLongerSyncedSaid } from '@shared/feed';
 import { scoreSaid } from '@shared/score';
-import { severitySaid } from '@shared/severity';
+import { SeverityScale } from '@shared/severity-scale';
 import { isPartlyUncompared, noFindingSaid, uncomparedSaid } from '../comparison';
 
 type ComparisonView = components['schemas']['ComparisonView'];
@@ -12,19 +12,17 @@ type FindingView = components['schemas']['FindingView'];
 /** Each advisory that affects the artefact, where, and how to fix it. */
 @Component({
   selector: 'vb-artefact-findings',
-  imports: [RouterLink],
+  imports: [RouterLink, SeverityScale],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (findings().length > 0) {
-      <ul class="flex flex-col ruled divide-y border-b">
+      <ul class="flex flex-col divide-y border-b">
         @for (finding of findings(); track finding.advisory + finding.component + finding.path) {
           <li class="flex flex-col gap-1 py-3 text-sm">
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-medium">{{ finding.advisory }}</span>
               @if (finding.severity) {
-                <span class="rounded border px-1.5 text-xs">{{
-                  severitySaid(finding.severity)
-                }}</span>
+                <vb-severity-scale [severity]="finding.severity" />
               }
               @if (scoreSaid(finding.score, finding.isScoreStated, locale); as score) {
                 <span class="text-muted-foreground text-xs">{{ score }}</span>
@@ -86,7 +84,6 @@ export class ArtefactFindings {
 
   protected readonly noLongerSyncedSaid = noLongerSyncedSaid;
   protected readonly scoreSaid = scoreSaid;
-  protected readonly severitySaid = severitySaid;
   protected readonly noFindingSaid = noFindingSaid;
   protected readonly uncomparedSaid = uncomparedSaid;
 

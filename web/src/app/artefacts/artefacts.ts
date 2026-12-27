@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { keepInAddress } from '@shared/filters-in-address';
+import { Drawing } from '@shared/drawing';
 import { ListStatement } from '@shared/list-statement';
 import { NoMatch } from '@shared/no-match';
 import { Refusal } from '@shared/refusal';
@@ -25,6 +26,7 @@ import { Page } from '@shared/page';
 @Component({
   selector: 'vb-artefacts',
   imports: [
+    Drawing,
     Page,
     ArtefactFilters,
     ArtefactRows,
@@ -38,8 +40,9 @@ import { Page } from '@shared/page';
   ],
   providers: [AvailableArtefacts],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex flex-1 flex-col' },
   template: `
-    <section vbPage class="gap-6">
+    <section vbPage class="flex-1 gap-6">
       <header class="flex flex-col gap-1">
         <h1 class="page-title" i18n>Artefacts</h1>
         <p class="text-muted-foreground text-sm" i18n>
@@ -104,7 +107,7 @@ import { Page } from '@shared/page';
               (clear)="available.clear($event)"
             />
           } @else {
-            <div class="bg-muted flex max-w-3xl flex-col gap-3 rounded-lg border border-dashed p-5">
+            <div class="ruled flex max-w-xl flex-col gap-3 *:first:mt-3">
               @if (available.isPushOffered()) {
                 <p class="font-semibold" i18n>
                   Nothing you may read has been pushed yet. Log in, then push an image:
@@ -121,6 +124,7 @@ import { Page } from '@shared/page';
                 }
               }
             </div>
+            <vb-drawing name="road" class="mt-auto ml-auto w-full max-w-190" />
           }
           @if (available.more()) {
             <div>

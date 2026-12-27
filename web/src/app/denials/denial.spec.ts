@@ -904,6 +904,35 @@ describe('Denial', () => {
     );
   });
 
+  const gate = (fixture: ComponentFixture<Denial>) =>
+    (fixture.nativeElement as HTMLElement).querySelector('vb-drawing img')?.getAttribute('src');
+
+  it('shows the gate shut while the refusal stands', async () => {
+    const fixture = await opened(
+      denial({
+        standing: { state: 'stands', current: { verdict: 'non-compliant', advisorySet: 57 } },
+      }),
+    );
+
+    expect(gate(fixture)).toContain('gate-refused');
+  });
+
+  it('shows the gate open once the artefact is compliant', async () => {
+    const fixture = await opened(
+      denial({
+        standing: { state: 'superseded', current: { verdict: 'compliant', advisorySet: 57 } },
+      }),
+    );
+
+    expect(gate(fixture)).toContain('gate-served');
+  });
+
+  it('shows the gate only drawn up while no verdict is held', async () => {
+    const fixture = await opened(denial({ standing: { state: 'unknown' } }));
+
+    expect(gate(fixture)).toContain('gate-unjudged');
+  });
+
   it('offers no way to clear a refusal that no longer stands', async () => {
     const fixture = await opened(
       denial({

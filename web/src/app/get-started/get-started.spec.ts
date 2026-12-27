@@ -94,6 +94,21 @@ describe('GetStarted', () => {
     return (found?.textContent ?? '').replace(/\s+/g, ' ').trim();
   }
 
+  function key(fixture: ComponentFixture<GetStarted>, title: string) {
+    const element = fixture.nativeElement as HTMLElement;
+    const found = Array.from(element.querySelectorAll('li')).find((item) =>
+      item.querySelector('h2')?.textContent?.includes(title),
+    );
+    return found?.querySelector('[aria-hidden]')?.textContent?.trim();
+  }
+
+  function sides(fixture: ComponentFixture<GetStarted>) {
+    const element = fixture.nativeElement as HTMLElement;
+    return Array.from(element.querySelectorAll('.one-side img'), (side) =>
+      side.getAttribute('src')?.includes('works-wall') ? 'built' : 'staked out',
+    );
+  }
+
   function alert(fixture: ComponentFixture<GetStarted>) {
     const element = fixture.nativeElement as HTMLElement;
     return (element.querySelector('[role="alert"]')?.textContent ?? '').replace(/\s+/g, ' ');
@@ -123,24 +138,23 @@ describe('GetStarted', () => {
     expect(step(fixture, 'Review its composition')).not.toContain('Done');
   });
 
-  it('opens each step with a sign of whether it is done', async () => {
+  it('numbers the steps, and ticks in place of the number of a done one', async () => {
     await served({ gettingStarted: GETTING_STARTED });
 
     const fixture = await opened(PART_WAY);
 
-    expect(heading(fixture, 'Create a repository')).toBe('✓ 1 · Create a repository');
-    expect(heading(fixture, 'Review its composition')).toBe('○ 3 · Review its composition');
+    expect(key(fixture, 'Create a repository')).toBe('');
+    expect(key(fixture, 'Review its composition')).toBe('3');
+    expect(heading(fixture, 'Create a repository')).toBe('1 · Create a repository');
+    expect(heading(fixture, 'Review its composition')).toBe('3 · Review its composition');
   });
 
-  it('tints the sign of a done step with the compliant colour, beside the word done', async () => {
+  it('draws a side of the wall for each step, built once the step is done', async () => {
     await served({ gettingStarted: GETTING_STARTED });
 
     const fixture = await opened(PART_WAY);
 
-    const sign = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll('h2 span'),
-    ).find((span) => span.textContent?.trim() === '✓');
-    expect(sign?.classList).toContain('text-compliant');
+    expect(sides(fixture)).toEqual(['built', 'built', 'staked out', 'staked out', 'staked out']);
   });
 
   it('shows the steps’ shape while they are read', async () => {
@@ -158,7 +172,7 @@ describe('GetStarted', () => {
 
     const fixture = await opened(PART_WAY);
 
-    expect(step(fixture, 'Create a repository')).toBe('✓ 1 · Create a repository Done');
+    expect(step(fixture, 'Create a repository')).toBe('1 · Create a repository Done');
   });
 
   it('says composition is behind while event delivery is past its threshold', async () => {

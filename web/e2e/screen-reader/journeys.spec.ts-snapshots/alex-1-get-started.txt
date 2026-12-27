@@ -9,31 +9,36 @@ end of paragraph
 list
 listitem, level 1, position 1, set size 5
 heading, <n> · Create a repository, level 2
-<n> · Create a repository
+<n> ·
+Create a repository
 end of heading, <n> · Create a repository, level 2
 Done
 end of listitem, level 1, position 1, set size 5
 listitem, level 1, position 2, set size 5
 heading, <n> · Push an artefact, level 2
-<n> · Push an artefact
+<n> ·
+Push an artefact
 end of heading, <n> · Push an artefact, level 2
 Done
 end of listitem, level 1, position 2, set size 5
 listitem, level 1, position 3, set size 5
 heading, <n> · Review its composition, level 2
-<n> · Review its composition
+<n> ·
+Review its composition
 end of heading, <n> · Review its composition, level 2
 Done
 end of listitem, level 1, position 3, set size 5
 listitem, level 1, position 4, set size 5
 heading, <n> · Preview what policy blocks, level 2
-<n> · Preview what policy blocks
+<n> ·
+Preview what policy blocks
 end of heading, <n> · Preview what policy blocks, level 2
 Done
 end of listitem, level 1, position 4, set size 5
 listitem, level 1, position 5, set size 5
 heading, <n> · Turn on enforcement, level 2
-<n> · Turn on enforcement
+<n> ·
+Turn on enforcement
 end of heading, <n> · Turn on enforcement, level 2
 Done
 end of listitem, level 1, position 5, set size 5
