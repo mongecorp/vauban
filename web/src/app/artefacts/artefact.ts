@@ -45,7 +45,7 @@ import { Page } from '@shared/page';
   template: `
     <section vbPage class="gap-6">
       <header class="flex flex-col gap-2">
-        <h1 class="text-2xl font-semibold">
+        <h1 class="page-title">
           @if (page.title(); as title) {
             {{ title }}
           } @else {
@@ -91,6 +91,7 @@ import { Page } from '@shared/page';
         @if (!page.isNothingToJudge()) {
           <hlm-tabs [tab]="'composition'">
             <hlm-tabs-list
+              variant="line"
               aria-label="Facets of this artefact"
               i18n-aria-label
               class="h-auto max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto"
@@ -156,7 +157,7 @@ import { Page } from '@shared/page';
         }
         @if (page.isPromotable()) {
           <section aria-labelledby="promotion" class="flex flex-col gap-2">
-            <h2 id="promotion" class="text-lg font-semibold" i18n>Promotion</h2>
+            <h2 id="promotion" class="section-title" i18n>Promotion</h2>
             @for (placement of artefact.placements; track placement.repository) {
               @if (page.targets()[placement.repository]; as reached) {
                 <vb-artefact-promotion

@@ -219,11 +219,11 @@ describe('Audit', () => {
   it('lays the record out in the table look every list shares', async () => {
     await opened();
 
-    expect(document.querySelector('thead')?.classList).toContain('bg-muted');
+    expect(document.querySelector('thead')?.classList).toContain('text-muted-foreground');
     expect(Array.from(document.querySelectorAll('th'), (cell) => cell.className)).toEqual(
-      Array(5).fill(expect.stringContaining('p-3 font-semibold')),
+      Array(5).fill(expect.stringContaining('column-title')),
     );
-    expect(document.querySelector('td')?.classList).toContain('p-3');
+    expect(document.querySelector('td')?.classList).toContain('border-b');
   });
 
   it('offers each outcome by the word the record uses', async () => {

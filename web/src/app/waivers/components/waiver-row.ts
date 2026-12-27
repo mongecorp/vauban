@@ -20,7 +20,7 @@ type WaiverView = components['schemas']['WaiverView'];
   imports: [HlmButtonImports, Refusal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="flex flex-col gap-2 p-3">
+    <div class="flex flex-col gap-2 py-3">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="flex min-w-0 flex-col gap-1">
           <span class="font-medium">{{ waiver().advisory }}</span>

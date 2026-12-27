@@ -16,7 +16,7 @@ const INSTANT = 'yyyy-MM-dd HH:mm';
   template: `
     <section vbPage reading class="gap-8">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Feeds</h1>
+        <h1 class="page-title" i18n>Feeds</h1>
         <p class="text-muted-foreground text-sm" i18n>
           Where advisories come from, and every destination Vauban connects to.
         </p>
@@ -31,13 +31,7 @@ const INSTANT = 'yyyy-MM-dd HH:mm';
       }
       @if (connections.feeds(); as synced) {
         <section aria-labelledby="advisory-feeds" class="flex flex-col gap-3">
-          <h2
-            id="advisory-feeds"
-            class="text-muted-foreground text-xs font-semibold uppercase"
-            i18n
-          >
-            Advisory feeds
-          </h2>
+          <h2 id="advisory-feeds" class="section-title" i18n>Advisory feeds</h2>
           @if (synced.advisorySet.committedAt; as committedAt) {
             <p class="text-sm" i18n>
               Advisory set {{ synced.advisorySet.version }}, committed
@@ -70,13 +64,7 @@ const INSTANT = 'yyyy-MM-dd HH:mm';
       }
       @if (connections.outbound(); as outbound) {
         <section aria-labelledby="outbound-destinations" class="flex flex-col gap-3">
-          <h2
-            id="outbound-destinations"
-            class="text-muted-foreground text-xs font-semibold uppercase"
-            i18n
-          >
-            Outbound destinations
-          </h2>
+          <h2 id="outbound-destinations" class="section-title" i18n>Outbound destinations</h2>
           <p class="text-muted-foreground text-sm" i18n>
             Every setting that names a destination, and where this server was told it leads.
           </p>

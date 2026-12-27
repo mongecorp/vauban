@@ -30,7 +30,7 @@ import { Page } from '@shared/page';
     <vb-degraded-banners [degraded]="page.staleFeeds()" />
     <section vbPage class="gap-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>What {{ id() }} affects</h1>
+        <h1 class="page-title" i18n>What {{ id() }} affects</h1>
         <p class="text-muted-foreground text-sm" i18n>
           Every held artefact you read, released first. An artefact whose composition is not known
           complete is undetermined, never unaffected.
@@ -129,10 +129,10 @@ import { Page } from '@shared/page';
           </section>
           @if (page.affected().length > 0) {
             <section aria-labelledby="affected" class="flex flex-col gap-2">
-              <h2 id="affected" class="text-lg font-semibold" i18n>Affected</h2>
-              <ul class="flex flex-col divide-y rounded-lg border">
+              <h2 id="affected" class="section-title" i18n>Affected</h2>
+              <ul class="flex flex-col ruled divide-y border-b">
                 @for (artefact of page.affected(); track artefact.digest) {
-                  <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
+                  <li class="flex flex-wrap items-center gap-2 py-3 text-sm">
                     <vb-held-as [placements]="artefact.placements" />
                     @if (artefact.isReleased) {
                       <span class="rounded border px-1.5 text-xs" i18n>Released</span>
@@ -168,10 +168,10 @@ import { Page } from '@shared/page';
           }
           @if (page.undetermined().length > 0) {
             <section aria-labelledby="undetermined" class="flex flex-col gap-2">
-              <h2 id="undetermined" class="text-lg font-semibold" i18n>Undetermined</h2>
-              <ul class="flex flex-col divide-y rounded-lg border">
+              <h2 id="undetermined" class="section-title" i18n>Undetermined</h2>
+              <ul class="flex flex-col ruled divide-y border-b">
                 @for (artefact of page.undetermined(); track artefact.digest) {
-                  <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
+                  <li class="flex flex-wrap items-center gap-2 py-3 text-sm">
                     <vb-held-as [placements]="artefact.placements" />
                     @if (artefact.isReleased) {
                       <span class="rounded border px-1.5 text-xs" i18n>Released</span>

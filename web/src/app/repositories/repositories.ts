@@ -32,7 +32,7 @@ import { Page } from '@shared/page';
   template: `
     <section vbPage class="gap-6">
       <header class="flex flex-col gap-1">
-        <h1 id="repositories" class="text-2xl font-semibold" i18n>Repositories</h1>
+        <h1 id="repositories" class="page-title" i18n>Repositories</h1>
         <p class="text-muted-foreground text-sm" i18n>
           The repositories you may read, and how each is set.
         </p>

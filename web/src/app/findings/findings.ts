@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, LOCALE_ID, OnInit } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleCheck, lucideCircleMinus } from '@ng-icons/lucide';
+import { signCheck, signDash } from '@shared/signs';
 import { DegradedBanners } from '@shared/degraded-banners';
 import { NoMatch } from '@shared/no-match';
 import { Refusal } from '@shared/refusal';
@@ -34,13 +34,13 @@ import { Page } from '@shared/page';
     RouterLink,
     TableImports,
   ],
-  providers: [FindingsRegister, provideIcons({ lucideCircleCheck, lucideCircleMinus })],
+  providers: [FindingsRegister, provideIcons({ signCheck, signDash })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <vb-degraded-banners [degraded]="register.staleFeeds()" />
     <section vbPage class="gap-6">
       <header class="flex flex-col gap-1">
-        <h1 id="findings" class="text-2xl font-semibold" i18n>Findings</h1>
+        <h1 id="findings" class="page-title" i18n>Findings</h1>
         <p class="text-muted-foreground text-sm" i18n>
           One row per advisory, the most released first.
         </p>
@@ -111,7 +111,7 @@ import { Page } from '@shared/page';
               <tbody vbTableBody>
                 @for (row of advisories; track row.feed + row.advisory) {
                   <tr class="align-top">
-                    <th scope="row" class="p-3 font-normal">
+                    <th scope="row" class="border-b py-3 pr-4 align-top font-normal">
                       @if (row.links.affected) {
                         <button
                           type="button"
@@ -164,13 +164,13 @@ import { Page } from '@shared/page';
                     <td vbCell>
                       @if (row.isFixAvailable) {
                         <span class="inline-flex items-center gap-1"
-                          ><ng-icon name="lucideCircleCheck" aria-hidden="true" /><span i18n
+                          ><ng-icon name="signCheck" aria-hidden="true" /><span i18n
                             >Published</span
                           ></span
                         >
                       } @else {
                         <span class="inline-flex items-center gap-1"
-                          ><ng-icon name="lucideCircleMinus" aria-hidden="true" /><span i18n
+                          ><ng-icon name="signDash" aria-hidden="true" /><span i18n
                             >None published</span
                           ></span
                         >

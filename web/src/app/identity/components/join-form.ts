@@ -38,12 +38,12 @@ import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
     <div class="flex flex-col gap-6">
       <div class="flex flex-col items-center gap-1 text-center">
         @if (secret && !refusal()?.isSpent) {
-          <h1 class="text-2xl font-bold" i18n>Join Vauban</h1>
+          <h1 class="page-title" i18n>Join Vauban</h1>
           <p class="text-muted-foreground text-sm text-balance" i18n>
             Choose the password you will sign in with.
           </p>
         } @else {
-          <h1 class="text-2xl font-bold" i18n>Invitation</h1>
+          <h1 class="page-title" i18n>Invitation</h1>
         }
       </div>
       @if (!secret) {

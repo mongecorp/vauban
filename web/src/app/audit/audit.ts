@@ -19,7 +19,7 @@ import { Page } from '@shared/page';
     <section vbPage class="gap-6">
       <header class="flex flex-wrap items-start justify-between gap-3">
         <div class="flex flex-col gap-1">
-          <h1 class="text-2xl font-semibold" i18n>Audit</h1>
+          <h1 class="page-title" i18n>Audit</h1>
           <p class="text-muted-foreground text-sm" i18n>
             Who did what, on whose authority, and how it ended.
           </p>

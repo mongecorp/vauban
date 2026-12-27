@@ -49,7 +49,7 @@ import { SecondStepForm } from './second-step-form';
       <form [formRoot]="form">
         <hlm-field-group>
           <div class="flex flex-col items-center gap-1 text-center">
-            <h1 class="text-2xl font-bold" i18n>Sign in to your account</h1>
+            <h1 class="page-title" i18n>Sign in to your account</h1>
             <p class="text-muted-foreground text-sm text-balance" i18n>
               Enter your name and password to sign in to your account
             </p>

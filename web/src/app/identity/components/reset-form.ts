@@ -39,7 +39,7 @@ import { PasswordReset, ResetRefusal } from '../password-reset';
     <div class="flex flex-col gap-6">
       @if (isSet()) {
         <div class="flex flex-col items-center gap-1 text-center">
-          <h1 class="text-2xl font-bold" i18n>Your password is set</h1>
+          <h1 class="page-title" i18n>Your password is set</h1>
           <p class="text-muted-foreground text-sm text-balance" i18n>
             Your other sessions are signed out. Your second factors are unchanged.
           </p>
@@ -47,7 +47,7 @@ import { PasswordReset, ResetRefusal } from '../password-reset';
         <a hlmBtn routerLink="/login" i18n>Sign in</a>
       } @else {
         @if (!secret || isNoLongerWorking()) {
-          <h1 class="text-center text-2xl font-bold" i18n>Password reset</h1>
+          <h1 class="text-center page-title" i18n>Password reset</h1>
           @if (!secret) {
             <p role="alert" class="text-sm" i18n>This link holds no password reset.</p>
           } @else {
@@ -56,7 +56,7 @@ import { PasswordReset, ResetRefusal } from '../password-reset';
           <a #signIn hlmBtn routerLink="/login" i18n>Sign in</a>
         } @else {
           <div class="flex flex-col items-center gap-1 text-center">
-            <h1 class="text-2xl font-bold" i18n>Choose a new password</h1>
+            <h1 class="page-title" i18n>Choose a new password</h1>
             <p class="text-muted-foreground text-sm text-balance" i18n>
               An install administrator issued this link. It works once.
             </p>
