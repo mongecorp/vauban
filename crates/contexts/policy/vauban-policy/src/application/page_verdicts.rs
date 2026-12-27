@@ -1,7 +1,7 @@
 //! The verdict states of a page of held artefacts, from the verdicts already judged under each
 //! one's current key: never judged here, so a page costs reads, not judgements.
 
-use vauban_composition::contract::{CompositionsEnded, FactsVersions};
+use vauban_composition::contract::{CompositionsGivenUp, FactsVersions};
 use vauban_intel::contract::{
     ArtefactFindings, CurrentAdvisorySet, MatchedFactsVersions, Matching,
 };
@@ -55,7 +55,7 @@ impl<F, M, R, L, A, P, W, C> PageVerdicts<F, M, R, L, A, P, W, C> {
 
 impl<F, M, R, L, A, P, W, C> VerdictStates for PageVerdicts<F, M, R, L, A, P, W, C>
 where
-    F: FactsVersions + CompositionsEnded,
+    F: FactsVersions + CompositionsGivenUp,
     M: MatchedFactsVersions + ArtefactFindings,
     R: ProvenanceRevisions,
     L: ListingIndexes,
@@ -64,8 +64,8 @@ where
     W: Waivers,
     C: CachedVerdictStates,
 {
-    /// Pending where no verdict was judged under the inputs as they are now, but unevaluable where
-    /// none can be: composition ended recording nothing, or matching was given up on.
+    /// Pending where no verdict was judged under the inputs as they are now, but given up where none
+    /// can be: composing or matching it was given up on.
     async fn of(
         &self,
         held: &[HeldArtefact],
@@ -132,13 +132,13 @@ where
                 (position, held.digest.as_str(), *facts_version)
             })
             .collect();
-        let unevaluable = self.never_evaluated(&unjudged).await?;
+        let given_up = self.never_evaluated(&unjudged).await?;
         Ok(states
             .into_iter()
             .enumerate()
             .map(|(position, state)| match state {
                 Some(state) => state,
-                None if unevaluable.contains(&position) => VerdictState::GivenUp,
+                None if given_up.contains(&position) => VerdictState::GivenUp,
                 None => VerdictState::Pending,
             })
             .collect())
@@ -147,7 +147,7 @@ where
 
 impl<F, M, R, L, A, P, W, C> PageVerdicts<F, M, R, L, A, P, W, C>
 where
-    F: CompositionsEnded,
+    F: CompositionsGivenUp,
     M: ArtefactFindings,
 {
     /// The positions among `unjudged` (position, digest, facts version) that no judging can
@@ -162,12 +162,16 @@ where
         let mut never = Vec::new();
         if !unrecorded.is_empty() {
             let digests: Vec<String> = unrecorded.iter().map(|(_, d, _)| (*d).to_owned()).collect();
-            let ended = self.facts.have_ended(&digests).await.map_err(unavailable)?;
+            let given_up = self
+                .facts
+                .are_given_up(&digests)
+                .await
+                .map_err(unavailable)?;
             never.extend(
                 unrecorded
                     .iter()
-                    .zip(ended)
-                    .filter(|(_, has_ended)| *has_ended)
+                    .zip(given_up)
+                    .filter(|(_, is_given_up)| *is_given_up)
                     .map(|((position, _, _), _)| *position),
             );
         }

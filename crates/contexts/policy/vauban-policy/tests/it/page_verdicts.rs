@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
-use vauban_composition::contract::{CompositionsEnded, FactsVersions, ReadModelError};
+use vauban_composition::contract::{CompositionsGivenUp, FactsVersions, ReadModelError};
 use vauban_identity_contract::PrincipalId;
 use vauban_intel::contract::{
     AdvisorySetUnavailable, ArtefactFindings, CurrentAdvisorySet, FindingsUnavailable,
@@ -60,15 +60,15 @@ impl FactsVersions for &Facts {
     }
 }
 
-impl CompositionsEnded for &Facts {
-    async fn have_ended(&self, _: &[String]) -> Result<Vec<bool>, ReadModelError> {
+impl CompositionsGivenUp for &Facts {
+    async fn are_given_up(&self, _: &[String]) -> Result<Vec<bool>, ReadModelError> {
         unreachable!("every artefact's composition is recorded")
     }
 }
 
-/// Nothing recorded of any artefact; composing each has ended, or not.
+/// Nothing recorded of any artefact; composing each was given up on, or not.
 struct Unrecorded {
-    has_ended: bool,
+    is_given_up: bool,
 }
 
 impl FactsVersions for Unrecorded {
@@ -77,9 +77,9 @@ impl FactsVersions for Unrecorded {
     }
 }
 
-impl CompositionsEnded for Unrecorded {
-    async fn have_ended(&self, digests: &[String]) -> Result<Vec<bool>, ReadModelError> {
-        Ok(vec![self.has_ended; digests.len()])
+impl CompositionsGivenUp for Unrecorded {
+    async fn are_given_up(&self, digests: &[String]) -> Result<Vec<bool>, ReadModelError> {
+        Ok(vec![self.is_given_up; digests.len()])
     }
 }
 
@@ -359,7 +359,7 @@ async fn asks_once_for_a_whole_page() {
 }
 
 async fn states_unjudged(
-    facts: impl FactsVersions + CompositionsEnded,
+    facts: impl FactsVersions + CompositionsGivenUp,
     matching: Matching,
 ) -> Vec<VerdictState> {
     PageVerdicts::new(
@@ -378,15 +378,15 @@ async fn states_unjudged(
 }
 
 #[tokio::test]
-async fn answers_given_up_where_composition_ended_recording_nothing() {
-    let states = states_unjudged(Unrecorded { has_ended: true }, Matching::Awaited).await;
+async fn answers_given_up_where_composing_the_artefact_was_given_up_on() {
+    let states = states_unjudged(Unrecorded { is_given_up: true }, Matching::Awaited).await;
 
     assert_eq!(states, [VerdictState::GivenUp]);
 }
 
 #[tokio::test]
-async fn answers_pending_while_the_artefact_is_still_being_composed() {
-    let states = states_unjudged(Unrecorded { has_ended: false }, Matching::Awaited).await;
+async fn answers_pending_where_nothing_is_recorded_of_the_artefact_yet_or_ever() {
+    let states = states_unjudged(Unrecorded { is_given_up: false }, Matching::Awaited).await;
 
     assert_eq!(states, [VerdictState::Pending]);
 }
