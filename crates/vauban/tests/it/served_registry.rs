@@ -17,6 +17,7 @@ use vauban_identity::infrastructure::registry_token::SigningKeys;
 use vauban_identity_contract::{Action, PrincipalId, Resource};
 
 use crate::own_database::OwnDatabase;
+use crate::shown_on_failure::shown_on_failure;
 
 const SIGNING_KEYS: &str = "served=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
@@ -39,6 +40,7 @@ fn running(mut command: Command) -> Running {
         .args(["--listen", "127.0.0.1:0"])
         .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
         .stdout(Stdio::piped())
+        .stderr(shown_on_failure())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
     let (address, mut stdout) = crate::announced::announced(&mut process);

@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use crate::own_database::OwnDatabase;
+use crate::shown_on_failure::shown_on_failure;
 
 const SIGNING_KEYS: &str = "heard=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
@@ -33,6 +34,7 @@ impl Serving {
             .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
             .env_remove("RUST_LOG")
             .stdout(Stdio::piped())
+            .stderr(shown_on_failure())
             .spawn()
             .expect("the vauban binary cargo built for this test runs");
         let stdout = BufReader::new(process.stdout.take().expect("stdout is piped"));

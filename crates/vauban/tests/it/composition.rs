@@ -4,6 +4,7 @@
 
 use std::process::{Child, Command};
 
+use crate::shown_on_failure::shown_on_failure;
 use crate::unaccounted::Unaccounted;
 use std::time::{Duration, Instant};
 
@@ -226,6 +227,8 @@ fn start_work() -> Running {
             .env("VAUBAN_LISTEN", "127.0.0.1:0")
             .env("DATABASE_URL", setting("DATABASE_URL", LOCAL_DATABASE))
             .envs(store_settings())
+            .stdout(shown_on_failure())
+            .stderr(shown_on_failure())
             .spawn()
             .expect("the vauban binary starts"),
     )

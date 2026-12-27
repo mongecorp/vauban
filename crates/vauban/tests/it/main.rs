@@ -82,6 +82,7 @@ mod score_refusals;
 mod served_registry;
 mod settings_named_by_help;
 mod settlement_behind_a_backlog;
+mod shown_on_failure;
 mod signatures_held_before;
 mod signed_before_promotion;
 mod signed_on_its_index;
