@@ -10,9 +10,8 @@ Vauban is EUPL-1.2, and what you contribute is licensed under it too.
 
 ## Set up
 
-The devcontainer in `.devcontainer/` has the toolchains, and what `just up`, `just` and the commit hook call.
-`just ci` also calls shellcheck, actionlint, zizmor, yq, psql and strace: `.github/workflows/ci.yml` names the
-versions CI installs. Then:
+The devcontainer in `.devcontainer/` has the toolchains, and what `just up`, `just`, `just ci` and the commit
+hook call. It runs a Docker of its own, apart from the host's. Then:
 
 ```bash
 just up     # PostgreSQL + Garage, migrated, and the git hooks installed
@@ -28,6 +27,7 @@ Three database roles, not one: `deploy/local/initdb/` creates them, and only `va
 
 Without the devcontainer, `.claude/cloud-setup.sh` shows how to install most of them on a bare Linux:
 `cargo-watch` for `just serve`, `gitleaks` for the commit hook, `sqlx-cli`, `cargo-deny`, `oasdiff`, `helm` …
+`just` also calls psql, and `just ci` shellcheck, yq, strace, zip and a JDK.
 
 ## The rules
 
