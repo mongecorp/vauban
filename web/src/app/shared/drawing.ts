@@ -8,9 +8,21 @@ import {
 } from '@angular/core';
 
 const SIZES = {
+  cart: [660, 340],
+  crossing: [2240, 720],
+  'gate-refused': [1200, 1320],
   'gate-served': [1200, 1320],
+  'gate-unjudged': [1200, 1320],
+  muraille: [2240, 537],
+  portcullis: [300, 460],
+  road: [1400, 640],
   signin: [1440, 1630],
   stone404: [1700, 900],
+  watch: [1600, 1000],
+  'works-country': [1500, 1500],
+  'works-todo': [1500, 1500],
+  'works-town': [1500, 1500],
+  'works-wall': [1500, 1500],
 } as const;
 
 export type DrawingName = keyof typeof SIZES;

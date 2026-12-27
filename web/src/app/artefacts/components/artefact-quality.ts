@@ -2,15 +2,16 @@ import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { signAttached, signCheck, signDash, signPending } from '@shared/signs';
+import { Sign } from '@shared/sign';
+import { signAttached, signDash, signPending } from '@shared/signs';
 
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 
 /** How completely its composition was read, as one fact, and what that means when not whole. */
 @Component({
   selector: 'vb-artefact-quality',
-  imports: [DecimalPipe, NgIcon],
-  providers: [provideIcons({ signAttached, signCheck, signDash, signPending })],
+  imports: [DecimalPipe, NgIcon, Sign],
+  providers: [provideIcons({ signAttached, signDash, signPending })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let view = composition();
@@ -19,14 +20,14 @@ type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
       <li class="flex items-center gap-2">
         @switch (stated()) {
           @case ('complete') {
-            <ng-icon name="signCheck" aria-hidden="true" />
+            <vb-sign name="signCheck" />
             <span i18n
               >Composition complete ·
               {count, plural, =1 {1 component} other {{{ count | number }} components}}</span
             >
           }
           @case ('partial') {
-            <span class="font-bold" aria-hidden="true">⚠</span>
+            <vb-sign name="signAttention" />
             <span i18n
               >Composition partial ·
               {count, plural,
@@ -36,7 +37,7 @@ type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
             >
           }
           @case ('unknown') {
-            <span class="font-bold" aria-hidden="true">⚠</span>
+            <vb-sign name="signQuestion" />
             <span i18n>Composition unknown</span>
           }
           @case ('supplied') {
@@ -48,7 +49,7 @@ type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
             <span i18n>Vauban does not read what is inside this kind of artefact.</span>
           }
           @case ('given-up') {
-            <span class="font-bold" aria-hidden="true">⚠</span>
+            <vb-sign name="signAttention" />
             <span i18n>Reading its composition failed. Nothing will be read again by itself.</span>
           }
           @case ('per-image') {
