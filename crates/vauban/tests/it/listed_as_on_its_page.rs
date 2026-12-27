@@ -125,3 +125,44 @@ async fn the_list_gives_an_index_the_verdict_its_page_gives_in_a_repository_that
         (&json!("unevaluable"), &json!("unevaluable"))
     );
 }
+
+/// Pushes a Helm chart, which Vauban reads no component of, and answers its digest.
+fn pushed_chart(registry: &ServedRegistry) -> String {
+    let config = json!({ "apiVersion": "v2", "name": "app", "version": "1.0.0" }).to_string();
+    let chart = layer();
+    let manifest = json!({
+        "schemaVersion": 2, "mediaType": IMAGE,
+        "config": {
+            "mediaType": "application/vnd.cncf.helm.config.v1+json",
+            "digest": registry.uploads(REPOSITORY, config.as_bytes()), "size": config.len(),
+        },
+        "layers": [{
+            "mediaType": "application/vnd.cncf.helm.chart.content.v1.tar+gzip",
+            "digest": registry.uploads(REPOSITORY, &chart), "size": chart.len(),
+        }],
+    });
+    registry.pushes(REPOSITORY, IMAGE, &manifest.to_string())
+}
+
+/// Waits until an image pushed now is composed and judged: what was pushed before it is done with.
+fn composed_since(registry: &ServedRegistry) {
+    let image = pushed(registry);
+    let digest = image["digest"].as_str().expect("a digest");
+    let page = once_not(&["pending"], || on_its_page(registry, digest));
+    assert_eq!(page, json!("compliant"));
+}
+
+#[tokio::test]
+async fn the_list_gives_a_chart_first_listed_long_after_its_push_the_verdict_its_page_gives() {
+    let registry = ServedRegistry::holding(&[REPOSITORY]).await;
+    let chart = pushed_chart(&registry);
+    composed_since(&registry);
+    let page = on_its_page(&registry, &chart);
+
+    let listed = once_not(&["pending"], || in_the_list(&registry, &chart));
+
+    assert_eq!(
+        (&page, &listed),
+        (&json!("non-compliant"), &json!("non-compliant"))
+    );
+}
