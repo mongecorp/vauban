@@ -126,6 +126,37 @@ describe('Policies', () => {
     return (document.querySelector('[role="dialog"]')?.textContent ?? '').replace(/\s+/g, ' ');
   }
 
+  const NO_RULE_ON_VULNERABILITIES = 'No rule in force refuses an artefact for its vulnerabilities';
+
+  it('says no rule in force refuses a vulnerable artefact, with a rule to copy that does', async () => {
+    const written = vi.spyOn(TestBed.inject(Clipboard), 'copy').mockReturnValue(true);
+    const fixture = await opened(policy({ rules: [SIGNED] }));
+
+    expect(page(fixture)).toContain(NO_RULE_ON_VULNERABILITIES);
+
+    button('Copy the rule')?.click();
+
+    expect(written).toHaveBeenCalledWith(
+      '[[rules]]\nid = "no-critical"\nrule = { kind = "severity_threshold", minimum = "critical" }',
+    );
+  });
+
+  it.each(['severity_threshold', 'score_threshold', 'fix_available'])(
+    'says nothing of vulnerabilities once a %s rule is in force',
+    async (kind) => {
+      const fixture = await opened(policy({ rules: [SIGNED, { ...WORST_FINDINGS, kind }] }));
+
+      expect(page(fixture)).not.toContain(NO_RULE_ON_VULNERABILITIES);
+    },
+  );
+
+  it('offers no rule to copy to someone who cannot change the policy', async () => {
+    const fixture = await opened(policy({ rules: [SIGNED], affordances: {} }));
+
+    expect(page(fixture)).toContain(NO_RULE_ON_VULNERABILITIES);
+    expect(button('Copy the rule')).toBeUndefined();
+  });
+
   async function drafted(fixture: ComponentFixture<Policies>, answer: object = impact()) {
     const pane = textPane(fixture);
     pane.value = DRAFT;
