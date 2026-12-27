@@ -31,5 +31,7 @@ expect "a name that is not a version is refused" refused "latest"
 expect "no image is touched for a refused tag" untouched
 expect "a version tag is a release's" just version-tag v1.2.3
 expect "a pre-release version tag is a release's" just version-tag v1.2.3-rc.1
+promoted_as() { just --dry-run release "$1" 2>&1 | grep -qE "promote \"$2\" \"$2\"$"; }
+expect "its images and its chart carry one version, without the tag's v" promoted_as v1.2.3-rc.1 1.2.3-rc.1
 
 (( failures == 0 ))

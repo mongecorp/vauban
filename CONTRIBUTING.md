@@ -97,7 +97,7 @@ three do.
 | `web-check <image>` | a `vauban-web` image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin |
 | `scenarios <web-image> <backend-image> [playwright args]` | what a person does, on a fresh install behind an edge, signed in for real. After the run it prints what `serve` and `work` logged during each attempt that failed, with every setting's value masked |
 | `try-check <web-image> <backend-image>` | `deploy/try/compose.yaml`: it starts, is signed in to, and takes a push and a pull |
-| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images`, refused unless binary, images and chart name the same version (`versions-agree`), then the chart, all three signed (`sign`), their provenance attested (`attest-provenance`) and verified offline (`release-verify`). A candidate is never promoted. A version's release then gets its page, with the notes of `releases/` |
+| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images`, refused unless binary, images and chart name the same version (`versions-agree`), then the chart, all three signed (`sign`), their provenance attested (`attest-provenance`) and verified offline (`release-verify`). A candidate is never promoted. A final version then moves `X.Y`, `X` and `latest` on both images, where it is the newest of that line (`move-tags`), and a release gets its page, with the notes of `releases/` |
 
 | By hand or on a schedule | What it does |
 | --- | --- |

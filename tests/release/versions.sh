@@ -25,17 +25,17 @@ commit="$(git rev-parse HEAD)"
 source=https://github.com/mongecorp/vauban
 export BINARY="1.2.3-rc.1 (commit ${commit})" BACKEND_IMAGE="1.2.3-rc.1 ${commit} ${source}" \
   WEB_IMAGE="1.2.3-rc.1 ${commit} ${source}"
-helm package deploy/chart/vauban --version 1.2.3-rc.1 --app-version v1.2.3-rc.1 --destination "${WORK}" >/dev/null
+helm package deploy/chart/vauban --version 1.2.3-rc.1 --app-version 1.2.3-rc.1 --destination "${WORK}" >/dev/null
 
 failures=0
 expect() {
   local description="$1"; shift
   if "$@"; then echo "ok   ${description}"; else echo "FAIL ${description}"; failures=$((failures + 1)); fi
 }
-agree() { just versions-agree v1.2.3-rc.1 "${WORK}/vauban-1.2.3-rc.1.tgz" >/dev/null 2>&1; }
-refused_when() { ! env "$1" just versions-agree v1.2.3-rc.1 "${WORK}/vauban-1.2.3-rc.1.tgz" >/dev/null 2>&1; }
+agree() { just versions-agree 1.2.3-rc.1 "${WORK}/vauban-1.2.3-rc.1.tgz" >/dev/null 2>&1; }
+refused_when() { ! env "$1" just versions-agree 1.2.3-rc.1 "${WORK}/vauban-1.2.3-rc.1.tgz" >/dev/null 2>&1; }
 refused_for_a_chart_of_other_images() {
-  ! just versions-agree v1.2.3-rc.2 "${WORK}/vauban-1.2.3-rc.1.tgz" >/dev/null 2>&1
+  ! just versions-agree 1.2.3-rc.2 "${WORK}/vauban-1.2.3-rc.1.tgz" >/dev/null 2>&1
 }
 
 expect "a build whose parts name one version and one commit passes" agree

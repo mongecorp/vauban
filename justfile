@@ -318,6 +318,7 @@ airgap-test:
 release-test:
     ./tests/release/tag.sh
     ./tests/release/images.sh
+    ./tests/release/moving.sh
     ./tests/release/versions.sh
     ./tests/release/notes.sh
     ./tests/release/newer.sh
@@ -529,10 +530,32 @@ publish build_number:
     version="$(helm show chart deploy/chart/vauban | sed -n 's/^version: //p')"
     {{ just_executable() }} promote "sha-$(git rev-parse --short=12 HEAD)" "$version-main.{{ build_number }}"
 
-# A version tag's release, under its version, then its page with its notes.
+# A version tag's release, under its version, then the tags that follow it and its page with its notes.
 release tag: (version-tag tag) (release-notes tag)
-    {{ just_executable() }} promote "{{ tag }}" "{{ trim_start_match(tag, "v") }}"
+    {{ just_executable() }} promote "{{ trim_start_match(tag, "v") }}" "{{ trim_start_match(tag, "v") }}"
+    {{ just_executable() }} move-tags "{{ trim_start_match(tag, "v") }}"
     {{ just_executable() }} publish-notes "{{ tag }}"
+
+# Moves `1.0`, `1` and `latest` onto a final version's images, each where no later version of its line is tagged.
+move-tags version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version="{{ version }}"
+    [[ "$version" != *-* ]] || exit 0
+    moved=()
+    for line in "${version%.*}" "${version%%.*}" latest; do
+      tags="v$line.*"
+      [[ "$line" != latest ]] || tags="v*"
+      newest=$(git tag --list "$tags" | grep -v -- - | sort -V | tail -1) || true
+      [[ "$newest" != "v$version" ]] || moved+=("$line")
+    done
+    ((${#moved[@]})) || exit 0
+    for name in vauban vauban-web; do
+      image="{{ REGISTRY }}/$name"
+      digest=$({{ just_executable() }} digest "$image:$version")
+      docker buildx imagetools create $(printf -- "--tag $image:%s " "${moved[@]}") "$image@$digest"
+      for line in "${moved[@]}"; do {{ just_executable() }} served "$image:$line" "$digest"; done
+    done
 
 # Refuses a tag whose notes are missing, or leave out what someone acts on.
 release-notes tag:
