@@ -438,11 +438,14 @@ rule = { kind = "components_known" }
 ```
 
 **With this release, the tags of remote OCI repositories follow their upstream.** Once
-`registry.ociTagRefreshSeconds` (600 s) has passed, a pull by tag is answered from the image held while
-`work` asks the upstream again. The tag then moves onto what the upstream names now, once that image is
-judged. To keep one remote's tags where they are, add `immutable` to its line in `registry.repositories`
-before you upgrade; to keep every remote's, set `registry.ociTagRefreshSeconds: 0`. The image a tag moved
-from stays pullable by its digest until retention deletes it.
+`registry.ociTagRefreshSeconds` (600 s) has passed since its last answer, a pull by tag asks the upstream
+where the tag points before it is answered. If the tag moved, Vauban downloads the layers it doesn't hold,
+and answers with the new image, however long that takes. Where policy is enforced, the new image is judged
+as on a first pull. If the upstream doesn't answer within 5 s, limits requests or doesn't give the new image,
+the image held is served, `serve` logs `the image held is served from the cache`, and the upstream is asked
+again once the interval has passed. To keep one remote's tags where they are, add `immutable` to its line in
+`registry.repositories` before you upgrade; to keep every remote's, set `registry.ociTagRefreshSeconds: 0`.
+The image a tag moved from stays pullable by its digest until retention deletes it.
 
 **On an install that reads its advisories from a bundle carried in,** the Overview, the
 `VaubanAdvisoryFeedStale` alert and the `advisory_data_staleness` rule go by the newest advisory in that

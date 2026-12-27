@@ -38,7 +38,6 @@ pub use repositories::{
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::rejection::ExtensionRejection;
@@ -64,7 +63,7 @@ use self::route::Endpoint;
 use vauban_identity_contract::{Action, Caller, PrincipalId};
 
 use crate::application::port::{
-    Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
+    Access, Asking, AuditTrail, FollowedTags, Manifests, Repositories, RepositoryAccess,
 };
 use crate::application::{PulledManifests, reached};
 use crate::domain::{Repository, RepositoryKind, RepositoryName, ResolutionOrder};
@@ -153,8 +152,8 @@ pub struct Oci<R, M, S, T, G, E = Unenforced> {
     public_url: Option<String>,
     /// Where a client reached this install, as its token realm is addressed.
     origin: PublicOrigin,
-    /// How long a remote's tag is trusted before a worker asks its upstream again; never when none.
-    tag_refresh: Option<Duration>,
+    /// The tags of remotes, followed before a pull is answered; never when none.
+    followed_tags: Option<Arc<dyn FollowedTags>>,
 }
 
 impl<R, M, S, T, G, E> Oci<R, M, S, T, G, E> {
@@ -171,11 +170,10 @@ impl<R, M, S, T, G, E> Oci<R, M, S, T, G, E> {
         }
     }
 
-    /// The same protocol, having a worker ask a remote's upstream where a tag points once the last
-    /// answer is older than `interval`; never when none.
-    pub fn refreshing_tags_after(self, interval: Option<Duration>) -> Self {
+    /// The same protocol, bringing a remote's tag where its upstream has it before answering a pull.
+    pub fn following_tags_with(self, tags: Arc<dyn FollowedTags>) -> Self {
         Self {
-            tag_refresh: interval,
+            followed_tags: Some(tags),
             ..self
         }
     }
@@ -212,7 +210,7 @@ impl<R: Clone, M: Clone, S, T, G> Oci<R, M, S, T, G> {
             pulled: Arc::default(),
             public_url: None,
             origin: PublicOrigin::default(),
-            tag_refresh: None,
+            followed_tags: None,
         }
     }
 
@@ -234,7 +232,7 @@ impl<R: Clone, M: Clone, S, T, G> Oci<R, M, S, T, G> {
             pulled: self.pulled,
             public_url: self.public_url,
             origin: self.origin,
-            tag_refresh: self.tag_refresh,
+            followed_tags: self.followed_tags,
         }
     }
 }

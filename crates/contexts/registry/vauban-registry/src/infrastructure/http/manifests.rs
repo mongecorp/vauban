@@ -15,7 +15,7 @@ use super::{Oci, Use, Who, in_service};
 use crate::application::port::{
     AuditTrail, Manifests, ManifestsError, Repositories, RepositoryAccess,
 };
-use crate::application::{ask_tag_refresh, want_attachments};
+use crate::application::want_attachments;
 use crate::contract::{ImageManifest, OCI_INDEX_TYPES, OCI_MANIFEST_TYPES};
 use crate::domain::{
     LARGEST_MANIFEST, PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
@@ -124,8 +124,8 @@ where
     E: Enforcement,
 {
     let repository = oci.readable(name, who).await?;
-    let (digest, media_type, blob, holder) = locate(oci, who, &repository, reference).await?;
-    ask_tag_refresh(&oci.manifests, &holder, reference, oci.tag_refresh).await;
+    let (digest, media_type, blob, holder) =
+        locate_as_upstream(oci, who, &repository, reference).await?;
     judged_where_enforced(oci, who, &repository, &holder, &digest).await?;
     oci.pulled.record(holder.name().clone(), digest.clone());
     let mut bytes = Vec::new();
@@ -187,8 +187,8 @@ where
     E: Enforcement,
 {
     let repository = oci.readable(name, who).await?;
-    let (digest, media_type, blob, holder) = locate(oci, who, &repository, reference).await?;
-    ask_tag_refresh(&oci.manifests, &holder, reference, oci.tag_refresh).await;
+    let (digest, media_type, blob, _) =
+        locate_as_upstream(oci, who, &repository, reference).await?;
     Ok((described(&digest, media_type, blob.size), Body::empty()).into_response())
 }
 
@@ -259,6 +259,32 @@ fn is_an_index(document: &[u8]) -> bool {
 
 /// A manifest found: its digest, media type and bytes, and the repository that holds it.
 type Located = (Digest, String, Blob, Repository);
+
+/// The same as [`locate`], a remote's tag first brought where its upstream has it if that is due.
+async fn locate_as_upstream<R, M, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
+    who: &Who,
+    repository: &Repository,
+    reference: &str,
+) -> Result<Located, OciError>
+where
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + BlobUploads + 'static,
+    T: AuditTrail,
+    G: RepositoryAccess,
+    E: Enforcement,
+{
+    let located = locate(oci, who, repository, reference).await?;
+    let (Some(tags), Ok(tag)) = (&oci.followed_tags, reference.parse::<TagName>()) else {
+        return Ok(located);
+    };
+    let (.., holder) = &located;
+    if tags.follow(holder, &tag).await {
+        return locate(oci, who, repository, reference).await;
+    }
+    Ok(located)
+}
 
 async fn locate<R, M, S, T, G, E>(
     oci: &Oci<R, M, S, T, G, E>,
