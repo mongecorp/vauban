@@ -11,10 +11,10 @@ import {
   viewChildren,
 } from '@angular/core';
 import { components } from '@contract';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { signAttention } from '@shared/signs';
+import { Drawing } from '@shared/drawing';
 import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
+import { Sign } from '@shared/sign';
 import { WaiverRow } from './components/waiver-row';
 import { WaiverRegister } from './waiver-register.service';
 import { Page } from '@shared/page';
@@ -27,11 +27,12 @@ type WaiverView = components['schemas']['WaiverView'];
 /** Waivers: the exceptions in force, those about to expire, and those ended. */
 @Component({
   selector: 'vb-waivers',
-  imports: [Page, GrantForm, NgIcon, Refusal, WaiverRow],
-  providers: [WaiverRegister, provideIcons({ signAttention })],
+  imports: [Page, Drawing, GrantForm, Refusal, Sign, WaiverRow],
+  providers: [WaiverRegister],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex flex-1 max-[75rem]:flex-col' },
   template: `
-    <section vbPage class="gap-8">
+    <section vbPage class="min-w-0 flex-1 gap-8">
       <header class="flex flex-col gap-1">
         <h1 class="page-title" i18n>Waivers</h1>
         <p class="text-muted-foreground text-sm" i18n>
@@ -56,13 +57,12 @@ type WaiverView = components['schemas']['WaiverView'];
             class="flex items-center gap-2 section-title"
             i18n
           >
-            <ng-icon name="signAttention" aria-hidden="true" />
+            @if (register.expiring().length > 0) {
+              <vb-sign name="signAttention" />
+            }
             Expiring within 7 days
           </h2>
-          <ul
-            class="ruled divide-y border-b"
-            [class.border-undetermined-border]="register.expiring().length > 0"
-          >
+          <ul class="ruled divide-y border-b">
             @for (waiver of register.expiring(); track waiver.id) {
               <li><vb-waiver-row [waiver]="waiver" [revoking]="revoke" /></li>
             } @empty {
@@ -117,6 +117,12 @@ type WaiverView = components['schemas']['WaiverView'];
         </section>
       }
     </section>
+    @if (register.isEmpty()) {
+      <vb-drawing
+        name="pass"
+        class="mx-auto mt-16 mb-8 w-4/5 max-w-150 min-[75rem]:mr-10 min-[75rem]:w-2/5"
+      />
+    }
   `,
 })
 export class Waivers implements OnInit {

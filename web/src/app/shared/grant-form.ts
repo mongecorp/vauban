@@ -94,7 +94,7 @@ const EXPIRY_REFUSED = [
           }
         </hlm-field>
         <fieldset class="flex flex-col gap-2">
-          <legend class="text-sm font-medium" i18n>What it waives</legend>
+          <legend class="mb-2 text-sm font-medium" i18n>What it waives</legend>
           <div class="flex items-center gap-2 text-sm">
             <input
               type="radio"
@@ -170,7 +170,11 @@ const EXPIRY_REFUSED = [
           }
         }
       </hlm-field>
-      <div [class]="consequence() ? 'flex flex-col gap-2 rounded-lg border p-4' : 'contents'">
+      <div
+        [class]="
+          consequence() ? 'ruled flex flex-col gap-2 border-b pb-4 *:first:mt-3' : 'contents'
+        "
+      >
         <div role="status" class="flex flex-col gap-2" [class.sr-only]="!consequence()">
           @if (consequence(); as shown) {
             @if (typeof shown.suppressedFindings === 'number') {

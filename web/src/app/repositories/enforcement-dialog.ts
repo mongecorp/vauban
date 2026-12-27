@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { ImpactFigures } from '@shared/impact-figures';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
@@ -10,7 +11,7 @@ type Problem = components['schemas']['Problem'];
 /** What enforcing policy on a repository would refuse, shown before it is enforced. */
 @Component({
   selector: 'vb-enforcement-dialog',
-  imports: [FitsTheWindow, StaysInView, HlmButtonImports, HlmDialogImports],
+  imports: [ImpactFigures, FitsTheWindow, StaysInView, HlmButtonImports, HlmDialogImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="impact() ? 'open' : 'closed'" (closed)="cancelled.emit()">
@@ -25,19 +26,15 @@ type Problem = components['schemas']['Problem'];
                 {{ impact.advisorySet }}.
               </p>
             </hlm-dialog-header>
-            <ul class="flex flex-col gap-1 text-sm">
-              @if (impact.pulledRecently != null) {
-                <li i18n>{{ impact.pulledRecently }} pulled in the last 7 days</li>
-              } @else {
-                <li i18n>How many were pulled in the last 7 days is unknown</li>
-              }
-              <li i18n>{{ impact.released }} released</li>
-              <li i18n>{{ impact.neither }} neither pulled lately nor released</li>
-            </ul>
+            <vb-impact-figures
+              [pulledRecently]="impact.pulledRecently"
+              [released]="impact.released"
+              [neither]="impact.neither"
+            />
             @if (impact.refusedByRule.length > 0) {
               <section aria-labelledby="refused-by-rule" class="flex flex-col gap-1">
-                <h3 id="refused-by-rule" class="section-title" i18n>Refused by rule</h3>
-                <ul class="text-sm">
+                <h3 id="refused-by-rule" class="text-sm font-semibold" i18n>Refused by rule</h3>
+                <ul class="divide-y border-b text-sm *:py-2">
                   @for (counted of impact.refusedByRule; track counted.rule) {
                     <li>{{ counted.rule }}: {{ counted.artefacts }}</li>
                   }
@@ -52,11 +49,13 @@ type Problem = components['schemas']['Problem'];
               <p role="alert" class="text-destructive text-sm">{{ refusal.detail }}</p>
             }
             <hlm-dialog-footer vbStaysInView>
-              <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
+              <button hlmBtn variant="outline" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>
               @if (isAdjustable()) {
-                <button hlmBtn type="button" (click)="adjusting.emit()" i18n>Adjust policy</button>
+                <button hlmBtn variant="outline" type="button" (click)="adjusting.emit()" i18n>
+                  Adjust policy
+                </button>
               }
               <button hlmBtn type="button" (click)="confirmed.emit()" i18n>Enforce policy</button>
             </hlm-dialog-footer>

@@ -223,6 +223,18 @@ describe('GetSetUp', () => {
     return sent.request.body;
   }
 
+  it('draws the keys while its reader holds no token', async () => {
+    const fixture = await opened(tokens({ tokens: [] }));
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('vb-drawing')).not.toBeNull();
+  });
+
+  it('draws nothing beside the tokens its reader holds', async () => {
+    const fixture = await opened();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('vb-drawing')).toBeNull();
+  });
+
   it('says leaving loses the minted secret, and that the page asks before', async () => {
     const fixture = await opened();
 

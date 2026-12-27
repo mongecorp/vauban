@@ -3,9 +3,9 @@ import { RouterLink } from '@angular/router';
 import { Refusal } from '@shared/refusal';
 import { Sign } from '@shared/sign';
 import { Snippet } from '@shared/snippet';
+import { Works } from '@shared/works';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { Step } from './step';
-import { Works } from './works';
 import { InstallProgress } from './install-progress';
 import { Page } from '@shared/page';
 

@@ -108,7 +108,7 @@ type Problem = components['schemas']['Problem'];
               }
             </div>
           }
-          <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 ruled border-b pt-4! pb-4">
             <div class="flex flex-col gap-1">
               <p class="font-medium" i18n>{{ factors.recoveryCodesLeft }} of 10 left</p>
               <p class="text-muted-foreground text-sm" i18n>
