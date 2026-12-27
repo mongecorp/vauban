@@ -9,6 +9,7 @@ mod download_package_version;
 mod enforce_policy;
 mod expire_idle_uploads;
 mod fetched_images;
+mod follow_upstream_tags;
 mod indexed_images;
 mod ingest_uncomposed_images;
 mod ingest_uncomposed_maven_files;
@@ -26,7 +27,6 @@ mod reached_repository;
 mod read_package_versions;
 mod read_repositories;
 mod readable_placements;
-mod refresh_upstream_tags;
 mod remote_above;
 mod retire_undeclared_repositories;
 mod tag_package_versions;
@@ -51,6 +51,7 @@ pub use expire_idle_uploads::{
     IdleSweep, IdleUploadsError, UPLOAD_IDLE_LIMIT, expire_idle_uploads,
 };
 pub use fetched_images::FetchedImages;
+pub use follow_upstream_tags::UpstreamTags;
 pub use indexed_images::{IndexedImage, IndexedImages, Lacking, Listing};
 pub use ingest_uncomposed_images::{ImageBackfillError, ingest_uncomposed_images};
 pub use ingest_uncomposed_maven_files::{MavenBackfillError, ingest_uncomposed_maven_files};
@@ -75,7 +76,6 @@ pub use readable_placements::{
     ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, ListFacts, Narrowing,
     ReadablePlacements, VERDICT_SCAN_PAGES,
 };
-pub use refresh_upstream_tags::{UpstreamTagRefresh, ask_tag_refresh};
 pub use remote_above::remote_above;
 pub use retire_undeclared_repositories::{Retirements, retire_undeclared_repositories};
 pub use tag_package_versions::{PackageTagging, TaggingRefused};

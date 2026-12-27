@@ -25,9 +25,13 @@ use vauban_policy::application::{
 use vauban_policy::infrastructure::AnnouncedProgress;
 use vauban_policy::infrastructure::postgres::PostgresVerdictCache;
 use vauban_public_origin::PublicOrigin;
-use vauban_registry::application::{FetchedImages, ListedImages, OncePerReader, PulledManifests};
+use vauban_registry::application::port::FollowedTags;
+use vauban_registry::application::{
+    FetchedImages, ListedImages, OncePerReader, PulledManifests, TagRefreshes, UpstreamTags,
+};
 use vauban_registry::domain::declarations;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
+use vauban_registry::infrastructure::followed_tags::JoinedTags;
 use vauban_registry::infrastructure::http as oci;
 use vauban_registry::infrastructure::http::{Oci, Promotions, RemoteFetches, UpstreamDownloads};
 use vauban_registry::infrastructure::postgres::{
@@ -119,6 +123,7 @@ pub async fn protocols(
     lifetime: SessionLifetime,
     answers: Arc<vauban_api::Answers>,
 ) -> Result<(Router, ObservedCache), Box<dyn std::error::Error>> {
+    let tag_refresh = settings.tag_refresh();
     let pool = settings.durable.pool().await?;
     let manifests = settings.durable.manifests();
     let names = declarations(&settings.repositories).map_err(|error| error.to_string())?;
@@ -177,6 +182,8 @@ pub async fn protocols(
     };
     let maven = ecosystem::maven_protocol(&shared, proxies, origin.clone());
     let npm = ecosystem::npm_protocol(&shared, &settings.npm_upstream, origin.clone())?;
+    let tag_downloads = downloads.clone();
+    let tag_refreshes = Arc::new(TagRefreshes::default());
     let promotions = promotions(&shared, manifests.clone(), downloads.clone(), lifetime);
     let oci = Oci::new(
         PostgresRepositories::new(shared.pool.clone()),
@@ -187,8 +194,17 @@ pub async fn protocols(
         shared.access(),
     )
     .recording_pulls_in(counted.held)
-    .reached_through(origin)
-    .refreshing_tags_after(settings.oci_upstream.tag_refresh());
+    .reached_through(origin);
+    let oci = match tag_refresh {
+        Some(interval) => oci.following_tags_with(followed_tags(
+            &shared,
+            manifests.clone(),
+            tag_downloads,
+            interval,
+            tag_refreshes.clone(),
+        )),
+        None => oci,
+    };
     let oci = match public_url {
         Some(public_url) => oci.addressing_denials_at(&public_url),
         None => oci,
@@ -218,10 +234,37 @@ pub async fn protocols(
             observed.statistics().samples(),
             judged.samples(),
             answers.samples(),
+            tag_refreshes.samples(),
         ]
         .concat()
     }));
     Ok((router, signals_of(shared.cache)))
+}
+
+/// The tags of remotes, followed with what `serve` already pulls through with.
+fn followed_tags(
+    shared: &Protocols,
+    documents: InstalledManifests,
+    downloads: UpstreamDownloads,
+    interval: Duration,
+    refreshes: Arc<TagRefreshes>,
+) -> Arc<dyn FollowedTags> {
+    let pool = &shared.pool;
+    Arc::new(JoinedTags::new(UpstreamTags {
+        repositories: PostgresRepositories::new(pool.clone()),
+        manifests: PostgresManifests::new(pool.clone()),
+        trail: shared.trail(),
+        upstream: shared.upstream.clone(),
+        interval,
+        fetches: RemoteFetches::new(
+            PostgresRepositories::new(pool.clone()),
+            PostgresManifests::new(pool.clone()),
+            shared.cache.clone(),
+            downloads,
+        ),
+        documents,
+        refreshes,
+    }))
 }
 
 fn promotions(

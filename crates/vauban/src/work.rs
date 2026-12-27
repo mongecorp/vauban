@@ -11,7 +11,6 @@ use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_intel::application::feed_age;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresExposures};
 use vauban_outbox::Worker;
-use vauban_registry::application::TagRefreshes;
 use vauban_storage::infrastructure::custody::Custody;
 use vauban_telemetry::Sample;
 
@@ -80,13 +79,10 @@ pub async fn work(settings: Settings) -> Result<(), Box<dyn std::error::Error>> 
     let worker = composition::subscribed(worker, &pool, &custody, &settings.extraction);
     let worker = provenance::subscribed(worker, &pool, &custody, signatures);
     let worker = intel::subscribed(worker, &pool);
-    let tag_refreshes = Arc::new(TagRefreshes::default());
     let worker = registry::subscribed(
         worker,
         &pool,
         custody,
-        audit.clone(),
-        tag_refreshes.clone(),
         &settings.oci_upstream,
         &settings.npm_upstream,
     )?;
@@ -110,7 +106,6 @@ pub async fn work(settings: Settings) -> Result<(), Box<dyn std::error::Error>> 
         vauban_api::metrics(move || {
             let mut samples = observed.lock().expect(BACKLOG_UNPOISONED).clone();
             samples.extend(delivering.samples());
-            samples.extend(tag_refreshes.samples());
             samples
         }),
     );

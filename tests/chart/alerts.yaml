@@ -288,9 +288,9 @@ tests:
   - name: refreshes of remote tags failing for an hour ask for a person, and stop asking an hour after they answer
     interval: 1m
     input_series:
-      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="work-1", outcome="failed"}
+      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="serve-1", outcome="failed"}
         values: 0+1x90 90x120
-      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="work-1", outcome="unchanged"}
+      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="serve-1", outcome="unchanged"}
         values: 0x90 1+1x120
     alert_rule_test:
       - alertname: VaubanUpstreamTagsFailing
@@ -306,19 +306,17 @@ tests:
   - name: an upstream that keeps limiting requests asks for a person
     interval: 1m
     input_series:
-      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="work-1", outcome="limited"}
+      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="serve-1", outcome="limited"}
         values: 0+1x90
     alert_rule_test:
       - alertname: VaubanUpstreamTagsFailing
         eval_time: 80m
         exp_alerts: [*tags_failing]
 
-  - name: tags waiting on a download or a verdict, or gone upstream, ask nobody
+  - name: tags gone upstream ask nobody
     interval: 1m
     input_series:
-      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="work-1", outcome="waiting"}
-        values: 0+1x180
-      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="work-1", outcome="gone"}
+      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="serve-1", outcome="gone"}
         values: 0+1x180
     alert_rule_test:
       - alertname: VaubanUpstreamTagsFailing
@@ -328,7 +326,7 @@ tests:
   - name: a tag pulled once an hour whose every refresh fails asks for a person
     interval: 1m
     input_series:
-      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="work-1", outcome="failed"}
+      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="serve-1", outcome="failed"}
         values: 0x59 1x60 2x60 3x60 4x60 5x60 6x60 7x60
     alert_rule_test:
       - alertname: VaubanUpstreamTagsFailing
@@ -338,7 +336,7 @@ tests:
   - name: refreshes failing every half hour ask for a person
     interval: 1m
     input_series:
-      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="work-1", outcome="failed"}
+      - series: vauban_upstream_tag_refreshes_total{job="registry/vauban", pod="serve-1", outcome="failed"}
         values: 0x29 1x30 2x30 3x30 4x30 5x30 6x30 7x30 8x30 9x30 10x30 11x30
     alert_rule_test:
       - alertname: VaubanUpstreamTagsFailing
