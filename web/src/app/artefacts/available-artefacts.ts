@@ -36,6 +36,7 @@ function verdictFiltered(verdict: string): string {
     'non-compliant': $localize`non-compliant`,
     unevaluable: $localize`not evaluated`,
     pending: $localize`pending`,
+    'judged-by-image': $localize`judged image by image`,
     attached: $localize`attached to an image`,
   };
   return said[verdict] ?? verdict;

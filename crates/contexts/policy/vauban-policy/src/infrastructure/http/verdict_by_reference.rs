@@ -155,8 +155,6 @@ pub(super) struct ImageVerdictAffordances {
 
 impl ReferenceVerdictView {
     fn of(judged: ReferenceVerdict, repository: &str, now: OffsetDateTime) -> Self {
-        let is_judged_by_image = judged.is_judged_by_image();
-        let verdict = RepositoryVerdictView::of(judged.verdict, now);
         let images = judged.images.map(|images| {
             images
                 .into_iter()
@@ -164,11 +162,7 @@ impl ReferenceVerdictView {
                 .collect()
         });
         Self {
-            verdict: if is_judged_by_image {
-                verdict.judged_by_image()
-            } else {
-                verdict
-            },
+            verdict: RepositoryVerdictView::of(judged.verdict, now),
             images,
         }
     }
@@ -207,6 +201,7 @@ fn state(state: VerdictState) -> &'static str {
         VerdictState::NonCompliant => "non-compliant",
         VerdictState::Unevaluable | VerdictState::GivenUp => "unevaluable",
         VerdictState::Pending => "pending",
+        VerdictState::JudgedByImage => "judged-by-image",
         VerdictState::Attached => "attached",
     }
 }

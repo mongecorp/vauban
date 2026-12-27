@@ -170,6 +170,13 @@ describe('Artefacts', () => {
     expect(rows()[0]).not.toContain('Compliant');
   });
 
+  it('says an index is judged image by image, never that it was served without a policy check', async () => {
+    await opened(page({ artefacts: [{ ...RELEASED, verdict: 'judged-by-image' }] }));
+
+    expect(rows()[0]).toContain('Judged image by image');
+    expect(rows()[0]).not.toContain('Not evaluated');
+  });
+
   it('says there is nothing to judge in a Maven release that holds only a pom, never that it is compliant', async () => {
     await opened(page({ artefacts: [{ ...MAVEN, verdict: 'nothing-to-judge' }] }));
 
@@ -1004,6 +1011,7 @@ describe('Artefacts', () => {
       'Non-compliant',
       'Not evaluated — served without a policy check',
       'Pending',
+      'Judged image by image',
       'Attached to an image',
     ]);
   });

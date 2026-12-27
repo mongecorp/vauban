@@ -263,7 +263,7 @@
           {
             "name": "verdict",
             "in": "query",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs\nas they are now, or `attached` for signatures or attestations served beside their image. A list narrowed so reads a bounded number of placements per\nrequest: a page may hold fewer rows than a full one, or none, and still name a `next`.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs\nas they are now, `judged-by-image` for an index, or `attached` for signatures or attestations\nserved beside their image. A list narrowed so reads a bounded number of placements per\nrequest: a page may hold fewer rows than a full one, or none, and still name a `next`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -11375,7 +11375,7 @@
           },
           "verdict": {
             "type": "string",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they\nare now, `attached`: signatures or attestations served beside their image, not judged, or\n`nothing-to-judge`: a Maven release that holds only its pom. None of the last three is\ncompliant.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they\nare now, `judged-by-image`: an index, each image it lists being judged on its own,\n`attached`: signatures or attestations served beside their image, not judged, or\n`nothing-to-judge`: a Maven release that holds only its pom. None of the last four is\ncompliant.",
             "example": "pending"
           }
         }
@@ -13496,7 +13496,7 @@
           },
           "verdict": {
             "type": "string",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not\nrecorded or not matched, `given-up` once either failed for good, `attached`: signatures\nor attestations, served beside the image they are about and not judged, or\n`judged-by-image`: an index read by reference has no verdict of its own; each image it lists\nis judged on its own, in `images`.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not\nrecorded or not matched, `given-up` once either failed for good, `attached`: signatures\nor attestations, served beside the image they are about and not judged, or\n`judged-by-image`: an index has no verdict of its own; each image it lists is judged on its\nown.",
             "example": "non-compliant"
           }
         }

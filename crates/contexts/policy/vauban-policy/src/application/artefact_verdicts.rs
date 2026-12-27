@@ -15,7 +15,7 @@ use super::port::{
     WaiverAccessError,
 };
 use super::pull_enforcement::pull_decision;
-use crate::domain::{JudgedFinding, SupplyStanding, Verdict};
+use crate::domain::{JudgedFinding, SupplyStanding, UnevaluableReason, Verdict};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ArtefactVerdictsError {
@@ -66,6 +66,9 @@ pub struct RepositoryVerdict {
     pub waivable: Option<WaivableFinding>,
     /// The caller may promote it from there into some target, judged there by its own policy.
     pub is_promotable: bool,
+    /// An index with no verdict of its own: nothing composes it, and each image it lists is judged
+    /// on its own.
+    pub is_judged_by_image: bool,
     /// The image it is served beside, not judged: the verdict is not to be read then.
     pub attached_to: Option<Digest>,
 }
@@ -165,6 +168,7 @@ where
             is_kept: false,
             waivable: None,
             is_promotable: false,
+            is_judged_by_image: false,
             attached_to: Some(image),
         });
     }
@@ -188,6 +192,14 @@ where
         }
         decision => decision,
     };
+    let is_judged_by_image = placement.is_index()
+        && matches!(
+            verdict,
+            Verdict::Unevaluable {
+                reason: UnevaluableReason::CompositionUnknown,
+                ..
+            }
+        );
     Ok(RepositoryVerdict {
         repository: placement.repository,
         verdict,
@@ -201,6 +213,7 @@ where
         is_kept,
         waivable,
         is_promotable,
+        is_judged_by_image,
         attached_to: None,
     })
 }

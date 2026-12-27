@@ -246,7 +246,8 @@ pub struct ListQuery {
     /// `oci`, `npm` or `maven`.
     ecosystem: Option<String>,
     /// `compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs
-    /// as they are now, or `attached` for signatures or attestations served beside their image. A list narrowed so reads a bounded number of placements per
+    /// as they are now, `judged-by-image` for an index, or `attached` for signatures or attestations
+    /// served beside their image. A list narrowed so reads a bounded number of placements per
     /// request: a page may hold fewer rows than a full one, or none, and still name a `next`.
     verdict: Option<String>,
     /// `undetermined`, for the artefacts whose composition is recorded partial or unknown;
@@ -280,8 +281,9 @@ pub struct ListedArtefactView {
     #[schema(example = "2026-12-01T09:00:00Z")]
     pushed_at: String,
     /// `compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they
-    /// are now, `attached`: signatures or attestations served beside their image, not judged, or
-    /// `nothing-to-judge`: a Maven release that holds only its pom. None of the last three is
+    /// are now, `judged-by-image`: an index, each image it lists being judged on its own,
+    /// `attached`: signatures or attestations served beside their image, not judged, or
+    /// `nothing-to-judge`: a Maven release that holds only its pom. None of the last four is
     /// compliant.
     #[schema(example = "pending")]
     verdict: &'static str,
@@ -527,6 +529,7 @@ fn verdict_text(verdict: Option<VerdictState>) -> &'static str {
         VerdictState::NonCompliant => "non-compliant",
         VerdictState::Unevaluable | VerdictState::GivenUp => "unevaluable",
         VerdictState::Pending => "pending",
+        VerdictState::JudgedByImage => "judged-by-image",
         VerdictState::Attached => "attached",
     }
 }
@@ -537,6 +540,7 @@ fn verdict_from(text: &str) -> Option<VerdictState> {
         "non-compliant" => Some(VerdictState::NonCompliant),
         "unevaluable" => Some(VerdictState::Unevaluable),
         "pending" => Some(VerdictState::Pending),
+        "judged-by-image" => Some(VerdictState::JudgedByImage),
         "attached" => Some(VerdictState::Attached),
         _ => None,
     }

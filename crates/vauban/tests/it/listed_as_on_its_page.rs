@@ -122,7 +122,7 @@ async fn the_list_gives_an_index_the_verdict_its_page_gives_in_a_repository_that
 
     assert_eq!(
         (&page, &listed),
-        (&json!("unevaluable"), &json!("unevaluable"))
+        (&json!("judged-by-image"), &json!("judged-by-image"))
     );
 }
 
