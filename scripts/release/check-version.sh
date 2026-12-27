@@ -13,3 +13,4 @@ chart=deploy/chart/vauban/Chart.yaml
 carries "$chart" "$(sed -n 's/^version: //p' "$chart")"
 carries "$chart" "$(sed -n 's/^appVersion: "\(.*\)"/\1/p' "$chart")"
 carries Cargo.toml "$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= "\(.*\)"/\1/p' Cargo.toml)"
+carries web/package.json "$(sed -n 's/^  "version": "\(.*\)",$/\1/p' web/package.json)"

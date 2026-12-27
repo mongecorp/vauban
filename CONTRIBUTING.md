@@ -214,10 +214,11 @@ read aloud, and `theme-check` that every colour pair meets WCAG AA in both modes
    upgrade, its known limits, and how to verify it. `./scripts/release/check-notes.sh vX.Y.Z` says which section is missing.
 2. Tag the commit of `main` to release `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. CI runs every gate again,
    publishes the images and the chart, signs them, and creates the release's page with those notes. Before an
-   image is built, it refuses a tag without notes, one of another version than `Cargo.toml` and
-   `deploy/chart/vauban/Chart.yaml` say, and one an image or the chart already carries in the registry. A
-   published version is never replaced, so a release that stopped halfway goes out under the next number.
+   image is built, it refuses a tag without notes, one of another version than `Cargo.toml`,
+   `deploy/chart/vauban/Chart.yaml` and `web/package.json` say, and one an image or the chart already carries
+   in the registry. A published version is never replaced, so a release that stopped halfway goes out under
+   the next number.
 3. Copy `contract/openapi.json` as the tag has it to `contract/openapi.base.json`, and after a final version raise
-   both files to the next minor. After a candidate they stay as they are, for the next candidate and the final
+   the three files to the next minor. After a candidate they stay as they are, for the next candidate and the final
    version: `main`'s charts are then `X.Y.Z-rc.N.main.B`, above that candidate. Until this is done,
    `just newer-than-released` fails on every commit after the tag.
