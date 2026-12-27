@@ -5911,7 +5911,7 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "vauban"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -5963,7 +5963,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-api"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "scalar_api_reference",
@@ -5987,7 +5987,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-architecture"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5998,7 +5998,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-composition"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6035,14 +6035,14 @@ dependencies = [
 
 [[package]]
 name = "vauban-composition-contract"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror 2.0.24",
 ]
 
 [[package]]
 name = "vauban-ecosystem"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6069,11 +6069,11 @@ dependencies = [
 
 [[package]]
 name = "vauban-federation"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "vauban-identity"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aes-gcm",
  "argon2 0.5.3",
@@ -6116,7 +6116,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-identity-contract"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror 2.0.24",
  "time",
@@ -6126,7 +6126,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-intel"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6160,14 +6160,14 @@ dependencies = [
 
 [[package]]
 name = "vauban-intel-contract"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror 2.0.24",
 ]
 
 [[package]]
 name = "vauban-long-reads"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "serde_json",
@@ -6178,7 +6178,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-openapi"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "thiserror 2.0.24",
@@ -6187,7 +6187,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-outbox"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6203,7 +6203,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-policy"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "serde",
@@ -6235,7 +6235,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-policy-contract"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "thiserror 2.0.24",
@@ -6246,7 +6246,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-preflight"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "sqlx",
  "thiserror 2.0.24",
@@ -6255,7 +6255,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-provenance"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6286,7 +6286,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-public-origin"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "thiserror 2.0.24",
@@ -6294,7 +6294,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-registry"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6333,7 +6333,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-same-origin"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "tokio",
@@ -6342,7 +6342,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-storage"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aws-sdk-s3",
  "axum",
@@ -6366,14 +6366,14 @@ dependencies = [
 
 [[package]]
 name = "vauban-storage-contract"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror 2.0.24",
 ]
 
 [[package]]
 name = "vauban-telemetry"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "opentelemetry",
@@ -6390,7 +6390,7 @@ dependencies = [
 
 [[package]]
 name = "vauban-tls"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "reqwest 0.12.28",
  "rustls",
