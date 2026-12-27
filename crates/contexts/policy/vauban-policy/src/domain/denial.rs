@@ -250,6 +250,19 @@ impl Denial {
         self.signature.is_some() || (self.provenance.is_some() && !is_unread)
     }
 
+    /// Whether reading a signature, a provenance or an SBOM could clear it.
+    pub fn is_cleared_by_what_is_read(&self) -> bool {
+        matches!(
+            self.refusal_kind(),
+            Some(
+                RefusalKind::Signature
+                    | RefusalKind::Provenance
+                    | RefusalKind::Composition
+                    | RefusalKind::Components
+            )
+        )
+    }
+
     /// Whether it is refused only for what is not read yet: what its upstream could not be asked
     /// for, or the algorithm of a signature.
     pub fn is_awaiting_what_is_not_read(&self) -> bool {
