@@ -16,6 +16,7 @@ use vauban_policy::infrastructure::postgres::{
     PostgresUnavailablePulls, PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts, PostgresWaivers,
 };
 
+use crate::connections;
 use crate::contexts::identity::AuditSettings;
 use crate::contexts::policy::deliveries::POLICY;
 use crate::contexts::policy::released_reevaluation;
@@ -28,7 +29,7 @@ const HOURLY_PULLS_KEPT: time::Duration = time::Duration::days(7);
 pub async fn forget_old_unevaluated_pulls(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    PostgresUnevaluatedPulls::new(durable.pool().await?)
+    PostgresUnevaluatedPulls::new(durable.task_pool().await?)
         .forget_before(OffsetDateTime::now_utc() - HOURLY_PULLS_KEPT)
         .await?;
     Ok(())
@@ -38,7 +39,7 @@ pub async fn forget_old_unevaluated_pulls(
 pub async fn forget_old_unavailable_pulls(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    PostgresUnavailablePulls::new(durable.pool().await?)
+    PostgresUnavailablePulls::new(durable.task_pool().await?)
         .forget_before(OffsetDateTime::now_utc() - HOURLY_PULLS_KEPT)
         .await?;
     Ok(())
@@ -51,7 +52,7 @@ const POLICY_PREVIEWS_KEPT: time::Duration = time::Duration::days(1);
 pub async fn forget_old_policy_previews(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    PostgresPolicyPreviews::new(durable.pool().await?)
+    PostgresPolicyPreviews::new(durable.task_pool().await?)
         .forget_started_before(OffsetDateTime::now_utc() - POLICY_PREVIEWS_KEPT)
         .await?;
     Ok(())
@@ -63,8 +64,9 @@ pub async fn lapse_expired_waivers(
     durable: &DurableSettings,
     audit: &AuditSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = durable.pool().await?;
+    let pool = durable.task_pool().await?;
     let audit_pool = PgPoolOptions::new()
+        .max_connections(connections::TASK_AUDIT)
         .connect(&audit.audit_database_url)
         .await?;
     let (waivers, now) = (
@@ -113,7 +115,7 @@ pub async fn reevaluate_released_artefacts(
 pub async fn remove_verdicts_superseded(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let verdicts = PostgresSupersededVerdicts::new(durable.pool().await?);
+    let verdicts = PostgresSupersededVerdicts::new(durable.task_pool().await?);
     let removed = remove_superseded_verdicts(&verdicts, OffsetDateTime::now_utc()).await?;
     println!("vauban maintain: removed {removed} superseded verdicts");
     Ok(())
@@ -123,7 +125,7 @@ pub async fn remove_verdicts_superseded(
 pub async fn judge_expired_verdicts_again(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = durable.pool().await?;
+    let pool = durable.task_pool().await?;
     let expired = judge_expired_again(
         &PostgresExpiredVerdicts::new(pool.clone(), POLICY),
         &PostgresPolicies::new(pool.clone()),

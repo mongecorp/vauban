@@ -22,7 +22,7 @@ pub async fn tidy_sign_in(
     durable: &DurableSettings,
     lifetime: &LifetimeSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = durable.pool().await?;
+    let pool = durable.task_pool().await?;
     let closed =
         close_ended_sessions(&PostgresSessions::new(pool.clone()), lifetime.lifetime()).await?;
     let unfinished =
@@ -50,7 +50,7 @@ pub async fn reseal_totp(
     totp: &TotpSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let keyring = totp.keyring()?;
-    let factors = PostgresTotpFactors::new(durable.pool().await?);
+    let factors = PostgresTotpFactors::new(durable.task_pool().await?);
     let resealing = reseal_totp_factors(&factors, &keyring).await?;
     println!(
         "vauban maintain: resealed {} TOTP secrets under the newest key",

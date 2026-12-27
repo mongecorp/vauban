@@ -6,6 +6,7 @@ use sqlx::postgres::PgPoolOptions;
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_registry::domain::declarations;
 
+use crate::connections;
 use crate::contexts::identity::{AuditSettings, LifetimeSettings, TotpSettings};
 use crate::contexts::intel::AdvisorySettings;
 use crate::contexts::provenance::SignatureSettings;
@@ -79,9 +80,10 @@ pub async fn maintain(settings: Settings) -> Result<(), Box<dyn std::error::Erro
 async fn declare(settings: &Settings) -> Result<(), Box<dyn std::error::Error>> {
     let declared = declarations(&settings.repositories).map_err(|error| error.to_string())?;
     let access = registry::declaration::access_in(settings.access_file.as_deref())?;
-    let pool = settings.durable.pool().await?;
+    let pool = settings.durable.task_pool().await?;
     let audit = PostgresAudit::new(
         PgPoolOptions::new()
+            .max_connections(connections::TASK_AUDIT)
             .connect(&settings.audit.audit_database_url)
             .await?,
     );

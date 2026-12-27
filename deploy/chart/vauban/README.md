@@ -78,6 +78,10 @@ roles for you, such as CloudNativePG, can create the three with their passwords,
 
 The migrate hook's preflight refuses to migrate until all of it is there, and names every gap at once.
 
+PostgreSQL must take 200 connections: set its `max_connections`, 100 by default. More replicas, or
+autoscaling, need more: the chart refuses an install that needs more than `database.maxConnections` says, and
+keeps `database.otherConnections` of them for your administration, monitoring and backups.
+
 **2. Create the Secrets.** Each database Secret holds that role's URL under the key `uri`; add
 `?sslmode=verify-full` to check the server's certificate:
 
