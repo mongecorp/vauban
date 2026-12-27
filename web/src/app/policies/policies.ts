@@ -18,7 +18,12 @@ import { RuleList } from './components/rule-list';
 import { SaveDialog } from './components/save-dialog';
 import { UndeclaredRepositories } from './components/undeclared-repositories';
 import { PolicyDraft } from './policy-draft';
+import { Snippet } from '@shared/snippet';
 import { Page } from '@shared/page';
+
+const NO_CRITICAL = `[[rules]]
+id = "no-critical"
+rule = { kind = "severity_threshold", minimum = "critical" }`;
 
 /** Policies: the policy in force as rules and as text, a draft saved only once its consequence is shown. */
 @Component({
@@ -30,6 +35,7 @@ import { Page } from '@shared/page';
     RouterLink,
     RuleList,
     SaveDialog,
+    Snippet,
     UndeclaredRepositories,
   ],
   providers: [PolicyDraft],
@@ -60,6 +66,20 @@ import { Page } from '@shared/page';
           <p class="bg-muted rounded-md px-3 py-2 text-sm" i18n>
             Read-only: only the install’s administrator can change the policy.
           </p>
+        }
+        @if (!policy.refusesVulnerabilities()) {
+          <div class="bg-muted flex flex-col gap-2 rounded-md px-3 py-2 text-sm">
+            <p i18n>
+              No rule in force refuses an artefact for its vulnerabilities, not even a critical one.
+            </p>
+            @if (policy.canSave()) {
+              <p i18n>
+                To refuse those with a critical vulnerability, add this rule at the end of the
+                policy’s text. Save… shows what it would refuse before you confirm.
+              </p>
+              <vb-snippet [text]="noCritical" names="the rule" i18n-names />
+            }
+          </div>
         }
         <div class="grid gap-6 lg:grid-cols-2">
           <section aria-labelledby="rules" class="flex flex-col gap-2">
@@ -130,6 +150,7 @@ export class Policies {
   private readonly clipboard = inject(Clipboard);
 
   protected readonly policy = inject(PolicyDraft);
+  protected readonly noCritical = NO_CRITICAL;
   /** That the policy was saved, with the version it put in force where known; nothing before a save. */
   protected readonly savedSaid = computed(() => {
     const saved = this.isSaidAfterFocus() ? this.policy.saved() : undefined;

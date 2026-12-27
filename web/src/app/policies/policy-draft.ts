@@ -15,6 +15,9 @@ const REREAD_MS = 1_000;
 /** How long a stalled preview waits before it is read again. */
 const STALLED_REREAD_MS = 15_000;
 
+/** The kinds of rule that refuse an artefact for a finding. */
+const FINDING_KINDS = ['severity_threshold', 'score_threshold', 'fix_available'];
+
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
   detail: $localize`The policy is unavailable for now. Try again in a moment.`,
@@ -43,6 +46,10 @@ export class PolicyDraft implements OnDestroy {
   /** The names the rules shown are disabled for that match no declared repository, where told. */
   readonly undeclaredRepositories = computed(
     () => (this.impact() ?? this.inForce())?.undeclaredRepositories ?? [],
+  );
+  /** Whether a rule in force refuses an artefact for a finding. */
+  readonly refusesVulnerabilities = computed(() =>
+    (this.inForce()?.rules ?? []).some((rule) => FINDING_KINDS.includes(rule.kind)),
   );
   readonly canSave = computed(() => !!this.inForce()?.affordances.save);
   /** A save just made, with the version it put in force where the policy could be read again. */

@@ -99,6 +99,10 @@ import { Page } from '@shared/page';
               in
               <a class="underline" routerLink="/supply/policies">Policies</a>
             </p>
+            <p class="bg-muted rounded-md px-3 py-2 text-sm" i18n>
+              The rules Vauban starts with refuse no artefact for its vulnerabilities, not even a
+              critical one. Policies has a rule to copy that does.
+            </p>
           </li>
           <li
             vbStep

@@ -242,6 +242,16 @@ describe('GetStarted', () => {
     expect(link(fixture, 'Policies')).toBe('/supply/policies');
   });
 
+  it('says the rules a fresh install starts with refuse no artefact for its vulnerabilities', async () => {
+    await served({ gettingStarted: GETTING_STARTED });
+
+    const fixture = await opened();
+
+    expect(step(fixture, 'Preview what policy blocks')).toContain(
+      'The rules Vauban starts with refuse no artefact for its vulnerabilities',
+    );
+  });
+
   it('leads to the repositories, to turn on enforcement once its impact is shown', async () => {
     await served({ gettingStarted: GETTING_STARTED });
 
