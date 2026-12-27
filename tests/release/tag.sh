@@ -3,6 +3,7 @@
 # what it holds is never run. Docker is stubbed: a call to it means the release went ahead.
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 
@@ -20,7 +21,7 @@ expect() {
   local description="$1"; shift
   if "$@"; then echo "ok   ${description}"; else echo "FAIL ${description}"; failures=$((failures + 1)); fi
 }
-refused() { ! just release "$1" >/dev/null 2>&1; }
+refused() { ! "${ROOT}/scripts/release/release.sh" "$1" >/dev/null 2>&1; }
 untouched() { [[ ! -s "${DOCKER_CALLS}" ]]; }
 never_ran() { [[ ! -e "${WORK}/ran" ]]; }
 
@@ -29,9 +30,19 @@ expect "a tag holding a command is refused" refused "${injected}"
 expect "the command it holds never runs" never_ran
 expect "a name that is not a version is refused" refused "latest"
 expect "no image is touched for a refused tag" untouched
-expect "a version tag is a release's" just version-tag v1.2.3
-expect "a pre-release version tag is a release's" just version-tag v1.2.3-rc.1
-promoted_as() { just --dry-run release "$1" 2>&1 | grep -qE "promote \"$2\" \"$2\"$"; }
-expect "its images and its chart carry one version, without the tag's v" promoted_as v1.2.3-rc.1 1.2.3-rc.1
+
+mkdir "${WORK}/release"
+cp "${ROOT}/scripts/release/"{release,common}.sh "${WORK}/release"
+for step in check-notes promote move-tags publish-notes; do
+  printf '#!/usr/bin/env bash\necho "%s $*" >> "%s/steps"\n' "${step}" "${WORK}" > "${WORK}/release/${step}.sh"
+  chmod +x "${WORK}/release/${step}.sh"
+done
+released_as() {
+  rm -f "${WORK}/steps"
+  "${WORK}/release/release.sh" "$1" \
+    && diff <(printf '%s\n' "check-notes $1" "promote $2 $2" "move-tags $2" "publish-notes $1") "${WORK}/steps"
+}
+expect "a version tag is released under its version, its notes checked first" released_as v1.2.3 1.2.3
+expect "a pre-release version tag too" released_as v1.2.3-rc.1 1.2.3-rc.1
 
 (( failures == 0 ))

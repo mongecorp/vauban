@@ -26,8 +26,6 @@ export VAUBAN_S3_ACCESS_KEY_ID := env_var_or_default("VAUBAN_S3_ACCESS_KEY_ID", 
 export VAUBAN_S3_SECRET_ACCESS_KEY := env_var_or_default("VAUBAN_S3_SECRET_ACCESS_KEY", \
   "0000000000000000000000000000000000000000000000000000000000000000")
 
-REGISTRY := env_var_or_default("VAUBAN_REGISTRY", "ghcr.io/mongecorp")
-
 default: lint test
 
 # ── gates ────────────────────────────────────────────────────────────────────
@@ -147,7 +145,7 @@ workflow-check:
 hooks-test:
     ./tests/hooks/run.sh
 
-# What `prune-build` keeps and drops, against a stubbed cargo and a throwaway build directory.
+# What `scripts/ci/prune-build.sh` keeps and drops, against a stubbed cargo and a throwaway build directory.
 prune-test:
     ./tests/prune/run.sh
 
@@ -181,7 +179,7 @@ licence-check:
     report="$(mktemp)"
     trap 'rm -f "$report"' EXIT
     cargo deny --format json check advisories 2> "$report" || true
-    {{ just_executable() }} advisory-summary "$report" <(git show origin/main:Cargo.lock 2>/dev/null || true) \
+    ./scripts/ci/advisory-summary.sh "$report" <(git show origin/main:Cargo.lock 2>/dev/null || true) \
       >> "${GITHUB_STEP_SUMMARY:-/dev/stderr}"
     exit 1
 
@@ -209,28 +207,6 @@ web-licences report exceptions:
     echo "licences cargo deny does not allow:" >&2
     echo "$refused" >&2
     exit 1
-
-# Each advisory or yanked release a cargo deny `report` flags, and whether `main_lock` already holds that version.
-advisory-summary report main_lock:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    flagged=$(jq -r 'select(.type == "diagnostic") | .fields
-      | select(.code | IN("vulnerability", "unsound", "unmaintained", "notice", "yanked"))
-      | [.code, (.advisory.id // "-"), .graphs[0].Krate.name, .graphs[0].Krate.version] | @tsv' {{ quote(report) }} | sort -u)
-    [[ -n "$flagged" ]] || exit 0
-    main_lock=$(cat {{ quote(main_lock) }})
-    echo "### cargo deny flags these crate versions"
-    while IFS=$'\t' read -r code advisory name version; do
-      if awk -v name="$name" -v version="$version" \
-          '$0 == "name = \"" name "\"" { getline; if ($0 == "version = \"" version "\"") found = 1 } END { exit !found }' \
-          <<<"$main_lock"; then
-        whose="already on main: the advisory database's news, not this diff; bump it in its own pull request"
-      else
-        whose="added by this branch"
-      fi
-      [[ "$advisory" == - ]] && advisory=""
-      echo "- ${code}${advisory:+ ${advisory}}: ${name} ${version}, ${whose}"
-    done <<<"$flagged"
 
 crate-rules:
     #!/usr/bin/env bash
@@ -357,94 +333,6 @@ images-test:
     ./tests/images/run.sh
     ./tests/pulled/run.sh
 
-# Signs a published artefact keyless as this workflow, with its CycloneDX SBOM.
-sign artefact source=("registry:" + artefact):
-    #!/usr/bin/env bash
-    set -euo pipefail
-    work="$(mktemp -d)"
-    trap 'rm -rf "$work"' EXIT
-    run() {
-      docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work --network host -v "$work:/work" -w /work \
-        -v "${DOCKER_CONFIG:-$HOME/.docker}:/docker:ro" -e DOCKER_CONFIG=/docker \
-        -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN -e COSIGN_PASSWORD \
-        ${RELEASE_PLAIN_HTTP:+-e SYFT_REGISTRY_INSECURE_USE_HTTP=true} "$@"
-    }
-    artefact="{{ artefact }}"
-    oras=$({{ just_executable() }} pulled oras)
-    syft=$({{ just_executable() }} pulled syft)
-    cosign=$({{ just_executable() }} pulled cosign)
-    subject="${artefact%:*}@$(run "$oras" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
-    case "{{ source }}" in
-      sbom:*) cp "{{ trim_start_match(source, "sbom:") }}" "$work/sbom.json" ;;
-      *) run "$syft" scan "{{ source }}" -q -o cyclonedx-json=/work/sbom.json ;;
-    esac
-    signed=(--yes ${SIGNING_KEY:+--key signing.key --signing-config signing-config.json})
-    signed+=(${RELEASE_PLAIN_HTTP:+--allow-http-registry})
-    [[ -z "${SIGNING_KEY:-}" ]] || { cp "$SIGNING_KEY" "$work/signing.key"; cp "$SIGNING_CONFIG" "$work/signing-config.json"; }
-    run "$cosign" sign "${signed[@]}" "$subject"
-    run "$cosign" attest "${signed[@]}" --type cyclonedx --predicate sbom.json "$subject"
-    [[ "{{ source }}" == sbom:* ]] || exit 0
-    attached=$(run "$oras" attach ${RELEASE_PLAIN_HTTP:+--plain-http} --no-tty --format go-template='{{{{.digest}}' \
-      --artifact-type application/vnd.cyclonedx+json "$subject" sbom.json:application/vnd.cyclonedx+json)
-    {{ just_executable() }} served "${artefact%:*}@$attached" "$attached"
-    run "$cosign" sign "${signed[@]}" "${artefact%:*}@$attached"
-
-# The SBOM of the chart that installs the images pushed under `tag`: the two, by digest.
-chart-sbom tag chart_version:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    for name in vauban vauban-web; do
-      image="{{ REGISTRY }}/$name"
-      digest=$(docker buildx imagetools inspect --format '{{{{.Manifest.Digest}}' "$image:{{ tag }}")
-      jq -n --arg name "$image" --arg digest "$digest" --arg tag "{{ tag }}" '{
-        type: "container", name: $name, version: $digest,
-        purl: "pkg:oci/\($name | split("/") | last)@\($digest | @uri)?repository_url=\($name)&tag=\($tag)" }'
-    done | jq -s --arg version "{{ chart_version }}" '{
-      bomFormat: "CycloneDX", specVersion: "1.6", version: 1,
-      metadata: { component: { type: "application", name: "vauban", version: $version } },
-      components: . }'
-
-# Attests the SLSA provenance of this run for a published artefact, signed as this workflow.
-attest-provenance artefact:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    work="$(mktemp -d)"
-    trap 'rm -rf "$work"' EXIT
-    run() {
-      docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work --network host -v "$work:/work" -w /work \
-        -v "${DOCKER_CONFIG:-$HOME/.docker}:/docker:ro" -e DOCKER_CONFIG=/docker \
-        -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN -e COSIGN_PASSWORD "$@"
-    }
-    artefact="{{ artefact }}"
-    oras=$({{ just_executable() }} pulled oras)
-    cosign=$({{ just_executable() }} pulled cosign)
-    subject="${artefact%:*}@$(run "$oras" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
-    jq -n --arg server "$GITHUB_SERVER_URL" --arg repository "$GITHUB_REPOSITORY" \
-      --arg ref "$GITHUB_REF" --arg sha "$GITHUB_SHA" --arg event "$GITHUB_EVENT_NAME" \
-      --arg workflow "${GITHUB_WORKFLOW_REF#"$GITHUB_REPOSITORY"/}" \
-      --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" '{
-        buildDefinition: {
-          buildType: "https://actions.github.io/buildtypes/workflow/v1",
-          externalParameters: { workflow: {
-            ref: $ref, repository: "\($server)/\($repository)", path: ($workflow | sub("@.*"; "")) } },
-          internalParameters: { github: { event_name: $event } },
-          resolvedDependencies: [
-            { uri: "git+\($server)/\($repository)@\($ref)", digest: { gitCommit: $sha } } ]
-        },
-        runDetails: {
-          builder: { id: "https://github.com/actions/runner/github-hosted" },
-          metadata: { invocationId: "\($server)/\($repository)/actions/runs/\($run)/attempts/\($attempt)" }
-        }
-      }' > "$work/provenance.json"
-    signed=(--yes ${SIGNING_KEY:+--key signing.key --signing-config signing-config.json})
-    signed+=(${RELEASE_PLAIN_HTTP:+--allow-http-registry})
-    [[ -z "${SIGNING_KEY:-}" ]] || { cp "$SIGNING_KEY" "$work/signing.key"; cp "$SIGNING_CONFIG" "$work/signing-config.json"; }
-    run "$cosign" attest "${signed[@]}" --type slsaprovenance1 --predicate provenance.json "$subject"
-
-# Verifies a published artefact with egress blocked, as an air-gapped operator would.
-release-verify artefact:
-    ./tests/release/verify.sh "{{ artefact }}"
-
 # The pull request's images, built and checked on this machine; main's cache is read and none is written.
 candidates:
     #!/usr/bin/env bash
@@ -458,164 +346,9 @@ candidates:
     {{ just_executable() }} scenarios vauban-web:candidate vauban:candidate
     {{ just_executable() }} try-check vauban-web:candidate vauban:candidate
 
-# Main's and a version's images, built from this tree with a cache only main and tags write.
-release-images tag version:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    commit=$(git rev-parse HEAD)
-    pushed=$(mktemp)
-    trap 'rm -f "$pushed"' EXIT
-    for image in vauban:. vauban-web:web; do
-      name="${image%%:*}"
-      cache="type=gha,scope=$name"
-      docker buildx build --push --tag "{{ REGISTRY }}/$name:{{ tag }}" --build-context contract=contract/ts \
-        --build-arg VERSION="{{ version }}" --build-arg COMMIT="$commit" \
-        --metadata-file "$pushed" --cache-from "$cache" --cache-to "$cache,mode=max" "${image#*:}"
-      {{ just_executable() }} served "{{ REGISTRY }}/$name:{{ tag }}" "$(jq -r '."containerimage.digest"' "$pushed")"
-    done
-
-# Refuses a build whose binary, images and packaged chart don't all name its version and this commit.
-versions-agree tag package:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    commit=$(git rev-parse HEAD)
-    chart=$(helm show chart "{{ package }}")
-    version=$(sed -n 's/^version: //p' <<<"$chart")
-    agree() { [[ "$2" == "$3" ]] || { echo "$1 says '$2', not '$3'" >&2; exit 1; }; }
-    agree "the chart's appVersion" "$(sed -n 's/^appVersion: //p' <<<"$chart")" "{{ tag }}"
-    agree "the binary" "$(docker run --rm "{{ REGISTRY }}/vauban:{{ tag }}" --version)" "vauban $version (commit $commit)"
-    labels='version revision source'
-    format=$(for label in $labels; do printf '{{{{index .Config.Labels "org.opencontainers.image.%s"}} ' "$label"; done)
-    for name in vauban vauban-web; do
-      docker pull -q "{{ REGISTRY }}/$name:{{ tag }}" >/dev/null
-      agree "$name's labels" "$(docker inspect --format "${format% }" "{{ REGISTRY }}/$name:{{ tag }}")" \
-        "$version $commit https://github.com/mongecorp/vauban"
-    done
-
-# The digest the registry serves under a name.
-digest artefact:
-    @docker buildx imagetools inspect --format '{{{{.Manifest.Digest}}' "{{ artefact }}"
-
-# Waits until the registry serves what was just pushed; past `tries`, two seconds apart, refuses it.
-served artefact digest tries="30":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    for _ in $(seq {{ tries }}); do
-      found=$({{ just_executable() }} digest "{{ artefact }}" 2>&1) || true
-      [[ "$found" == "{{ digest }}" ]] && exit 0
-      sleep 2
-    done
-    echo "the registry does not serve {{ artefact }} as {{ digest }}, just pushed; it answers: $found" >&2
-    exit 1
-
-# Pushes a packaged chart, again when the registry does not find what it has just taken, and waits for it.
-push-chart package chart:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    for _ in $(seq 5); do
-      if said=$(helm push "{{ package }}" "oci://$(dirname "{{ chart }}")" 2>&1); then
-        exec {{ just_executable() }} served "{{ chart }}" "$(sed -n 's/^Digest: //p' <<<"$said")"
-      fi
-      echo "$said" >&2
-      grep -qE 'sha256:[0-9a-f]{64}: not found' <<<"$said" || exit 1
-      sleep 5
-    done
-    echo "the registry never found {{ chart }}, pushed five times" >&2
-    exit 1
-
-# Main's build, under its commit.
-publish build_number:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    version="$(helm show chart deploy/chart/vauban | sed -n 's/^version: //p')"
-    {{ just_executable() }} promote "sha-$(git rev-parse --short=12 HEAD)" "$version-main.{{ build_number }}"
-
-# A version tag's release, under its version, then the tags that follow it and its page with its notes.
-release tag: (version-tag tag) (release-notes tag)
-    {{ just_executable() }} promote "{{ trim_start_match(tag, "v") }}" "{{ trim_start_match(tag, "v") }}"
-    {{ just_executable() }} move-tags "{{ trim_start_match(tag, "v") }}"
-    {{ just_executable() }} publish-notes "{{ tag }}"
-
-# Moves `1.0`, `1` and `latest` onto a final version's images, each where no later version of its line is tagged.
-move-tags version:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    version="{{ version }}"
-    [[ "$version" != *-* ]] || exit 0
-    moved=()
-    for line in "${version%.*}" "${version%%.*}" latest; do
-      tags="v$line.*"
-      [[ "$line" != latest ]] || tags="v*"
-      newest=$(git tag --list "$tags" | grep -v -- - | sort -V | tail -1) || true
-      [[ "$newest" != "v$version" ]] || moved+=("$line")
-    done
-    ((${#moved[@]})) || exit 0
-    for name in vauban vauban-web; do
-      image="{{ REGISTRY }}/$name"
-      digest=$({{ just_executable() }} digest "$image:$version")
-      docker buildx imagetools create $(printf -- "--tag $image:%s " "${moved[@]}") "$image@$digest"
-      for line in "${moved[@]}"; do {{ just_executable() }} served "$image:$line" "$digest"; done
-    done
-
-# Refuses a tag whose notes are missing, or leave out what someone acts on.
-release-notes tag:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    notes="releases/{{ tag }}.md"
-    [[ -s "$notes" ]] || { echo "write $notes before tagging {{ tag }}" >&2; exit 1; }
-    for section in "What it brings" "Before you upgrade" "After you upgrade" "Known limits" "Verify it"; do
-      grep -qx "## $section" "$notes" || { echo "$notes has no section '$section'" >&2; exit 1; }
-    done
-
-# Creates the release's page with its notes, or corrects them where it exists.
-publish-notes tag:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    asked=(create "{{ tag }}" --verify-tag)
-    ! gh release view "{{ tag }}" >/dev/null 2>&1 || asked=(edit "{{ tag }}")
-    [[ "{{ tag }}" != *-* ]] || prerelease=--prerelease
-    gh release "${asked[@]}" --title "Vauban {{ trim_start_match(tag, "v") }}" --notes-file "releases/{{ tag }}.md" \
-      ${prerelease:+"$prerelease"}
-
 # Refuses a commit after a release whose chart would sort below it, or whose contract is compared with an older one.
 newer-than-released:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    line() { sed -E 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/'; }
-    tag=$(git tag --list 'v[0-9]*' --merged HEAD --no-contains HEAD | sed 's/-/~/' | sort -V | tail -1 | tr '~' '-')
-    [[ -n "$tag" ]] || exit 0
-    released=$(line <<<"$tag")
-    chart=$(sed -n 's/^version: //p' deploy/chart/vauban/Chart.yaml | line)
-    if [[ "$chart" == "$released" || "$(printf '%s\n' "$chart" "$released" | sort -V | tail -1)" != "$chart" ]]; then
-      echo "main's charts, $chart-main.N, would sort below $tag: raise the version in deploy/chart/vauban/Chart.yaml" >&2
-      exit 1
-    fi
-    git show "$tag:contract/openapi.json" | cmp -s - contract/openapi.base.json || {
-      echo "$tag is released: copy its contract/openapi.json to contract/openapi.base.json" >&2; exit 1; }
-
-# Refuses any name but a version tag, before a release puts it in a command.
-version-tag tag:
-    @[[ {{ quote(tag) }} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a version tag: "{{ quote(tag) }} >&2; exit 1; }
-
-# Builds this tree's images, then pushes the chart, each signed and verified offline before the next.
-promote tag chart_version: release-test (release-images tag chart_version) (web-check REGISTRY + "/vauban-web:" + tag)
-    #!/usr/bin/env bash
-    set -euo pipefail
-    helm package deploy/chart/vauban --version "{{ chart_version }}" --app-version "{{ tag }}" --destination dist
-    {{ just_executable() }} versions-agree "{{ tag }}" "dist/vauban-{{ chart_version }}.tgz"
-    for name in vauban vauban-web; do
-      image="{{ REGISTRY }}/$name:{{ tag }}"
-      {{ just_executable() }} sign "$image"
-      {{ just_executable() }} attest-provenance "$image"
-      {{ just_executable() }} release-verify "$image"
-    done
-    chart="{{ REGISTRY }}/charts/vauban:{{ chart_version }}"
-    {{ just_executable() }} push-chart "dist/vauban-{{ chart_version }}.tgz" "$chart"
-    sbom="dist/vauban-{{ chart_version }}.cdx.json"
-    {{ just_executable() }} chart-sbom "{{ tag }}" "{{ chart_version }}" > "$sbom"
-    {{ just_executable() }} sign "$chart" "sbom:$sbom"
-    {{ just_executable() }} attest-provenance "$chart"
-    {{ just_executable() }} release-verify "$chart"
+    ./scripts/release/newer-than-released.sh
 
 # Every gate, in three parts CI runs side by side on separate runners; here, the system gates on a
 # `just up` database made afresh, as each of CI's runners starts from one.
@@ -633,38 +366,6 @@ ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conforma
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:
     @echo "── disk {{ moment }}: $(df -h --output=used,avail / | tail -1 | xargs) used/free; target $(du -sh target 2>/dev/null | cut -f1 || echo 0)"
-
-# Every build output `ci` no longer uses, so the Rust cache CI saves stops growing (#153).
-prune-build: (disk "before pruning")
-    #!/usr/bin/env bash
-    set -euo pipefail
-    live=$(mktemp)
-    trap 'rm -f "$live"' EXIT
-    { cargo clippy --workspace --all-targets --message-format=json -- -D warnings
-      cargo check --workspace --all-targets --message-format=json
-      cargo test --workspace --no-run --message-format=json
-      cargo test -p vauban-composition --test it --no-run --message-format=json
-      cargo test --workspace --test budget --no-run --message-format=json
-      cargo build --bin vauban --message-format=json
-    } 2>/dev/null | jq -r '
-        (select(.reason == "compiler-artifact") | .filenames[], (.executable // empty)),
-        (select(.reason == "build-script-executed") | .out_dir)' \
-      | grep -oE '[-/][0-9a-f]{16}([./]|$)' | tr -d './-' | sort -u > "$live"
-    for unit in target/debug/deps/* target/debug/build/* target/debug/build/*/* target/debug/.fingerprint/*; do
-      [[ -e "$unit" ]] || continue
-      name=$(basename "$unit")
-      if [[ "$name" =~ ^[0-9a-f]{16}$ ]]; then
-        hash="$name"
-      else
-        hash=$(grep -oE '[-][0-9a-f]{16}([.]|$)' <<<"$name" | tr -d '.-' || true)
-      fi
-      [[ -z "$hash" ]] && continue
-      grep -qxF "$hash" "$live" && continue
-      rm -rf "$unit"
-    done
-    rm -rf target/debug/incremental
-    just disk "after pruning"
-    echo "── build units kept: $(find target/debug/deps target/debug/build -mindepth 1 -maxdepth 2 2>/dev/null | wc -l)"
 
 # ── development ──────────────────────────────────────────────────────────────
 hooks:

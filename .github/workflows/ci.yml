@@ -155,7 +155,10 @@ jobs:
           key: maven-clients-${{ hashFiles('tests/maven-clients/central.sha256') }}-${{ hashFiles('target/maven-clients/cached') }}
 
       # Only what this run built is cached, so the cache main saves stops growing (#153).
-      - run: just prune-build
+      - run: |
+          just disk "before pruning"
+          ./scripts/ci/prune-build.sh
+          just disk "after pruning"
         if: github.ref == 'refs/heads/main' && matrix.part == 'test'
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -241,7 +244,7 @@ jobs:
       # The Actions cache, which only main and tags write, for the image build.
       - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       - env: { BUILD_NUMBER: '${{ github.run_number }}' }
-        run: just publish "$BUILD_NUMBER"
+        run: ./scripts/release/publish.sh "$BUILD_NUMBER"
 
   release:
     needs: gate
@@ -280,4 +283,4 @@ jobs:
 
       - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       - env: { TAG: '${{ github.ref_name }}', GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
-        run: just release "$TAG"
+        run: ./scripts/release/release.sh "$TAG"

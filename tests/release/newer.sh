@@ -24,7 +24,7 @@ repository() {
   commit "${dir}" 0.1.0 first none
   echo "${dir}"
 }
-check() { just --justfile "${ROOT}/justfile" --working-directory "$1" newer-than-released 2>&1; }
+check() { (cd "$1" && "${ROOT}/scripts/release/newer-than-released.sh") 2>&1; }
 passed() { check "$1" >/dev/null; }
 refused() { ! check "$1" > "${WORK}/out" && grep -q "$2" "${WORK}/out"; }
 

@@ -32,10 +32,10 @@ expect() {
   local description="$1"; shift
   if "$@"; then echo "ok   ${description}"; else echo "FAIL ${description}"; failures=$((failures + 1)); fi
 }
-agree() { just versions-agree 1.2.3-rc.1 "${WORK}/vauban-1.2.3-rc.1.tgz" >/dev/null 2>&1; }
-refused_when() { ! env "$1" just versions-agree 1.2.3-rc.1 "${WORK}/vauban-1.2.3-rc.1.tgz" >/dev/null 2>&1; }
+agree() { ./scripts/release/versions-agree.sh 1.2.3-rc.1 "${WORK}/vauban-1.2.3-rc.1.tgz" >/dev/null 2>&1; }
+refused_when() { ! env "$1" ./scripts/release/versions-agree.sh 1.2.3-rc.1 "${WORK}/vauban-1.2.3-rc.1.tgz" >/dev/null 2>&1; }
 refused_for_a_chart_of_other_images() {
-  ! just versions-agree 1.2.3-rc.2 "${WORK}/vauban-1.2.3-rc.1.tgz" >/dev/null 2>&1
+  ! ./scripts/release/versions-agree.sh 1.2.3-rc.2 "${WORK}/vauban-1.2.3-rc.1.tgz" >/dev/null 2>&1
 }
 
 expect "a build whose parts name one version and one commit passes" agree

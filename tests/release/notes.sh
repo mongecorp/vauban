@@ -24,15 +24,15 @@ notes_of() {
     [[ "${section}" == "${left_out}" ]] || printf '## %s\n\nSomething.\n\n' "${section}"
   done > "${WORK}/tree/releases/${tag}.md"
 }
-in_the_tree() { just --justfile "${ROOT}/justfile" --working-directory "${WORK}/tree" "$@"; }
+in_the_tree() { local script="$1"; shift; (cd "${WORK}/tree" && "${ROOT}/scripts/release/${script}.sh" "$@"); }
 
 failures=0
 expect() {
   local description="$1"; shift
   if "$@"; then echo "ok   ${description}"; else echo "FAIL ${description}"; failures=$((failures + 1)); fi
 }
-accepted() { in_the_tree release-notes "$1" >/dev/null 2>&1; }
-refused_naming() { ! in_the_tree release-notes "$1" >"${WORK}/out" 2>&1 && grep -q -- "$2" "${WORK}/out"; }
+accepted() { in_the_tree check-notes "$1" >/dev/null 2>&1; }
+refused_naming() { ! in_the_tree check-notes "$1" >"${WORK}/out" 2>&1 && grep -q -- "$2" "${WORK}/out"; }
 refused_without_each_section() {
   local section
   for section in "${sections[@]}"; do
@@ -50,7 +50,6 @@ notes_of v1.1.0-rc.1
 expect "a tag with its notes is accepted" accepted v1.0.0
 expect "a tag without notes is refused, naming the file to write" refused_naming v1.2.0 "releases/v1.2.0.md"
 expect "notes that leave out a section are refused, naming it" refused_without_each_section
-expect "a release takes its notes first" grep -qE '^release tag: \(version-tag tag\) \(release-notes tag\)' "${ROOT}/justfile"
 expect "a version is published with its notes" \
   published_as v1.0.0 '^gh release create v1\.0\.0 --verify-tag --title .* --notes-file releases/v1\.0\.0\.md$'
 expect "a pre-release version is published as one" \

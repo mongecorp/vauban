@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Main publishes the images it built from its own tree: never a pull request's candidate, never a cache a pull
 # request can write. A candidate is built and run on one machine, and leaves nothing behind.
-# Docker is stubbed: what is asserted is what `release-images` and `candidates` ask it to do.
+# Docker is stubbed: what is asserted is what `images.sh` and `candidates` ask it to do.
 set -euo pipefail
 
 WORK="$(mktemp -d)"
@@ -24,7 +24,7 @@ chmod +x "${WORK}"/bin/*
 
 export DOCKER_CALLS="${WORK}/calls"
 touch "${DOCKER_CALLS}"
-PATH="${WORK}/bin:${PATH}" VAUBAN_REGISTRY=registry.test just release-images sha-test 1.2.3-main.4 >/dev/null
+PATH="${WORK}/bin:${PATH}" VAUBAN_REGISTRY=registry.test ./scripts/release/images.sh sha-test 1.2.3-main.4 >/dev/null
 
 failures=0
 expect() {

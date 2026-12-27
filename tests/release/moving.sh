@@ -19,14 +19,13 @@ export DOCKER_CALLS="${WORK}/calls" PATH="${WORK}/bin:${PATH}" VAUBAN_REGISTRY=r
 
 git init -q "${WORK}/tree"
 git -C "${WORK}/tree" -c user.name=test -c user.email=test@example.org commit -q --allow-empty -m released
-cp "${ROOT}/justfile" "${WORK}/tree"
 released() { for tag in "$@"; do git -C "${WORK}/tree" tag "${tag}"; done; }
 # The tags the release of `$1` moves on the image `$2`, in order.
 moved() {
   : > "${DOCKER_CALLS}"
-  just --justfile "${WORK}/tree/justfile" move-tags "$1" >/dev/null
+  (cd "${WORK}/tree" && "${ROOT}/scripts/release/move-tags.sh" "$1") >/dev/null
   { grep -E "^docker buildx imagetools create .*registry\.test/$2@sha256:released$" "${DOCKER_CALLS}" || true; } |
-    grep -oE "registry\.test/$2:[^ ]+" | sed 's/.*://' | sort | paste -sd' ' || true
+    grep -oE -- "--tag=registry\.test/$2:[^ ]+" | sed 's/.*://' | sort | paste -sd' ' || true
 }
 
 failures=0
