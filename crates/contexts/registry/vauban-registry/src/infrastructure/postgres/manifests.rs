@@ -472,33 +472,47 @@ impl Manifests for PostgresManifests {
         repository: &RepositoryName,
         tag: &TagName,
     ) -> Result<Option<FollowedTag>, ManifestsError> {
-        let followed = sqlx::query!(
-            r#"SELECT artefact.digest AS held, upstream_tag.upstream_digest AS "upstream?",
-                      coalesce(upstream_tag.checked_at, tag.updated_at) AS "checked_at!",
-                      upstream_tag.retry_after AS "retry_after?"
-                 FROM tag
-                 JOIN repository ON repository.id = tag.repository_id
-                 JOIN artefact ON artefact.id = tag.artefact_id
-                 LEFT JOIN upstream_tag ON upstream_tag.repository_id = tag.repository_id
-                                       AND upstream_tag.tag = tag.name
-                WHERE repository.name = $1 AND tag.name = $2"#,
+        let held = sqlx::query!(
+            "SELECT artefact.digest, tag.updated_at
+               FROM tag
+               JOIN repository ON repository.id = tag.repository_id
+               JOIN artefact ON artefact.id = tag.artefact_id
+              WHERE repository.name = $1 AND tag.name = $2",
             repository.to_string(),
             tag.to_string(),
         )
         .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
-        followed
-            .map(|followed| {
-                let upstream = followed.upstream.map(|digest| digest.parse());
-                Ok(FollowedTag {
-                    held: followed.held.parse().map_err(unavailable)?,
-                    upstream: upstream.transpose().map_err(unavailable)?,
-                    checked_at: followed.checked_at,
-                    retry_after: followed.retry_after,
-                })
-            })
-            .transpose()
+        let Some(held) = held else {
+            return Ok(None);
+        };
+        let answer = sqlx::query!(
+            "SELECT upstream_tag.upstream_digest, upstream_tag.checked_at, upstream_tag.retry_after
+               FROM upstream_tag JOIN repository ON repository.id = upstream_tag.repository_id
+              WHERE repository.name = $1 AND upstream_tag.tag = $2",
+            repository.to_string(),
+            tag.to_string(),
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let held_digest = held.digest.parse().map_err(unavailable)?;
+        let Some(answer) = answer else {
+            return Ok(Some(FollowedTag {
+                held: held_digest,
+                upstream: None,
+                checked_at: held.updated_at,
+                retry_after: None,
+            }));
+        };
+        let upstream = answer.upstream_digest.map(|digest| digest.parse());
+        Ok(Some(FollowedTag {
+            held: held_digest,
+            upstream: upstream.transpose().map_err(unavailable)?,
+            checked_at: answer.checked_at,
+            retry_after: answer.retry_after,
+        }))
     }
 
     async fn tag_checked(
