@@ -170,7 +170,7 @@ SBOM names the images it installs, by digest. Each verifies with egress blocked,
 publish, with cosign 3.1.7 or later and Sigstore's trusted root, here the one a release carries:
 
 ```sh
-curl -fsSO https://raw.githubusercontent.com/mongecorp/vauban/v<version>/tests/release/trusted_root.json
+curl -fsSO https://raw.githubusercontent.com/mongecorp/vauban/v<version>/scripts/release/trusted_root.json
 cosign verify --trusted-root trusted_root.json \
   --certificate-identity-regexp '^https://github\.com/mongecorp/vauban/\.github/workflows/ci\.yml@refs/(heads/main|tags/v[0-9].*)$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
@@ -205,7 +205,7 @@ VERSION=1.0.0-rc.1
 for artefact in vauban:$VERSION vauban-web:$VERSION charts/vauban:$VERSION; do
   oras copy --include-referrers "ghcr.io/mongecorp/$artefact" --to-oci-layout "$artefact"
 done
-curl -fsSO "https://raw.githubusercontent.com/mongecorp/vauban/v$VERSION/tests/release/trusted_root.json"
+curl -fsSO "https://raw.githubusercontent.com/mongecorp/vauban/v$VERSION/scripts/release/trusted_root.json"
 for feed in Debian Alpine npm Maven; do
   curl -fsS --create-dirs -o "feeds/$feed/all.zip" \
     "https://osv-vulnerabilities.storage.googleapis.com/$feed/all.zip"

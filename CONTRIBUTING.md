@@ -153,7 +153,8 @@ deploy/
 └─ try/                  compose: Vauban built and started on one machine, to try it
 justfile                 every gate, and what you run while you work. CI invokes the same recipes
 scripts/                 what only CI runs, called by its workflows: ci/ for its caches and summaries,
-                         release/ for what is published and signed
+                         release/ for what is published and signed. tests/ holds their tests, which the
+                         gates run and publishing never does
 releases/                the notes of each release, written before its tag
 deny.toml                the licence boundary, as cargo-deny reads it
 osv-scanner.toml         the advisories deny.toml accepts, as OSV scanners read them; web/ has its own

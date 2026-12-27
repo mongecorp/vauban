@@ -3,8 +3,8 @@
 # crate version already on main is the advisory database's news, not the diff's.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-REPORT="${ROOT}/tests/advisories/yanked-and-vulnerable.json"
+ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+REPORT="${ROOT}/scripts/tests/ci/yanked-and-vulnerable.json"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 

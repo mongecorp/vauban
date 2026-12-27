@@ -147,7 +147,7 @@ hooks-test:
 
 # What `scripts/ci/prune-build.sh` keeps and drops, against a stubbed cargo and a throwaway build directory.
 prune-test:
-    ./tests/prune/run.sh
+    ./scripts/tests/ci/prune-build.sh
 
 # What `web-licences` allows and refuses.
 web-licences-test:
@@ -155,7 +155,7 @@ web-licences-test:
 
 # What `advisory-summary` tells apart, against a real cargo deny report.
 advisory-summary-test:
-    ./tests/advisories/run.sh
+    ./scripts/tests/ci/advisory-summary.sh
 
 # Every event still waiting in the `just up` database's outbox, dropped; any other database is refused.
 empty-outbox:
@@ -292,13 +292,14 @@ airgap-test:
     ./tests/airgap/run.sh
 
 release-test:
-    ./tests/release/tag.sh
-    ./tests/release/images.sh
-    ./tests/release/versions.sh
-    ./tests/release/notes.sh
-    ./tests/release/newer.sh
-    ./tests/release/registry.sh
-    ./tests/release/run.sh
+    ./scripts/tests/release/tag.sh
+    ./scripts/tests/release/images.sh
+    ./scripts/tests/release/moving.sh
+    ./scripts/tests/release/versions.sh
+    ./scripts/tests/release/notes.sh
+    ./scripts/tests/release/newer.sh
+    ./scripts/tests/release/registry.sh
+    ./scripts/tests/release/signing.sh
 
 # The durable store's suite against one S3 implementation: rustfs, ceph, or external (VAUBAN_TEST_S3_*).
 s3-compat implementation:
