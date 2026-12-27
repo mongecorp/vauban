@@ -765,6 +765,16 @@ describe('Artefact', () => {
     expect(heldIn(fixture, 'team/app')).not.toContain('Non-compliant');
   });
 
+  it('says each image an index lists is judged on its own, never that its composition is unknown', async () => {
+    const fixture = await judged([
+      { repository: 'team/app', verdict: 'judged-by-image', asOf: AS_OF },
+    ]);
+
+    expect(heldIn(fixture, 'team/app')).toMatch(
+      /Judged image by image.*Each image it lists is judged on its own\./,
+    );
+  });
+
   it('says an artefact whose composition is not recorded yet is pending, never as not evaluated', async () => {
     const fixture = await judged([
       {

@@ -16,6 +16,7 @@ import {
   lucideCircleMinus,
   lucideCircleX,
   lucideClock,
+  lucideLayers,
   lucidePaperclip,
 } from '@ng-icons/lucide';
 import { TableImports } from '@shared/table';
@@ -36,6 +37,7 @@ type ReferredSubjectView = components['schemas']['ReferredSubjectView'];
       lucideCircleMinus,
       lucideCircleX,
       lucideClock,
+      lucideLayers,
       lucidePaperclip,
     }),
   ],

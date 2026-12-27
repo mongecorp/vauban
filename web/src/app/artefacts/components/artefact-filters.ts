@@ -15,7 +15,14 @@ import { AvailableArtefacts, NO_FILTERS } from '../available-artefacts';
 import { verdictSaid } from '../verdicts';
 
 /** The verdicts a list may be narrowed to, as the server names them. */
-const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending', 'attached'] as const;
+const VERDICTS = [
+  'compliant',
+  'non-compliant',
+  'unevaluable',
+  'pending',
+  'judged-by-image',
+  'attached',
+] as const;
 
 /** Narrows the list by name, tag or digest, and by repository, ecosystem, verdict and signature. */
 @Component({

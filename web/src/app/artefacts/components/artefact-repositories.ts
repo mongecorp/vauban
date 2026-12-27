@@ -9,6 +9,7 @@ import {
   lucideCircleMinus,
   lucideCircleX,
   lucideClock,
+  lucideLayers,
   lucidePaperclip,
 } from '@ng-icons/lucide';
 import { unevaluableBecause, verdictSaid } from '../verdicts';
@@ -37,6 +38,7 @@ export interface Holding {
       lucideCircleMinus,
       lucideCircleX,
       lucideClock,
+      lucideLayers,
       lucidePaperclip,
     }),
   ],
@@ -123,6 +125,9 @@ export interface Holding {
                 }
                 @if (verdict.unevaluable; as reason) {
                   <p>{{ whyUnjudged(verdict.verdict, reason) }}</p>
+                }
+                @if (verdict.verdict === 'judged-by-image') {
+                  <p i18n>Each image it lists is judged on its own.</p>
                 }
                 @if (verdict.attachedTo; as image) {
                   <p i18n>

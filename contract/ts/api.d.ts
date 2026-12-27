@@ -2693,8 +2693,9 @@ export interface components {
             uncompared?: number | null;
             /**
              * @description `compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they
-             *     are now, `attached`: signatures or attestations served beside their image, not judged, or
-             *     `nothing-to-judge`: a Maven release that holds only its pom. None of the last three is
+             *     are now, `judged-by-image`: an index, each image it lists being judged on its own,
+             *     `attached`: signatures or attestations served beside their image, not judged, or
+             *     `nothing-to-judge`: a Maven release that holds only its pom. None of the last four is
              *     compliant.
              * @example pending
              */
@@ -3461,8 +3462,8 @@ export interface components {
              * @description `compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not
              *     recorded or not matched, `given-up` once either failed for good, `attached`: signatures
              *     or attestations, served beside the image they are about and not judged, or
-             *     `judged-by-image`: an index read by reference has no verdict of its own; each image it lists
-             *     is judged on its own, in `images`.
+             *     `judged-by-image`: an index has no verdict of its own; each image it lists is judged on its
+             *     own.
              * @example non-compliant
              */
             verdict: string;
@@ -4311,7 +4312,8 @@ export interface operations {
                 ecosystem?: string;
                 /**
                  * @description `compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs
-                 *     as they are now, or `attached` for signatures or attestations served beside their image. A list narrowed so reads a bounded number of placements per
+                 *     as they are now, `judged-by-image` for an index, or `attached` for signatures or attestations
+                 *     served beside their image. A list narrowed so reads a bounded number of placements per
                  *     request: a page may hold fewer rows than a full one, or none, and still name a `next`.
                  */
                 verdict?: string;
