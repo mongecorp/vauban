@@ -11,27 +11,24 @@ pub enum TagRefreshOutcome {
     Unchanged,
     /// The tag followed its upstream.
     Moved,
-    /// The upstream moved the tag, and the image it names now is still downloading, could not be
-    /// fetched, or waits for its verdict: the tag stays until a later refresh.
-    Waiting,
     /// The upstream no longer has the tag: the tag stays where it is.
     Gone,
+    /// The upstream did not answer, or did not give the image it moved the tag to.
     Failed,
     Limited,
 }
 
-const OUTCOMES: [(TagRefreshOutcome, &str); 6] = [
+const OUTCOMES: [(TagRefreshOutcome, &str); 5] = [
     (TagRefreshOutcome::Unchanged, "unchanged"),
     (TagRefreshOutcome::Moved, "moved"),
-    (TagRefreshOutcome::Waiting, "waiting"),
     (TagRefreshOutcome::Gone, "gone"),
     (TagRefreshOutcome::Failed, "failed"),
     (TagRefreshOutcome::Limited, "limited"),
 ];
 
-/// The refreshes of remote tags a worker asked of their upstream, by how each ended.
+/// The refreshes of remote tags `serve` asked of their upstream, by how each ended.
 #[derive(Debug, Default)]
-pub struct TagRefreshes([AtomicU64; 6]);
+pub struct TagRefreshes([AtomicU64; 5]);
 
 impl TagRefreshes {
     pub fn count(&self, outcome: TagRefreshOutcome) {
@@ -46,7 +43,7 @@ impl TagRefreshes {
             .zip(&self.0)
             .map(|((_, outcome), counted)| Sample {
                 name: "vauban_upstream_tag_refreshes_total",
-                help: "Refreshes of remote tags asked of their upstream, by outcome: waiting is a tag the upstream moved whose new image is still downloading, could not be fetched or waits for its verdict; gone, a tag the upstream no longer has.",
+                help: "Refreshes of remote tags asked of their upstream, by outcome: failed is an upstream that did not answer or did not give the image it moved the tag to; gone, a tag the upstream no longer has.",
                 kind: Kind::Counter,
                 value: counted.load(Ordering::Relaxed) as f64,
                 labels: vec![(Label::Outcome, *outcome)],

@@ -19,6 +19,7 @@ use vauban_policy_contract::{DenialReference, Enforcement, PromotionDecision, Pr
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Manifests, MissingManifests, Repositories, RepositoryAccess,
+    TagUpstream,
 };
 use vauban_registry::application::port::{MavenFiles, PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
@@ -26,8 +27,8 @@ use vauban_registry::application::{
     MavenDeployment, MavenDownload, MavenDownloaded, MavenPullThrough, PackageDeprecation,
     PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
     PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment,
-    WITHDRAWAL_WINDOW, apply_retention, declare_repositories, expire_idle_uploads, flush_pulls,
-    keep_flushing,
+    TagRefreshes, UpstreamTags, WITHDRAWAL_WINDOW, apply_retention, declare_repositories,
+    expire_idle_uploads, flush_pulls, keep_flushing,
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
@@ -36,6 +37,7 @@ use vauban_registry::domain::{
     RepositoryName, SnapshotVersions, TagName, Upstream,
 };
 use vauban_registry::infrastructure::StoredJsonDocuments;
+use vauban_registry::infrastructure::followed_tags::JoinedTags;
 use vauban_registry::infrastructure::http::{
     Oci, Promotions, RemoteFetches, UpstreamDownloads, promotions_router, router,
 };
@@ -1167,9 +1169,29 @@ impl Registry {
         }
     }
 
-    /// The same registry, having a worker ask a remote's upstream where a tag points once the
-    /// last answer is older than `interval`; never when none.
-    pub fn refreshing_tags_after(self, interval: Option<std::time::Duration>) -> Self {
+    /// The same registry, a remote's tag following its upstream once the last answer is older than
+    /// `interval`.
+    pub fn following_tags_after(self, interval: std::time::Duration) -> Self {
+        self.following_tags_of(HttpUpstream::new(), interval, std::sync::Arc::default())
+    }
+
+    /// The same, `upstream` saying where tags point, each refresh counted in `refreshes`.
+    pub fn following_tags_of<U: TagUpstream + 'static>(
+        self,
+        upstream: U,
+        interval: std::time::Duration,
+        refreshes: std::sync::Arc<TagRefreshes>,
+    ) -> Self {
+        let tags = JoinedTags::new(UpstreamTags {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            manifests: self.manifests(),
+            trail: self.trail(),
+            upstream,
+            interval,
+            fetches: self.remote_fetches(),
+            documents: self.documents(),
+            refreshes,
+        });
         let router = router(
             Oci::new(
                 PostgresRepositories::new(self.pool.clone()),
@@ -1180,7 +1202,7 @@ impl Registry {
                 self.access.clone(),
             )
             .recording_pulls_in(self.pulled.clone())
-            .refreshing_tags_after(interval),
+            .following_tags_with(std::sync::Arc::new(tags)),
         );
         Self { router, ..self }
     }

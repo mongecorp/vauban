@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::time::Duration;
 
+use futures_util::future::BoxFuture;
 use time::OffsetDateTime;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Action, Caller, PrincipalId};
@@ -688,38 +689,23 @@ pub trait Manifests: Send + Sync {
         upstream: &Digest,
     ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
 
-    /// Asks a worker to ask the upstream of `repository` where `tag` points now, once per `interval`
-    /// however many ask, when it was last asked longer ago than that and later than it asked to be
-    /// left alone until; whether this ask was the one.
-    fn ask_tag_refresh(
+    /// What `repository` holds under `tag`, and what it last learnt of it upstream; none when it
+    /// holds no such tag.
+    fn followed_tag(
         &self,
         repository: &RepositoryName,
         tag: &TagName,
-        interval: std::time::Duration,
-    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+    ) -> impl Future<Output = Result<Option<FollowedTag>, ManifestsError>> + Send;
 
-    /// Claims asking the upstream of `repository` where `tag` points, while it was last asked
-    /// longer ago than `interval`, and no other worker has held the claim for less than `lease`;
-    /// when it was last asked, which what it answers is kept against.
-    fn claim_tag_refresh(
-        &self,
-        repository: &RepositoryName,
-        tag: &TagName,
-        interval: std::time::Duration,
-        lease: std::time::Duration,
-    ) -> impl Future<Output = Result<Option<OffsetDateTime>, ManifestsError>> + Send;
-
-    /// Keeps where the upstream says `tag` points, none when it names nothing, if it was last
-    /// asked at `claimed`, and gives the claim up; whether it was kept.
+    /// Keeps where the upstream says `tag` points now, none when it names nothing.
     fn tag_checked(
         &self,
         repository: &RepositoryName,
         tag: &TagName,
         upstream: Option<&Digest>,
-        claimed: OffsetDateTime,
-    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
 
-    /// Gives a claim on `tag` up unanswered, its upstream left alone until `retry_after`.
+    /// Leaves the upstream of `tag` alone until `retry_after`.
     fn tag_unanswered(
         &self,
         repository: &RepositoryName,
@@ -982,6 +968,24 @@ pub trait MavenUpstream: Send + Sync {
         upstream: &Upstream,
         path: &str,
     ) -> impl Future<Output = Result<Option<Blob>, MavenUpstreamError>> + Send;
+}
+
+/// A tag a remote repository holds, and what it last learnt of it upstream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FollowedTag {
+    pub held: Digest,
+    /// Where the upstream last said it points; none when it never said, or names no such tag.
+    pub upstream: Option<Digest>,
+    /// When the upstream last answered, or the tag was pulled through or moved.
+    pub checked_at: OffsetDateTime,
+    /// Until when the upstream is left alone.
+    pub retry_after: Option<OffsetDateTime>,
+}
+
+/// The tags of remote repositories, brought where their upstream has them before a pull is answered.
+pub trait FollowedTags: Send + Sync {
+    /// Brings `tag` of `repository` where its upstream has it, if that is due; whether it was.
+    fn follow<'a>(&'a self, repository: &'a Repository, tag: &'a TagName) -> BoxFuture<'a, bool>;
 }
 
 /// The OCI registry a remote repository follows the tags of.

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO upstream_tag (repository_id, tag, upstream_digest, checked_at)\n             SELECT tag.repository_id, tag.name, $3, now()\n               FROM tag JOIN repository ON repository.id = tag.repository_id\n              WHERE repository.name = $1 AND tag.name = $2\n             ON CONFLICT (repository_id, tag) DO UPDATE\n                SET upstream_digest = excluded.upstream_digest,\n                    checked_at = excluded.checked_at, retry_after = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b92c5752628e80b71c460b623f51a9aaba81eba002dfa5852311364a3ced67b7"
+}
