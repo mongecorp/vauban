@@ -26,8 +26,14 @@ The chart ships no database and no object store. It needs:
 ## Versions
 
 The chart is published at `oci://ghcr.io/mongecorp/charts/vauban`. A version tag `vX.Y.Z`
-publishes chart `X.Y.Z`; every commit on `main` publishes `X.Y.Z-main.N`. The chart's version
-names the images it installs: install a chart version, never an image tag of your own.
+publishes chart `X.Y.Z` and both images under that same version; every commit on `main` publishes
+`X.Y.Z-main.N`, or `X.Y.Z-rc.C.main.N` once `X.Y.Z` has a candidate. The chart's version names the images it installs: install a chart version, never an
+image tag of your own. To follow a line, give Helm a range: `--version '~1.0'` takes its newest fix,
+`--version '^1'` its newest minor, and neither takes a candidate.
+
+The images `ghcr.io/mongecorp/vauban` and `vauban-web` also carry `X.Y`, `X` and `latest`, each on the
+newest final version of its line. They are for a look at an image, not for an install: they move, and a
+candidate never moves them.
 
 What runs says its version and the commit it was built from:
 
@@ -164,7 +170,7 @@ SBOM names the images it installs, by digest. Each verifies with egress blocked,
 publish, with cosign 3.1.7 or later and Sigstore's trusted root, here the one a release carries:
 
 ```sh
-curl -fsSO https://raw.githubusercontent.com/mongecorp/vauban/v<version>/tests/release/trusted_root.json
+curl -fsSO https://raw.githubusercontent.com/mongecorp/vauban/v<version>/scripts/release/trusted_root.json
 cosign verify --trusted-root trusted_root.json \
   --certificate-identity-regexp '^https://github\.com/mongecorp/vauban/\.github/workflows/ci\.yml@refs/(heads/main|tags/v[0-9].*)$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
@@ -196,10 +202,10 @@ signatures, SBOMs and provenances, the root those signatures are checked against
 
 ```sh
 VERSION=1.0.0-rc.1
-for artefact in vauban:v$VERSION vauban-web:v$VERSION charts/vauban:$VERSION; do
+for artefact in vauban:$VERSION vauban-web:$VERSION charts/vauban:$VERSION; do
   oras copy --include-referrers "ghcr.io/mongecorp/$artefact" --to-oci-layout "$artefact"
 done
-curl -fsSO "https://raw.githubusercontent.com/mongecorp/vauban/v$VERSION/tests/release/trusted_root.json"
+curl -fsSO "https://raw.githubusercontent.com/mongecorp/vauban/v$VERSION/scripts/release/trusted_root.json"
 for feed in Debian Alpine npm Maven; do
   curl -fsS --create-dirs -o "feeds/$feed/all.zip" \
     "https://osv-vulnerabilities.storage.googleapis.com/$feed/all.zip"
@@ -216,7 +222,7 @@ enforcement preview, then turn enforcement on:
 ```sh
 VERSION=1.0.0-rc.1
 REGISTRY=registry.example.com/mongecorp
-for artefact in vauban:v$VERSION vauban-web:v$VERSION charts/vauban:$VERSION; do
+for artefact in vauban:$VERSION vauban-web:$VERSION charts/vauban:$VERSION; do
   oras copy --include-referrers --from-oci-layout "$artefact" "$REGISTRY/$artefact"
   cosign verify --trusted-root trusted_root.json \
     --certificate-identity "https://github.com/mongecorp/vauban/.github/workflows/ci.yml@refs/tags/v$VERSION" \
@@ -251,7 +257,7 @@ spec:
   imagePullSecrets: [{ name: vauban-pull }]
   containers:
     - name: feeds
-      image: registry.example.com/mongecorp/vauban:v1.0.0-rc.1
+      image: registry.example.com/mongecorp/vauban:1.0.0-rc.1
       command: [sleep, infinity]
       volumeMounts: [{ name: feeds, mountPath: /feeds }]
   volumes: [{ name: feeds, persistentVolumeClaim: { claimName: vauban-feeds } }]

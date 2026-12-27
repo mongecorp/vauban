@@ -48,7 +48,8 @@ merging.
 
 ## Recipes
 
-Every recipe is in the justfile, `just --list` prints them all, and CI invokes the same names. The three
+The justfile holds what a machine of yours can run, `just --list` prints it all, and CI invokes the same
+names for what it shares with you. What only CI runs is a script under `scripts/`. The three
 parts of `just ci` run side by side in CI, each on its own runner, and its `gate` check passes only when all
 three do.
 
@@ -70,7 +71,6 @@ three do.
 | `licence-check` · `web-licence-check` | every dependency's licence, the crates' and `web/`'s, and the crates' known advisories. `web/licence-exceptions.json` names the exceptions, each under exactly its licence |
 | `crate-rules` | the dependency table under [Layout](#layout) |
 | `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; what it renders read back; every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose; and when the alerts fire and stop, on series played to `promtool` |
-| `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what is published verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused, as is a chart without its signed SBOM |
 | `newer-than-released` | `main` went on above the last release: its charts, and the contract it is compared with |
 | `images-test` | every image the gates pull carries its tag and digest in the compose files Dependabot bumps, and none is named elsewhere |
 | `api-check` | `contract/` is what the handlers say, and nothing in it breaks a client of the last release |
@@ -97,15 +97,20 @@ three do.
 | `web-check <image>` | a `vauban-web` image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin |
 | `scenarios <web-image> <backend-image> [playwright args]` | what a person does, on a fresh install behind an edge, signed in for real. After the run it prints what `serve` and `work` logged during each attempt that failed, with every setting's value masked |
 | `try-check <web-image> <backend-image>` | `deploy/try/compose.yaml`: it starts, is signed in to, and takes a push and a pull |
-| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images`, refused unless binary, images and chart name the same version (`versions-agree`), then the chart, all three signed (`sign`), their provenance attested (`attest-provenance`) and verified offline (`release-verify`). A candidate is never promoted. A version's release then gets its page, with the notes of `releases/` |
 
 | By hand or on a schedule | What it does |
 | --- | --- |
 | `advisories` · `secret-check` | nightly: the locked dependencies against the day's advisories, and every branch for a secret |
+| `scripts-test` | what `scripts/` does, script by script; for a release, signed with a throwaway key against a local registry: what is published verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused, as is a chart without its signed SBOM. CI runs it on a pull request that changes `scripts/`, the justfile or the images the scripts run, and nowhere else |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest. Given a namespace, it fails on a `serve` pod that ended by itself, was evicted or restarted, and not on one the cluster deleted. Nightly for four hours where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, its log masked by `soak-masks` |
 | `budget-scale [artefacts]` | re-evaluation's budgets on a generated corpus of 500,000 artefacts, on a database emptied for it, some 22 GB. The `scale` workflow runs it by hand |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. `test` runs it on Garage |
 | `image <name>` · `pulled <name>` · `pg-floor` | an image the gates run, read from the compose files; the same once it is held here; and the oldest PostgreSQL major supported, which CI runs the gates against |
+
+| Only in CI, under `scripts/` | What it does |
+| --- | --- |
+| `release/publish.sh` · `release/release.sh <tag>` | on `main` and on a version tag: both images (`images.sh`), refused unless binary, images and chart name the same version (`versions-agree.sh`), then the chart, all three signed (`sign.sh`), their provenance attested (`attest-provenance.sh`) and verified offline (`verify.sh`). A candidate is never promoted. A final version then moves `X.Y`, `X` and `latest` on both images, where it is the newest of that line (`move-tags.sh`), and a release gets its page, with the notes of `releases/` |
+| `ci/prune-build.sh` | on `main`: every build output the gates no longer use, dropped before the Rust cache is saved |
 
 `web/` is a pnpm workspace of its own: [web/README.md](./web/README.md) has its commands.
 
@@ -139,14 +144,17 @@ web/                     the SPA — its own pnpm workspace and its own image
 ├─ src/styles.css        the design tokens, light and dark. The only place they are defined
 ├─ libs/ui/              vendored spartan primitives — never edited, regenerable
 └─ e2e/                  journeys, scenarios, and AXE over every route. Mandatory
-tests/                   the suites that drive Vauban, or a recipe, from outside: one directory per
-                         recipe, and support/, which serves the binary for them
+tests/                   the suites that drive Vauban, or a recipe or script, from outside: one directory
+                         each, and support/, which serves the binary for them
 deploy/
 ├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
 ├─ ci/compose.yaml       the images the gates and the release run, pinned where Dependabot bumps them
 ├─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
 └─ try/                  compose: Vauban built and started on one machine, to try it
-justfile                 every gate. CI invokes these recipes and adds no logic of its own
+justfile                 every gate, and what you run while you work. CI invokes the same recipes
+scripts/                 what only CI runs, called by its workflows: ci/ for its caches and summaries,
+                         release/ for what is published and signed. A script's test is beside it, as
+                         <script>.test.sh, run by `scripts-test`
 releases/                the notes of each release, written before its tag
 deny.toml                the licence boundary, as cargo-deny reads it
 osv-scanner.toml         the advisories deny.toml accepts, as OSV scanners read them; web/ has its own
@@ -203,10 +211,14 @@ read aloud, and `theme-check` that every colour pair meets WCAG AA in both modes
 ## Releasing
 
 1. Write `releases/vX.Y.Z.md` in a pull request: what the release brings, what to do before and after the
-   upgrade, its known limits, and how to verify it. `just release-notes vX.Y.Z` says which section is missing.
+   upgrade, its known limits, and how to verify it. `./scripts/release/check-notes.sh vX.Y.Z` says which section is missing.
 2. Tag the commit of `main` to release `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. CI runs every gate again,
-   publishes the images and the chart, signs them, and creates the release's page with those notes. A tag
-   without notes is refused before an image is built.
-3. Raise the version in `deploy/chart/vauban/Chart.yaml` to the next minor, and copy `contract/openapi.json` as
-   the tag has it to `contract/openapi.base.json`. Until both are done, `just newer-than-released` fails on
-   every commit after the tag: `main`'s charts would sort below the release for an install that follows them.
+   publishes the images and the chart, signs them, and creates the release's page with those notes. Before an
+   image is built, it refuses a tag without notes, one of another version than `Cargo.toml`,
+   `deploy/chart/vauban/Chart.yaml` and `web/package.json` say, and one an image or the chart already carries
+   in the registry. A published version is never replaced, so a release that stopped halfway goes out under
+   the next number.
+3. Copy `contract/openapi.json` as the tag has it to `contract/openapi.base.json`, and after a final version raise
+   the three files to the next minor. After a candidate they stay as they are, for the next candidate and the final
+   version: `main`'s charts are then `X.Y.Z-rc.N.main.B`, above that candidate. Until this is done,
+   `just newer-than-released` fails on every commit after the tag.

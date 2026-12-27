@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ARTEFACT="${1:?the artefact to verify}"
-TRUSTED_ROOT=tests/release/trusted_root.json
+TRUSTED_ROOT=scripts/release/trusted_root.json
 IDENTITY='^https://github\.com/mongecorp/vauban/\.github/workflows/ci\.yml@refs/(heads/main|tags/v[0-9].*)$'
 ISSUER=https://token.actions.githubusercontent.com
 ORAS_IMAGE="$(just pulled oras)"

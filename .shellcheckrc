@@ -1,0 +1,3 @@
+# What a script sources is read from beside it.
+external-sources=true
+source-path=SCRIPTDIR
