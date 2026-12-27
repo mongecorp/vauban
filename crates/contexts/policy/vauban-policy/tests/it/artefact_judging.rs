@@ -651,10 +651,10 @@ async fn unsigned_refusal() -> Verdict {
     judged(&judging(&cache, only(Rule::SignatureRequired), vec![])).await
 }
 
-#[tokio::test]
-async fn a_kept_refusal_may_yet_be_taken_back_once_what_it_awaited_was_read_since() {
+/// Whether `refusal`, kept under `policy`, may yet be taken back now that its key has moved.
+async fn is_awaiting_reading_once_revised(refusal: &Verdict, policy: Policy) -> bool {
     let cache = Cache::default();
-    let judging = judging(&cache, only(Rule::SignatureRequired), vec![]);
+    let judging = judging(&cache, policy, vec![]);
     let judging = ArtefactJudging {
         keys: RevisedMeanwhile(AtomicUsize::new(1)),
         cache: judging.cache,
@@ -667,13 +667,26 @@ async fn a_kept_refusal_may_yet_be_taken_back_once_what_it_awaited_was_read_sinc
         provenance: judging.provenance,
         supply: judging.supply,
     };
-
-    let is_awaiting = judging
-        .is_awaiting_reading(&unsigned_refusal().await, REPOSITORY, AUTHORITY, &digest())
+    judging
+        .is_awaiting_reading(refusal, REPOSITORY, AUTHORITY, &digest())
         .await
-        .expect("every input is readable");
+        .expect("every input is readable")
+}
 
-    assert!(is_awaiting);
+#[tokio::test]
+async fn a_kept_refusal_may_yet_be_taken_back_once_what_it_awaited_was_read_since() {
+    let refusal = unsigned_refusal().await;
+
+    assert!(is_awaiting_reading_once_revised(&refusal, only(Rule::SignatureRequired)).await);
+}
+
+#[tokio::test]
+async fn a_kept_refusal_for_a_finding_stands_whatever_was_read_since() {
+    let cache = Cache::default();
+    let refusal = judged(&judging(&cache, above_high(), vec![critical_finding()])).await;
+
+    assert_eq!(refusing_rule(&refusal), Some("the-rule"));
+    assert!(!is_awaiting_reading_once_revised(&refusal, above_high()).await);
 }
 
 #[tokio::test]

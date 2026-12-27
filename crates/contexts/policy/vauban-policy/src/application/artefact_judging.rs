@@ -576,7 +576,7 @@ where
         authority: Uuid,
         digest: &Digest,
     ) -> Result<bool, JudgingError> {
-        let Verdict::NonCompliant { key, .. } = refusal else {
+        let Verdict::NonCompliant { key, denial } = refusal else {
             return Ok(false);
         };
         let (attachments_unread, supply_unread) = self
@@ -584,6 +584,9 @@ where
             .await?;
         if attachments_unread || supply_unread {
             return Ok(true);
+        }
+        if !denial.is_cleared_by_what_is_read() {
+            return Ok(false);
         }
         let current = self.keys.current(repository, authority, digest);
         let current = current.await.map_err(failed)?;
