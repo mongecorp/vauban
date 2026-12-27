@@ -23,6 +23,8 @@ mod round_trips;
 #[allow(dead_code, reason = "shared with the specs, which use all of it")]
 #[path = "../it/served_registry.rs"]
 mod served_registry;
+#[path = "../it/shown_on_failure.rs"]
+mod shown_on_failure;
 #[path = "../it/unaccounted.rs"]
 mod unaccounted;
 mod waiver_register;
