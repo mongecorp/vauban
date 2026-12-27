@@ -56,7 +56,7 @@ import { GET_STARTED, QUESTIONS, RailEntry, WORKING_SURFACES } from '../../navig
         }
         <ng-container *ngTemplateOutlet="entries; context: { $implicit: questions }" />
       </div>
-      <hlm-sidebar-separator class="mx-4.5 my-2.5" />
+      <hlm-sidebar-separator class="mx-4.5 my-2.5 w-[calc(100%-2.25rem)]!" />
       <div hlmSidebarGroup class="px-2 py-0">
         <ng-container *ngTemplateOutlet="entries; context: { $implicit: workingSurfaces }" />
       </div>
