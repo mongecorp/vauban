@@ -582,7 +582,12 @@ where
         let (attachments_unread, supply_unread) = self
             .unread_judged(repository, authority, digest, key)
             .await?;
-        Ok(attachments_unread || supply_unread)
+        if attachments_unread || supply_unread {
+            return Ok(true);
+        }
+        let current = self.keys.current(repository, authority, digest);
+        let current = current.await.map_err(failed)?;
+        Ok(!is_judged_on_the_same_facts(key, &current))
     }
 
     /// Each input is read once for every [`JUDGED_AT_ONCE`]; where one cannot be, each of these is

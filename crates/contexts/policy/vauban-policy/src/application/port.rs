@@ -648,8 +648,8 @@ pub trait JudgeArtefact: Send + Sync {
         one_at_a_time(self, holdings, now)
     }
 
-    /// Whether something still to be read is of a kind a rule of the policy `refusal` was judged
-    /// under judges, so that `refusal` may yet be taken back.
+    /// Whether something of a kind a rule of the policy `refusal` was judged under judges is still to
+    /// be read, or was read since, so that `refusal` may yet be taken back.
     fn is_awaiting_reading(
         &self,
         _refusal: &Verdict,
