@@ -5,6 +5,8 @@ use std::process::Command;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::shown_on_failure::shown_on_failure;
+
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
 fn database_url() -> String {
@@ -43,6 +45,8 @@ async fn maintain_forgets_read_cache_signals_older_than_a_week() {
     let status = Command::new(env!("CARGO_BIN_EXE_vauban"))
         .arg("maintain")
         .env("DATABASE_URL", database_url())
+        .stdout(shown_on_failure())
+        .stderr(shown_on_failure())
         .status()
         .expect("vauban maintain runs");
 

@@ -6,6 +6,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::own_database::OwnDatabase;
+use crate::shown_on_failure::shown_on_failure;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -62,6 +63,8 @@ async fn maintain_removes_a_verdict_superseded_for_more_than_a_day() {
     let status = Command::new(env!("CARGO_BIN_EXE_vauban"))
         .arg("maintain")
         .env("DATABASE_URL", database_url())
+        .stdout(shown_on_failure())
+        .stderr(shown_on_failure())
         .status()
         .expect("vauban maintain runs");
 
@@ -99,7 +102,11 @@ async fn maintain_judges_again_an_ended_verdict_an_older_one_no_longer_hides() {
     .expect("the verdicts are kept");
 
     for _ in 0..2 {
-        let status = database.vauban("maintain").status();
+        let status = database
+            .vauban("maintain")
+            .stdout(shown_on_failure())
+            .stderr(shown_on_failure())
+            .status();
         assert!(status.expect("vauban maintain runs").success());
     }
 

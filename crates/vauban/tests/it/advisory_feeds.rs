@@ -12,6 +12,7 @@ use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_storage::contract::Digest;
 
 use crate::own_database::OwnDatabase;
+use crate::shown_on_failure::shown_on_failure;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -116,6 +117,8 @@ async fn maintain_downloads_the_configured_feeds_before_importing_them() {
         .env("VAUBAN_ADVISORY_FEEDS", &feed)
         .env("VAUBAN_ADVISORY_SOURCE", source)
         .env("VAUBAN_ADVISORY_MIRROR", downloaded.path())
+        .stdout(shown_on_failure())
+        .stderr(shown_on_failure())
         .status()
         .await
         .expect("vauban maintain runs");
@@ -135,6 +138,8 @@ async fn maintain_imports_the_configured_feeds_from_the_mirror_bundle() {
         .env("DATABASE_URL", database_url())
         .env("VAUBAN_ADVISORY_FEEDS", &feed)
         .env("VAUBAN_ADVISORY_MIRROR", bundle.path())
+        .stdout(shown_on_failure())
+        .stderr(shown_on_failure())
         .status()
         .expect("vauban maintain runs");
 
@@ -211,6 +216,8 @@ async fn maintain_matches_an_imported_advisory_against_the_artefacts_already_rec
         .env("DATABASE_URL", database_url())
         .env("VAUBAN_ADVISORY_FEEDS", &feed)
         .env("VAUBAN_ADVISORY_MIRROR", bundle.path())
+        .stdout(shown_on_failure())
+        .stderr(shown_on_failure())
         .status()
         .expect("vauban maintain runs");
 
@@ -320,6 +327,8 @@ async fn maintain_collects_garbage_and_fails_when_a_feed_cannot_be_imported() {
         .env("DATABASE_URL", database_url())
         .env("VAUBAN_ADVISORY_FEEDS", "a-feed-the-mirror-lacks")
         .env("VAUBAN_ADVISORY_MIRROR", empty.path())
+        .stdout(shown_on_failure())
+        .stderr(shown_on_failure())
         .status()
         .expect("vauban maintain runs");
 

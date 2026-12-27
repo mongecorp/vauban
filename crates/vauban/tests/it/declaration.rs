@@ -9,6 +9,7 @@ use vauban_identity::application::Principals;
 use vauban_identity::infrastructure::postgres::PostgresPrincipals;
 
 use crate::own_database::OwnDatabase;
+use crate::shown_on_failure::shown_on_failure;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const SIGNING_KEYS: &str = "declaration=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -89,6 +90,7 @@ async fn serve_handed_no_declaration_retires_no_repository() {
         .env("VAUBAN_TOKEN_SIGNING_KEYS", SIGNING_KEYS)
         .env_remove("VAUBAN_REPOSITORIES")
         .stdout(Stdio::piped())
+        .stderr(shown_on_failure())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
     crate::announced::listening(&mut serve);

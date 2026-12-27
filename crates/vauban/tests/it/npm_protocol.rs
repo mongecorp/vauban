@@ -12,6 +12,8 @@ use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity::infrastructure::registry_token::SigningKeys;
 use vauban_identity_contract::{Action, PrincipalId, Resource};
 
+use crate::shown_on_failure::shown_on_failure;
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const SIGNING_KEYS: &str = "npm=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
@@ -40,6 +42,7 @@ fn serving() -> Serving {
         .env_remove("VAUBAN_REPOSITORIES")
         .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
         .stdout(Stdio::piped())
+        .stderr(shown_on_failure())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
     let address = crate::announced::listening(&mut process);

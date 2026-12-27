@@ -13,6 +13,8 @@ use std::process::{Child, Command, Stdio};
 
 use serde_json::Value;
 
+use crate::shown_on_failure::shown_on_failure;
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 pub(super) const AUDIT: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
 
@@ -39,7 +41,8 @@ pub(super) fn serving(audit: Option<&str>) -> Serving {
         .env("DATABASE_URL", database)
         .env_remove("VAUBAN_AUDIT_DATABASE_URL")
         .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
-        .stdout(Stdio::piped());
+        .stdout(Stdio::piped())
+        .stderr(shown_on_failure());
     if let Some(audit) = audit {
         command.env("VAUBAN_AUDIT_DATABASE_URL", audit);
     }

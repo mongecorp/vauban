@@ -5,6 +5,8 @@ use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::shown_on_failure::shown_on_failure;
+
 const STALL_LIMIT: &str = "1";
 const WELL_PAST_THE_LIMIT: Duration = Duration::from_secs(5);
 const TRICKLE: Duration = Duration::from_millis(400);
@@ -17,6 +19,7 @@ fn started_serve() -> (Child, String) {
         .env_remove("DATABASE_URL")
         .env("VAUBAN_STALLED_CONNECTION_SECONDS", STALL_LIMIT)
         .stdout(Stdio::piped())
+        .stderr(shown_on_failure())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
     let address = crate::announced::listening(&mut process);
