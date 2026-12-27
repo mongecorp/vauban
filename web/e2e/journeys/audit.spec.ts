@@ -88,3 +88,12 @@ test('a person whose filters match no record clears one of them on its own', asy
   await expect(page.getByText('Showing every record, newest first.')).toBeVisible();
   await expect(page.getByLabel('Actor')).toHaveValue('');
 });
+
+test('the date filters are sized by the page, never as iOS sizes its own date fields', async ({
+  page,
+}) => {
+  await page.goto('/supply/audit');
+
+  await expect(page.getByLabel('From (UTC)')).toHaveCSS('appearance', 'none');
+  await expect(page.getByLabel('Before (UTC)')).toHaveCSS('appearance', 'none');
+});
