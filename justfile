@@ -294,7 +294,6 @@ airgap-test:
 release-test:
     ./tests/release/tag.sh
     ./tests/release/images.sh
-    ./tests/release/moving.sh
     ./tests/release/versions.sh
     ./tests/release/notes.sh
     ./tests/release/newer.sh

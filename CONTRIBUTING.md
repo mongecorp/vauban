@@ -109,7 +109,7 @@ three do.
 
 | Only in CI, under `scripts/` | What it does |
 | --- | --- |
-| `release/publish.sh` · `release/release.sh <tag>` | on `main` and on a version tag: both images (`images.sh`), refused unless binary, images and chart name the same version (`versions-agree.sh`), then the chart, all three signed (`sign.sh`), their provenance attested (`attest-provenance.sh`) and verified offline (`tests/release/verify.sh`). A candidate is never promoted. A final version then moves `X.Y`, `X` and `latest` on both images, where it is the newest of that line (`move-tags.sh`), and a release gets its page, with the notes of `releases/` |
+| `release/publish.sh` · `release/release.sh <tag>` | on `main` and on a version tag: both images (`images.sh`), refused unless binary, images and chart name the same version (`versions-agree.sh`), then the chart, all three signed (`sign.sh`), their provenance attested (`attest-provenance.sh`) and verified offline (`verify.sh`). A candidate is never promoted. A final version then moves `X.Y`, `X` and `latest` on both images, where it is the newest of that line (`move-tags.sh`), and a release gets its page, with the notes of `releases/` |
 | `ci/prune-build.sh` | on `main`: every build output the gates no longer use, dropped before the Rust cache is saved |
 
 `web/` is a pnpm workspace of its own: [web/README.md](./web/README.md) has its commands.

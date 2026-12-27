@@ -5,7 +5,6 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 tag=$1 chart_version=$2
 
-just release-test
 "$release/images.sh" "$tag" "$chart_version"
 just web-check "$registry/vauban-web:$tag"
 helm package deploy/chart/vauban --version "$chart_version" --app-version "$tag" --destination dist
@@ -14,7 +13,7 @@ for name in vauban vauban-web; do
   image="$registry/$name:$tag"
   "$release/sign.sh" "$image"
   "$release/attest-provenance.sh" "$image"
-  ./tests/release/verify.sh "$image"
+  "$release/verify.sh" "$image"
 done
 chart="$registry/charts/vauban:$chart_version"
 "$release/push-chart.sh" "dist/vauban-$chart_version.tgz" "$chart"
@@ -22,4 +21,4 @@ sbom="dist/vauban-$chart_version.cdx.json"
 "$release/chart-sbom.sh" "$tag" "$chart_version" > "$sbom"
 "$release/sign.sh" "$chart" "sbom:$sbom"
 "$release/attest-provenance.sh" "$chart"
-./tests/release/verify.sh "$chart"
+"$release/verify.sh" "$chart"

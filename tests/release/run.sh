@@ -45,7 +45,7 @@ export GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=mongecorp/vauban \
 
 refused() {
   local reason="$1" key="$2" artefact="$3"
-  if VERIFY_KEY="${WORK}/${key}.pub" ./tests/release/verify.sh "${artefact}" > "${WORK}/refused.out" 2>&1; then
+  if VERIFY_KEY="${WORK}/${key}.pub" ./scripts/release/verify.sh "${artefact}" > "${WORK}/refused.out" 2>&1; then
     echo "verify.sh accepted ${artefact}" >&2; exit 1
   fi
   grep -q "${reason}" "${WORK}/refused.out" \
@@ -84,7 +84,7 @@ SIGNING_KEY="${WORK}/release.key" ./scripts/release/sign.sh "${signed}" > "${WOR
   || { cat "${WORK}/signing.out" >&2; exit 1; }
 SIGNING_KEY="${WORK}/release.key" ./scripts/release/attest-provenance.sh "${signed}" >> "${WORK}/signing.out" 2>&1 \
   || { cat "${WORK}/signing.out" >&2; exit 1; }
-VERIFY_KEY="${WORK}/release.pub" ./tests/release/verify.sh "${signed}" > "${WORK}/signed.out" 2>&1 \
+VERIFY_KEY="${WORK}/release.pub" ./scripts/release/verify.sh "${signed}" > "${WORK}/signed.out" 2>&1 \
   || { cat "${WORK}/signed.out" >&2; echo "verify.sh refused what sign published" >&2; exit 1; }
 
 echo "→ an artefact signed by anyone else is refused"
@@ -113,7 +113,7 @@ VAUBAN_REGISTRY="127.0.0.1:${PORT}" ./scripts/release/chart-sbom.sh v1 1.0.0 > "
 SIGNING_KEY="${WORK}/release.key" ./scripts/release/sign.sh "${chart}" "sbom:${WORK}/chart.cdx.json" >> "${WORK}/signing.out" 2>&1 \
   || { cat "${WORK}/signing.out" >&2; exit 1; }
 SIGNING_KEY="${WORK}/release.key" ./scripts/release/attest-provenance.sh "${chart}" >> "${WORK}/signing.out" 2>&1
-VERIFY_KEY="${WORK}/release.pub" ./tests/release/verify.sh "${chart}" > "${WORK}/chart.out" 2>&1 \
+VERIFY_KEY="${WORK}/release.pub" ./scripts/release/verify.sh "${chart}" > "${WORK}/chart.out" 2>&1 \
   || { cat "${WORK}/chart.out" >&2; echo "verify.sh refused the chart" >&2; exit 1; }
 attached="$(oras discover --plain-http --format json --artifact-type application/vnd.cyclonedx+json "${chart}" |
   jq -r '.referrers[0].digest')"
