@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# `advisory-summary` tells a new advisory from one a branch brings in: what cargo deny flags in a
+# `advisory-summary.sh` tells a new advisory from one a branch brings in: what cargo deny flags in a
 # crate version already on main is the advisory database's news, not the diff's.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-REPORT="${ROOT}/tests/advisories/yanked-and-vulnerable.json"
+REPORT="${ROOT}/scripts/ci/advisory-summary.test.json"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 
@@ -13,7 +13,7 @@ printf '[[package]]\nname = "ecdsa"\nversion = "0.17.0"\n\n[[package]]\nname = "
 printf '[[package]]\nname = "ecdsa"\nversion = "0.16.9"\n' > "${WORK}/main-holds-none.lock"
 grep -v '"type":"diagnostic"' "${REPORT}" > "${WORK}/clean.json"
 
-summary() { (cd "${ROOT}" && just advisory-summary "$1" "$2") > "${WORK}/out" 2>&1; }
+summary() { (cd "${ROOT}" && ./scripts/ci/advisory-summary.sh "$1" "$2") > "${WORK}/out" 2>&1; }
 
 failures=0
 expect() {
@@ -36,7 +36,7 @@ says_the_branch_brings_it() {
     && ! grep -qF "already on main" "${WORK}/out"
 }
 reads_main_from_a_pipe() {
-  (cd "${ROOT}" && just advisory-summary "${REPORT}" <(cat "${WORK}/main-holds-them.lock")) > "${WORK}/out" 2>&1 \
+  (cd "${ROOT}" && ./scripts/ci/advisory-summary.sh "${REPORT}" <(cat "${WORK}/main-holds-them.lock")) > "${WORK}/out" 2>&1 \
     && ! grep -qF "added by this branch" "${WORK}/out"
 }
 says_nothing_without_an_advisory() {

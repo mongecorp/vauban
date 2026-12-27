@@ -45,8 +45,8 @@ export GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=mongecorp/vauban \
 
 refused() {
   local reason="$1" key="$2" artefact="$3"
-  if VERIFY_KEY="${WORK}/${key}.pub" just release-verify "${artefact}" > "${WORK}/refused.out" 2>&1; then
-    echo "release-verify accepted ${artefact}" >&2; exit 1
+  if VERIFY_KEY="${WORK}/${key}.pub" ./scripts/release/verify.sh "${artefact}" > "${WORK}/refused.out" 2>&1; then
+    echo "verify.sh accepted ${artefact}" >&2; exit 1
   fi
   grep -q "${reason}" "${WORK}/refused.out" \
     || { cat "${WORK}/refused.out" >&2; echo "refused, but not for: ${reason}" >&2; exit 1; }
@@ -80,20 +80,20 @@ refused "none of the attestations matched the predicate type: slsaprovenance1" r
 
 echo "→ a signed artefact verifies offline, its SBOM and provenance with it"
 signed="$(publish signed)"
-SIGNING_KEY="${WORK}/release.key" just sign "${signed}" > "${WORK}/signing.out" 2>&1 \
+SIGNING_KEY="${WORK}/release.key" ./scripts/release/sign.sh "${signed}" > "${WORK}/signing.out" 2>&1 \
   || { cat "${WORK}/signing.out" >&2; exit 1; }
-SIGNING_KEY="${WORK}/release.key" just attest-provenance "${signed}" >> "${WORK}/signing.out" 2>&1 \
+SIGNING_KEY="${WORK}/release.key" ./scripts/release/attest-provenance.sh "${signed}" >> "${WORK}/signing.out" 2>&1 \
   || { cat "${WORK}/signing.out" >&2; exit 1; }
-VERIFY_KEY="${WORK}/release.pub" just release-verify "${signed}" > "${WORK}/signed.out" 2>&1 \
-  || { cat "${WORK}/signed.out" >&2; echo "release-verify refused what sign published" >&2; exit 1; }
+VERIFY_KEY="${WORK}/release.pub" ./scripts/release/verify.sh "${signed}" > "${WORK}/signed.out" 2>&1 \
+  || { cat "${WORK}/signed.out" >&2; echo "verify.sh refused what sign published" >&2; exit 1; }
 
 echo "→ an artefact signed by anyone else is refused"
 refused "accepted signatures do not match threshold" stranger "${signed}"
 
 echo "→ a chart without a signed SBOM attached is refused"
 chart="$(publish charts/vauban)"
-SIGNING_KEY="${WORK}/release.key" just sign "${chart}" >> "${WORK}/signing.out" 2>&1
-SIGNING_KEY="${WORK}/release.key" just attest-provenance "${chart}" >> "${WORK}/signing.out" 2>&1
+SIGNING_KEY="${WORK}/release.key" ./scripts/release/sign.sh "${chart}" >> "${WORK}/signing.out" 2>&1
+SIGNING_KEY="${WORK}/release.key" ./scripts/release/attest-provenance.sh "${chart}" >> "${WORK}/signing.out" 2>&1
 refused "comes without an SBOM attached" release "${chart}"
 
 echo "→ a chart whose attached SBOM is unsigned is refused"
@@ -109,12 +109,12 @@ refused "no signatures found" release "${chart}"
 echo "→ a chart comes with a signed SBOM naming the images it installs, by digest"
 chart="$(publish charts/named)"
 images="$(for name in vauban vauban-web; do echo "${name}@$(crane digest "$(publish "${name}")")"; done)"
-VAUBAN_REGISTRY="127.0.0.1:${PORT}" just chart-sbom v1 1.0.0 > "${WORK}/chart.cdx.json"
-SIGNING_KEY="${WORK}/release.key" just sign "${chart}" "sbom:${WORK}/chart.cdx.json" >> "${WORK}/signing.out" 2>&1 \
+VAUBAN_REGISTRY="127.0.0.1:${PORT}" ./scripts/release/chart-sbom.sh v1 1.0.0 > "${WORK}/chart.cdx.json"
+SIGNING_KEY="${WORK}/release.key" ./scripts/release/sign.sh "${chart}" "sbom:${WORK}/chart.cdx.json" >> "${WORK}/signing.out" 2>&1 \
   || { cat "${WORK}/signing.out" >&2; exit 1; }
-SIGNING_KEY="${WORK}/release.key" just attest-provenance "${chart}" >> "${WORK}/signing.out" 2>&1
-VERIFY_KEY="${WORK}/release.pub" just release-verify "${chart}" > "${WORK}/chart.out" 2>&1 \
-  || { cat "${WORK}/chart.out" >&2; echo "release-verify refused the chart" >&2; exit 1; }
+SIGNING_KEY="${WORK}/release.key" ./scripts/release/attest-provenance.sh "${chart}" >> "${WORK}/signing.out" 2>&1
+VERIFY_KEY="${WORK}/release.pub" ./scripts/release/verify.sh "${chart}" > "${WORK}/chart.out" 2>&1 \
+  || { cat "${WORK}/chart.out" >&2; echo "verify.sh refused the chart" >&2; exit 1; }
 attached="$(oras discover --plain-http --format json --artifact-type application/vnd.cyclonedx+json "${chart}" |
   jq -r '.referrers[0].digest')"
 layer="$(oras manifest fetch --plain-http "${chart%:*}@${attached}" | jq -r '.layers[0].digest')"

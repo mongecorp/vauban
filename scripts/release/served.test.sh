@@ -49,13 +49,13 @@ said() { grep -q -- "$1" "${WORK}/said"; }
 called_before() { grep -B1 -E -- "$2" "${CALLS}" | head -1 | grep -qE -- "$1"; }
 called() { [[ $(grep -cE -- "$2" "${CALLS}") == "$1" ]]; }
 
-served() { just served registry.test/vauban:v1 "$1" 5; }
+served() { ./scripts/release/served.sh registry.test/vauban:v1 "$1" 5; }
 expect "an image is waited for until the registry serves it" after 3 served "${PUSHED}"
 expect "an image the registry never serves is refused" refused_after 1000 served "${PUSHED}"
 expect "the refusal names the image and its digest" said "registry.test/vauban:v1.*${PUSHED}"
 expect "another image under the name pushed is refused" refused_after 0 served "${ANOTHER}"
 
-chart() { just push-chart dist/vauban-1.tgz registry.test/charts/vauban:1; }
+chart() { ./scripts/release/push-chart.sh dist/vauban-1.tgz registry.test/charts/vauban:1; }
 export HELM_FAILURE="failed to perform \"Tag\" on destination: ${PUSHED}: not found"
 expect "a chart the registry does not find yet is pushed again" after 2 chart
 expect "it is pushed until it is taken, and no more" called 3 '^helm push '
@@ -66,13 +66,13 @@ expect "a chart refused for another reason is not pushed" refused_after 1 chart
 expect "nor tried again" called 1 '^helm push '
 
 echo '{}' > "${WORK}/sbom.json"
-sign_chart() { just sign registry.test/charts/vauban:1 "sbom:${WORK}/sbom.json"; }
+sign_chart() { ./scripts/release/sign.sh registry.test/charts/vauban:1 "sbom:${WORK}/sbom.json"; }
 after 3 sign_chart || true
 expect "an attached SBOM is waited for before it is signed" \
   called_before "imagetools inspect .*registry\.test/charts/vauban@${PUSHED}" " sign .*registry\.test/charts/vauban@${PUSHED}"
 expect "one the registry never serves is refused" refused_after 1000 sign_chart
 
-release_images() { VAUBAN_REGISTRY=registry.test just release-images v1 1.0.0; }
+release_images() { VAUBAN_REGISTRY=registry.test ./scripts/release/images.sh v1 1.0.0; }
 expect "both released images are waited for" after 1 release_images
 expect "each under its tag" called 1 'imagetools inspect .*registry\.test/vauban-web:v1$'
 

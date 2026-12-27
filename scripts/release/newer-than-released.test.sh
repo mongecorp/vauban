@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Once a version is tagged, main goes on above it: until the chart's version is raised and the released
-# contract is the one compared with, every commit after the tag fails. The tagged commit itself passes.
+# contract is the one compared with, every commit after the tag fails. The tagged commit itself passes. After a
+# candidate, main stays on its version until the final one is out.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -24,7 +25,7 @@ repository() {
   commit "${dir}" 0.1.0 first none
   echo "${dir}"
 }
-check() { just --justfile "${ROOT}/justfile" --working-directory "$1" newer-than-released 2>&1; }
+check() { (cd "$1" && "${ROOT}/scripts/release/newer-than-released.sh") 2>&1; }
 passed() { check "$1" >/dev/null; }
 refused() { ! check "$1" > "${WORK}/out" && grep -q "$2" "${WORK}/out"; }
 
@@ -42,9 +43,16 @@ in_tree "${tagged}" tag v1.0.0-rc.1
 expect "the commit a release is tagged on passes" passed "${tagged}"
 
 forgotten="$(repository forgotten)"
-in_tree "${forgotten}" tag v1.0.0-rc.1
+in_tree "${forgotten}" tag v1.0.0
 commit "${forgotten}" 1.0.0 second first
 expect "a chart whose builds would sort below the release is refused" refused "${forgotten}" "Chart.yaml"
+
+candidate="$(repository candidate)"
+in_tree "${candidate}" tag v1.0.0-rc.1
+commit "${candidate}" 1.0.0 second first
+expect "a chart still at the version of the last candidate passes" passed "${candidate}"
+commit "${candidate}" 0.9.0 second first
+expect "one below it is refused" refused "${candidate}" "Chart.yaml"
 
 unmoved="$(repository unmoved)"
 in_tree "${unmoved}" tag v1.0.0-rc.1

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `prune-build` keeps every build unit the gates still use and drops the rest, in the per-crate
+# `prune-build.sh` keeps every build unit the gates still use and drops the rest, in the per-crate
 # layout cargo writes (`build/<crate>/<hash>/`) as in the flat one (`deps/<crate>-<hash>`).
 # Cargo is stubbed: it reports the units it would use, as `--message-format=json` does.
 set -euo pipefail
@@ -27,8 +27,7 @@ echo '{"reason":"compiler-artifact","filenames":["${WORK}/target/debug/deps/liba
 STUB
 chmod +x "${WORK}/bin/cargo"
 
-cp "${ROOT}/justfile" "${WORK}/justfile"
-(cd "${WORK}" && PATH="${WORK}/bin:${PATH}" just prune-build) > "${WORK}/out" 2>&1
+(cd "${WORK}" && PATH="${WORK}/bin:${PATH}" "${ROOT}/scripts/ci/prune-build.sh") > "${WORK}/out" 2>&1
 
 failures=0
 expect() {

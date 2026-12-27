@@ -25,7 +25,8 @@
 The tree is the architecture: the top level is the system — one backend image with four entry
 points (`serve`, `work`, `maintain`, `migrate`), and the SPA in its own static web-server image
 (`web/Dockerfile`) — and the inside of a context is the hexagon.
-`crates/vauban` is the only composition root; the `justfile` is the only build logic.
+`crates/vauban` is the only composition root; build logic lives in the `justfile`
+when a machine of ours runs it, in `scripts/` when only CI does, and never in a workflow.
 
 | Adding | Goes in |
 | --- | --- |
@@ -43,7 +44,9 @@ points (`serve`, `work`, `maintain`, `migrate`), and the SPA in its own static w
 | chrome — the rail, the trail, the page frame | `web/src/app/shell/` — mounted once, and no feature renders its own |
 | a colour | `web/src/styles.css`, and nowhere else |
 | a route | `web/src/app/app.routes.ts` **and** `web/e2e/routes.ts` |
-| a build step | the `justfile` — CI invokes recipes and adds nothing |
+| a build step or a gate | the `justfile` — CI invokes the same recipe |
+| a step only CI runs — publishing, signing, releasing | `scripts/release/` or `scripts/ci/`, called by the workflow, with no recipe |
+| a test of such a step | beside its script, as `<script>.test.sh` — `just scripts-test`, which CI runs only on a pull request that changes `scripts/` |
 | a Kubernetes object Vauban ships | `deploy/chart/vauban/templates/`, with the first change that needs it |
 | how one cluster runs Vauban | not here — the repository that defines that cluster installs the published chart |
 
@@ -117,18 +120,19 @@ Written to be understood on first read, by someone who knows the domain and not 
 
 ## Commands
 
-`just` is the only entry point; `web/` is a pnpm workspace beneath it. Never invoke a build
-tool directly when a recipe wraps it — CI runs the recipes, so anything else proves nothing.
+`just` is the only entry point on a machine of ours; `web/` is a pnpm workspace beneath it. Never
+invoke a build tool directly when a recipe wraps it — CI runs the recipes, so anything else proves
+nothing.
 
 - `just` — lint + test, the loop. `just ci` — every gate, in CI's order, before pushing. The
   images are gated apart: `just candidates` builds them and checks them where it built them, and
-  pushes neither; CI runs it on every ready pull request. `publish` on `main` builds its own and
-  never promotes a candidate.
+  pushes neither; CI runs it on every ready pull request. `scripts/release/publish.sh` on `main`
+  builds its own and never promotes a candidate.
 - `just up` / `just down` — PostgreSQL + Garage (S3), migrated. `just serve` — watch mode.
 - `just hooks` once per clone (`just up` runs it): the pre-commit hook refuses a commit without `gitleaks` installed.
 - `just api-spec` after touching a handler, `just check-sql` after touching a query — both are
   gates that fail on drift, so regenerate in the same commit.
 - `cargo test -p vauban-architecture` inside a crate, `just crate-rules` between them.
-- `just chart-check` after touching `deploy/`. `main` deploys itself: CI runs `just publish`,
-  and the dogfood install's Argo CD rolls the newest chart.
+- `just chart-check` after touching `deploy/`. `main` deploys itself: CI runs
+  `scripts/release/publish.sh`, and the dogfood install's Argo CD rolls the newest chart.
 - In `web/`: `pnpm start`, `pnpm test`, `pnpm e2e`, and `pnpm ui:add <name>` to vendor a primitive.
