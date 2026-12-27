@@ -4,6 +4,8 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 
+use crate::shown_on_failure::shown_on_failure;
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const AUDIT: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
 const UNSAFE_METHODS: [&str; 4] = ["post", "put", "patch", "delete"];
@@ -32,6 +34,7 @@ fn serving() -> Serving {
         .env("VAUBAN_OIDC_CLIENT_SECRET", "same-origin")
         .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
         .stdout(Stdio::piped())
+        .stderr(shown_on_failure())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
     let address = crate::announced::listening(&mut process);

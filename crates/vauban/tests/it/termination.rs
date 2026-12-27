@@ -2,6 +2,8 @@
 
 use std::process::{Child, Command, Stdio};
 
+use crate::shown_on_failure::shown_on_failure;
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const GARAGE: [(&str, &str); 5] = [
     ("VAUBAN_S3_ENDPOINT", "http://localhost:9000"),
@@ -17,6 +19,7 @@ const GARAGE: [(&str, &str); 5] = [
 fn started(mut command: Command) -> Child {
     let mut process = command
         .stdout(Stdio::piped())
+        .stderr(shown_on_failure())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
     crate::announced::listening(&mut process);

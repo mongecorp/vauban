@@ -18,6 +18,7 @@ use vauban_provenance::domain::{
 use vauban_provenance::infrastructure::{PostgresProvenance, PostgresTrustPolicies};
 
 use crate::own_database::OwnDatabase;
+use crate::shown_on_failure::shown_on_failure;
 
 const JUDGED_WITHIN: Duration = Duration::from_secs(60);
 
@@ -37,6 +38,8 @@ fn start_work(database: &OwnDatabase) -> Running {
         database
             .vauban("work")
             .env("VAUBAN_LISTEN", "127.0.0.1:0")
+            .stdout(shown_on_failure())
+            .stderr(shown_on_failure())
             .spawn()
             .expect("the vauban binary starts"),
     )

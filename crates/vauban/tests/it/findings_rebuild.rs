@@ -4,6 +4,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::own_database::OwnDatabase;
+use crate::shown_on_failure::shown_on_failure;
 
 #[tokio::test]
 async fn maintain_rebuilds_the_findings_when_asked() {
@@ -25,7 +26,11 @@ async fn maintain_rebuilds_the_findings_when_asked() {
         .as_superuser("INSERT INTO vauban.findings_rebuild DEFAULT VALUES")
         .await;
 
-    let maintained = database.vauban("maintain").status();
+    let maintained = database
+        .vauban("maintain")
+        .stdout(shown_on_failure())
+        .stderr(shown_on_failure())
+        .status();
 
     assert!(maintained.expect("vauban maintain runs").success());
     let answered: bool =

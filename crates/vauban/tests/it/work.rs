@@ -4,6 +4,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::own_database::OwnDatabase;
+use crate::shown_on_failure::shown_on_failure;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const STARTUP: Duration = Duration::from_secs(30);
@@ -60,6 +61,7 @@ fn start(mut work: Command) -> (Running, String) {
     let mut work = work
         .envs(store)
         .stdout(Stdio::piped())
+        .stderr(shown_on_failure())
         .spawn()
         .expect("the vauban binary starts");
     let address = crate::announced::listening(&mut work);

@@ -15,6 +15,7 @@ use vauban_storage::contract::{BlobStore, Digest};
 use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings};
 
 use crate::own_database::OwnDatabase;
+use crate::shown_on_failure::shown_on_failure;
 
 const RECORDED_WITHIN: Duration = Duration::from_secs(60);
 
@@ -111,6 +112,8 @@ async fn composed_jar(database: &OwnDatabase, artifact: &str, version: &str) -> 
             .vauban("work")
             .env("VAUBAN_LISTEN", "127.0.0.1:0")
             .envs(store_settings())
+            .stdout(shown_on_failure())
+            .stderr(shown_on_failure())
             .spawn()
             .expect("the vauban binary starts"),
     );

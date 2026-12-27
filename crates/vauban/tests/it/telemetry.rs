@@ -8,6 +8,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use crate::shown_on_failure::shown_on_failure;
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const AUDIT: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
 
@@ -35,6 +37,7 @@ fn serving_with(settings: &[(&str, &str)]) -> Serving {
         .env_remove("RUST_LOG")
         .envs(settings.iter().copied())
         .stdout(Stdio::piped())
+        .stderr(shown_on_failure())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
     let (address, stdout) = crate::announced::announced(&mut process);

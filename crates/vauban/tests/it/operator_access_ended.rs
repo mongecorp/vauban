@@ -4,6 +4,8 @@ use std::process::{Command, Stdio};
 
 use sqlx::PgPool;
 
+use crate::shown_on_failure::shown_on_failure;
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
 #[tokio::test]
@@ -26,6 +28,7 @@ async fn serve_starts_and_leaves_an_operator_s_access_ended() {
         .env("VAUBAN_BOOTSTRAP_PRINCIPAL", &name)
         .env("VAUBAN_BOOTSTRAP_PASSWORD", "correct horse battery staple")
         .stdout(Stdio::piped())
+        .stderr(shown_on_failure())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
     crate::announced::listening(&mut serve);

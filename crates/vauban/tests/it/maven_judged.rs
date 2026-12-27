@@ -21,6 +21,7 @@ use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
 use vauban_policy::infrastructure::postgres::PostgresPolicies;
 
 use crate::own_database::OwnDatabase;
+use crate::shown_on_failure::shown_on_failure;
 
 const SIGNING_KEYS: &str = "maven=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const RECORDED_WITHIN: Duration = Duration::from_secs(60);
@@ -44,6 +45,7 @@ fn serving(database: &OwnDatabase) -> (Running, String) {
         .env_remove("VAUBAN_REPOSITORIES")
         .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
         .stdout(Stdio::piped())
+        .stderr(shown_on_failure())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
     let address = crate::announced::listening(&mut process);
@@ -57,6 +59,8 @@ fn working(database: &OwnDatabase) -> Running {
             .vauban("work")
             .env("VAUBAN_LISTEN", "127.0.0.1:0")
             .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
+            .stdout(shown_on_failure())
+            .stderr(shown_on_failure())
             .spawn()
             .expect("the vauban binary cargo built for this test runs"),
     )

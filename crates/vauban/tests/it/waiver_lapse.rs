@@ -3,6 +3,8 @@ use std::process::Command;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::shown_on_failure::shown_on_failure;
+
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const AUDIT_WRITER: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
 
@@ -40,6 +42,8 @@ async fn maintain_lapses_an_expired_waiver_and_audits_it_as_expired() {
     let status = Command::new(env!("CARGO_BIN_EXE_vauban"))
         .arg("maintain")
         .env("DATABASE_URL", database_url())
+        .stdout(shown_on_failure())
+        .stderr(shown_on_failure())
         .status()
         .expect("vauban maintain runs");
 
@@ -95,6 +99,8 @@ async fn maintain_publishes_that_the_waiver_set_changed_when_a_waiver_lapses() {
     let status = Command::new(env!("CARGO_BIN_EXE_vauban"))
         .arg("maintain")
         .env("DATABASE_URL", database_url())
+        .stdout(shown_on_failure())
+        .stderr(shown_on_failure())
         .status()
         .expect("vauban maintain runs");
 
