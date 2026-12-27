@@ -125,7 +125,7 @@ async fn with_uncompared(
 }
 
 /// Where the verdict of each placement read stands; none, and not asked, where there is nothing to
-/// judge.
+/// judge. An index is judged image by image, unless it is attached to its image.
 async fn verdicts_of(
     read: &[ListedPlacement],
     verdicts: &impl VerdictStates,
@@ -134,6 +134,13 @@ async fn verdicts_of(
     Ok(read
         .iter()
         .map(|listed| (!listed.placement.is_pom()).then(|| states.next())?)
+        .zip(read)
+        .map(|(state, listed)| match state {
+            Some(state) if listed.placement.is_index() && state != VerdictState::Attached => {
+                Some(VerdictState::JudgedByImage)
+            }
+            state => state,
+        })
         .collect())
 }
 

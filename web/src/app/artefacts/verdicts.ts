@@ -19,6 +19,10 @@ const verdicts = (): Readonly<Record<string, VerdictSaid>> => ({
     icon: 'lucideCircleX',
   },
   pending: { said: $localize`:@@verdict.pending:Pending`, icon: 'lucideClock' },
+  'judged-by-image': {
+    said: $localize`:@@verdict.judged-by-image:Judged image by image`,
+    icon: 'lucideLayers',
+  },
   attached: {
     said: $localize`:@@verdict.attached:Attached to an image — not judged`,
     icon: 'lucidePaperclip',

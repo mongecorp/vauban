@@ -22,7 +22,8 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::{ListFacts, ReadablePlacements};
 use vauban_registry::contract::{
-    HeldPackage, MAVEN_POM, NPM_TARBALL, Placement, PlacementsError, Pulled, PulledPlacements,
+    HeldPackage, MAVEN_POM, NPM_TARBALL, OCI_INDEX_TYPES, Placement, PlacementsError, Pulled,
+    PulledPlacements,
 };
 use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
@@ -1372,6 +1373,54 @@ async fn lists_an_artefact_whose_evaluation_was_given_up_as_unevaluable() {
         ),
         (Some(1), &json!("unevaluable"))
     );
+}
+
+fn index_beside_an_image() -> HashMap<String, Vec<Placement>> {
+    let mut held = pushed_one_a_minute(2);
+    for placement in held.get_mut(&digest_pushed(1)).expect("it is held") {
+        placement.media_type = OCI_INDEX_TYPES[0].to_owned();
+    }
+    held
+}
+
+#[tokio::test]
+async fn lists_an_index_as_judged_image_by_image_whatever_verdict_was_kept_of_it() {
+    let judging = Judging {
+        given_up: vec![digest_pushed(1)],
+        ..Judging::default()
+    };
+
+    let listed = list_judged(
+        index_beside_an_image(),
+        judging,
+        "/api/artefacts?verdict=judged-by-image",
+    )
+    .await;
+
+    assert_eq!(
+        (
+            listed["artefacts"].as_array().map(Vec::len),
+            &listed["artefacts"][0]["digest"]
+        ),
+        (Some(1), &json!(digest_pushed(1)))
+    );
+}
+
+#[tokio::test]
+async fn lists_no_index_among_what_was_not_evaluated() {
+    let judging = Judging {
+        given_up: vec![digest_pushed(1)],
+        ..Judging::default()
+    };
+
+    let listed = list_judged(
+        index_beside_an_image(),
+        judging,
+        "/api/artefacts?verdict=unevaluable",
+    )
+    .await;
+
+    assert_eq!(listed["artefacts"], json!([]));
 }
 
 #[tokio::test]

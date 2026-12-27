@@ -55,6 +55,8 @@ test('the page of a multi-arch image lists its images, and the one a remote has 
   await expect(page.getByRole('list', { name: 'Composition' })).toHaveText(
     'Each image it lists has its own composition.',
   );
+  await expect(page.getByText('Each image it lists is judged on its own.')).toHaveCount(2);
+  await expect(page.getByText('Not evaluated')).toHaveCount(0);
   await expectAccessible(page, 'Artefact, a multi-arch image');
 
   await arm64.getByRole('link').click();

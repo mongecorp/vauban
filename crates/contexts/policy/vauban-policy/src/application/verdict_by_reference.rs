@@ -11,7 +11,6 @@ use vauban_registry::contract::{
 use super::artefact_verdicts::{VerdictReading, verdict_in};
 use super::port::{Attachments, ForeseeJudgement, WaiverAccess};
 use super::{ArtefactVerdictsError, RepositoryVerdict};
-use crate::domain::{UnevaluableReason, Verdict};
 
 /// The verdict a pull of a reference would meet, and for an index, the verdict a pull of each image
 /// it lists would meet.
@@ -19,21 +18,6 @@ use crate::domain::{UnevaluableReason, Verdict};
 pub struct ReferenceVerdict {
     pub verdict: RepositoryVerdict,
     pub images: Option<Vec<ImageVerdict>>,
-}
-
-impl ReferenceVerdict {
-    /// An index with no verdict of its own: nothing composes it, and each image it lists is judged
-    /// on its own.
-    pub fn is_judged_by_image(&self) -> bool {
-        self.images.is_some()
-            && matches!(
-                self.verdict.verdict,
-                Verdict::Unevaluable {
-                    reason: UnevaluableReason::CompositionUnknown,
-                    ..
-                }
-            )
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -20,6 +20,8 @@ pub enum VerdictState {
     GivenUp,
     /// Not judged under the inputs as they are now: never to be read as compliant.
     Pending,
+    /// An index, with no verdict of its own: each image it lists is judged on its own.
+    JudgedByImage,
     /// Signatures or attestations served beside their image, and not judged: never to be read as
     /// compliant.
     Attached,
