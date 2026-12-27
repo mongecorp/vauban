@@ -28,9 +28,9 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
   template: `
     @if (enrolled(); as enrolled) {
       <hlm-field-group>
-        <div class="flex flex-col items-center gap-1 text-center">
+        <div class="flex flex-col gap-2">
           <h1 tabindex="-1" class="page-title" i18n>Save your recovery codes</h1>
-          <p class="text-muted-foreground text-sm text-balance" i18n>
+          <p class="text-muted-foreground text-sm" i18n>
             Each code signs you in once if you lose your second factor. Keep them somewhere safe:
             they are shown only now.
           </p>
@@ -42,20 +42,24 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
       </hlm-field-group>
     } @else if (enrolment.due(); as due) {
       <hlm-field-group>
-        <div class="flex flex-col items-center gap-1 text-center">
+        <div class="flex flex-col gap-2">
           <h1 class="page-title" i18n>Set up a second factor</h1>
-          <p class="text-muted-foreground text-sm text-balance">{{ due.detail }}</p>
+          <p class="text-muted-foreground text-sm">{{ due.detail }}</p>
         </div>
         @if (awaiting(); as awaiting) {
           <div class="flex flex-col gap-2 text-sm">
             <p i18n>Add this setup key to your authenticator app, then type the code it shows.</p>
             <p i18n>
               Setup key:
-              <code class="font-mono break-all">{{ awaiting.secret }}</code>
+              <code class="bg-muted mt-1.5 block rounded-lg p-3 font-mono break-all">{{
+                awaiting.secret
+              }}</code>
             </p>
             <p i18n>
               Or the address the app reads:
-              <code class="font-mono break-all">{{ awaiting.uri }}</code>
+              <code class="bg-muted mt-1.5 block rounded-lg p-3 font-mono break-all">{{
+                awaiting.uri
+              }}</code>
             </p>
           </div>
           <form [formRoot]="codeForm">
