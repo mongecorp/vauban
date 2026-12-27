@@ -25,8 +25,8 @@ impl<S: VerdictStates, R: VerdictRequests> VerdictStates for PendingAskedFor<S, 
     }
 }
 
-/// As [`PendingAskedFor`], where a verdict is waited for: what Vauban reads nothing inside shows as
-/// given up until it is judged, which no page asks for.
+/// As [`PendingAskedFor`], where a verdict is waited for: what was given up on is asked for too, which
+/// no page does.
 pub struct UnjudgedAskedFor<S, R> {
     pub states: S,
     pub requests: R,

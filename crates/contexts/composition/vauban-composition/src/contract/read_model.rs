@@ -81,11 +81,11 @@ pub enum Uncomposed {
     Never,
 }
 
-/// Whether composition is done with each of artefacts it recorded nothing of: composing it was
-/// given up on, or there was nothing to compose.
-pub trait CompositionsEnded: Send + Sync {
+/// Whether composing each of artefacts nothing was recorded of was given up on: nothing records it
+/// until an operator acts.
+pub trait CompositionsGivenUp: Send + Sync {
     /// One per digest, in the order asked.
-    fn have_ended(
+    fn are_given_up(
         &self,
         digests: &[String],
     ) -> impl Future<Output = Result<Vec<bool>, ReadModelError>> + Send;
