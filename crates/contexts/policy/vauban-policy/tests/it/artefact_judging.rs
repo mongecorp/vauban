@@ -646,6 +646,48 @@ async fn an_artefact_is_not_refused_for_its_signature_once_one_was_read_while_it
     assert_eq!(refusing_rule(&verdict), None, "{verdict:?}");
 }
 
+async fn unsigned_refusal() -> Verdict {
+    let cache = Cache::default();
+    judged(&judging(&cache, only(Rule::SignatureRequired), vec![])).await
+}
+
+#[tokio::test]
+async fn a_kept_refusal_may_yet_be_taken_back_once_what_it_awaited_was_read_since() {
+    let cache = Cache::default();
+    let judging = judging(&cache, only(Rule::SignatureRequired), vec![]);
+    let judging = ArtefactJudging {
+        keys: RevisedMeanwhile(AtomicUsize::new(1)),
+        cache: judging.cache,
+        compositions: judging.compositions,
+        awaited: judging.awaited,
+        findings: judging.findings,
+        advisory_set: judging.advisory_set,
+        policies: judging.policies,
+        waivers: judging.waivers,
+        provenance: judging.provenance,
+        supply: judging.supply,
+    };
+
+    let is_awaiting = judging
+        .is_awaiting_reading(&unsigned_refusal().await, REPOSITORY, AUTHORITY, &digest())
+        .await
+        .expect("every input is readable");
+
+    assert!(is_awaiting);
+}
+
+#[tokio::test]
+async fn a_kept_refusal_stands_while_nothing_is_to_be_read_nor_was_since() {
+    let cache = Cache::default();
+
+    let is_awaiting = judging(&cache, only(Rule::SignatureRequired), vec![])
+        .is_awaiting_reading(&unsigned_refusal().await, REPOSITORY, AUTHORITY, &digest())
+        .await
+        .expect("every input is readable");
+
+    assert!(!is_awaiting);
+}
+
 #[tokio::test]
 async fn an_artefact_judged_before_is_not_refused_for_its_signature_until_what_is_attached_since_is_read()
  {
