@@ -153,6 +153,21 @@ expect "the autoscaler alone sets serve's replicas" \
 refuses "serve keeps two replicas however quiet it is" "serve.autoscaling.minReplicas must be at least 2" \
   --set serve.autoscaling.minReplicas=1
 
+fixed_replicas=(--set serve.autoscaling.enabled=false --set work.autoscaling.enabled=false)
+expect "two work keep delivering when one stops" \
+  'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .spec.replicas' 2 "${fixed_replicas[@]}"
+expect "the default replicas fit the default connections" "$serve | .containers[0].name" serve \
+  "${fixed_replicas[@]}" --set database.maxConnections=200
+refuses "replicas that may open more connections than PostgreSQL takes are refused, naming how many" \
+  "needs 253 connections" "${fixed_replicas[@]}" --set database.maxConnections=200 --set serve.replicas=3
+refuses "an autoscaler is held to its most replicas" "needs 285 connections" --set database.maxConnections=284
+expect "an autoscaler whose most replicas fit is accepted" "$serve | .containers[0].name" serve \
+  --set database.maxConnections=285
+expect "work is not counted while the registry is off" "$serve | .containers[0].name" serve \
+  --set registry.enabled=false --set database.maxConnections=221
+refuses "what connects beside Vauban keeps its share" "needs 295 connections" \
+  --set database.otherConnections=30 --set database.maxConnections=294
+
 expect "a node drain leaves serve answering" \
   'select(.kind == "PodDisruptionBudget" and .metadata.name == "vauban-serve") | .spec.maxUnavailable' 1
 expect "a node drain leaves the SPA answering" \

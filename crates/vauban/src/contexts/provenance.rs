@@ -136,7 +136,7 @@ pub async fn check_unknown_signatures_again(
     durable: &DurableSettings,
     signatures: &SigstoreSignatures,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = durable.pool().await?;
+    let pool = durable.task_pool().await?;
     let store = Arc::new(durable.store.clone().store()?);
     let documents = StoredAttestations::new(store, PostgresPlacements::new(pool.clone()));
     let records = PostgresProvenance::new(pool);
@@ -158,7 +158,7 @@ pub async fn read_what_was_attached_before(
     durable: &DurableSettings,
     signatures: SigstoreSignatures,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = durable.pool().await?;
+    let pool = durable.task_pool().await?;
     let recording = ProvenanceRecording::new(
         StoredAttestations::new(
             Arc::new(durable.store.clone().store()?),
@@ -187,7 +187,7 @@ const TRUSTS_PER_BATCH: usize = 500;
 pub async fn rewrite_trusted_keys_kept_before(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let kept = PostgresTrustPolicies::new(durable.pool().await?);
+    let kept = PostgresTrustPolicies::new(durable.task_pool().await?);
     let rewritten = rewrite_kept_keys(&kept, TRUSTS_PER_BATCH).await?;
     println!("vauban maintain: rewrote the keys of {rewritten} versions of a trust kept before");
     Ok(())
@@ -201,7 +201,7 @@ pub async fn tell_apart_key_bundles_kept_before(
     durable: &DurableSettings,
     signatures: &SigstoreSignatures,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = durable.pool().await?;
+    let pool = durable.task_pool().await?;
     let store = Arc::new(durable.store.clone().store()?);
     let documents = StoredAttestations::new(store, PostgresPlacements::new(pool.clone()));
     let records = PostgresProvenance::new(pool);
@@ -226,7 +226,7 @@ pub async fn check_key_signatures_left(
     durable: &DurableSettings,
     signatures: &SigstoreSignatures,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = durable.pool().await?;
+    let pool = durable.task_pool().await?;
     let store = Arc::new(durable.store.clone().store()?);
     let documents = StoredAttestations::new(store, PostgresPlacements::new(pool.clone()));
     let records = PostgresProvenance::new(pool);

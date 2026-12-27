@@ -8,7 +8,7 @@ use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_storage::infrastructure::s3::Unreachable;
 
 use crate::contexts::storage::{DatabaseStorage, StoreSettings};
-use crate::{migration_runs, migration_timings};
+use crate::{connections, migration_runs, migration_timings};
 
 #[derive(clap::Args)]
 pub struct Settings {
@@ -27,7 +27,7 @@ pub struct Settings {
 
 pub async fn migrate(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
     let pool = PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(connections::MIGRATE)
         .connect(&settings.database_url)
         .await?;
     let mut connection = pool.acquire().await?;

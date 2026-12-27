@@ -24,7 +24,7 @@ use vauban_storage::infrastructure::{
 
 use crate::contexts::Screens;
 use crate::contexts::registry::required;
-use crate::{database_pool, outbound};
+use crate::{connections, database_pool, outbound};
 
 /// Where custody lives: the database that counts references, and the S3 durable store.
 #[derive(clap::Args)]
@@ -63,11 +63,9 @@ pub struct DatabaseStorage {
 }
 
 impl DurableSettings {
-    pub async fn pool(&self) -> Result<PgPool, Box<dyn std::error::Error>> {
-        let database_url = required(self.database_url.clone(), "DATABASE_URL")?;
-        Ok(database_pool::database_pool()
-            .connect(&database_url)
-            .await?)
+    /// The pool of a task that runs and exits.
+    pub async fn task_pool(&self) -> Result<PgPool, Box<dyn std::error::Error>> {
+        self.pool_of(connections::TASK).await
     }
 
     /// A pool of at most `connections`, whose reads take the time they need.
@@ -230,7 +228,7 @@ const READ_CACHE_SIGNALS_KEPT: time::Duration = time::Duration::days(7);
 pub async fn forget_old_read_cache_signals(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    PostgresCacheSignals::new(durable.pool().await?)
+    PostgresCacheSignals::new(durable.task_pool().await?)
         .forget_before(OffsetDateTime::now_utc() - READ_CACHE_SIGNALS_KEPT)
         .await?;
     Ok(())

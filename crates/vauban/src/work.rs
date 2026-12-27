@@ -14,6 +14,7 @@ use vauban_outbox::Worker;
 use vauban_storage::infrastructure::custody::Custody;
 use vauban_telemetry::Sample;
 
+use crate::connections;
 use crate::contexts::composition::ExtractionSettings;
 use crate::contexts::provenance::SignatureSettings;
 use crate::contexts::registry::{NpmUpstreamSettings, OciUpstreamSettings};
@@ -66,9 +67,10 @@ pub fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
 pub async fn work(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
     let signatures = settings.signatures.checks()?;
     let durable = settings.durable;
-    let pool = durable.pool().await?;
+    let pool = durable.pool_of(connections::WORK).await?;
     let audit = PostgresAudit::new(
         PgPoolOptions::new()
+            .max_connections(connections::WORK_AUDIT)
             .connect(&settings.audit_database_url)
             .await?,
     );

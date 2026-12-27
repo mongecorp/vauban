@@ -11,6 +11,17 @@ imagePullSecrets: []
 # to them first; raise it where yours notices a stopped pod later. Added to each one's grace period.
 stopDelaySeconds: 5
 
+database:
+  # PostgreSQL's own max_connections, as its operator set it: PostgreSQL's default of 100 is too few.
+  # An install that needs more is refused. It needs, at its most replicas:
+  # 2 x (31 per serve + 8 per work) + 15 for migrate, the declaration and maintain + otherConnections.
+  # Twice, because in an upgrade a stopping serve keeps its connections until its downloads end.
+  # The default replicas need 191; autoscaled to the most below, 285.
+  maxConnections: 200
+  # Kept for what connects beside Vauban: administration, monitoring, backups, and the 3 PostgreSQL
+  # holds for its superusers.
+  otherConnections: 20
+
 serve:
   # Ignored while autoscaling is enabled: the autoscaler sets them.
   replicas: 2
@@ -26,7 +37,7 @@ serve:
   autoscaling:
     enabled: false
     minReplicas: 2
-    maxReplicas: 10
+    maxReplicas: 3
     networkMetric:
       name: container_network_transmit_bytes_per_second
       # Bytes per second per pod above which another replica is added.
@@ -235,13 +246,14 @@ monitoring:
 # Delivers the outbox to the contexts that react to it; runs once serve.databaseSecret is named.
 work:
   # Ignored while autoscaling is enabled: the autoscaler sets them.
-  replicas: 1
+  replicas: 2
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
   # Scales work on its backlog, never on CPU. Both metrics are exported by work at
   # /metrics and must be served by the cluster's external metrics API, e.g. by a
-  # prometheus-adapter rule over them.
+  # prometheus-adapter rule over them. Every work exports the same backlog: the rule takes the
+  # largest over the pods, never their sum, or work never scales back in.
   autoscaling:
     enabled: false
     minReplicas: 1

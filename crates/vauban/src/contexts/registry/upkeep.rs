@@ -25,6 +25,7 @@ use vauban_storage::contract::Digest;
 use vauban_storage::domain::collect_garbage;
 use vauban_storage::infrastructure::blob_ledger::PostgresBlobLedger;
 
+use crate::connections;
 use crate::contexts::identity::AuditSettings;
 use crate::contexts::storage::DurableSettings;
 
@@ -42,7 +43,7 @@ impl BlobReferences for RegistryReferences {
 async fn raise_low_blob_counts(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let references = PostgresReferencedBlobs::new(durable.pool().await?);
+    let references = PostgresReferencedBlobs::new(durable.task_pool().await?);
     let raised = references.raise_low_counts().await?;
     println!("vauban maintain: corrected {} blob counts", raised.len());
     for digest in raised {
@@ -57,7 +58,7 @@ pub async fn maintain(
     durable: &DurableSettings,
     grace: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = durable.pool().await?;
+    let pool = durable.task_pool().await?;
     let store = durable.store.clone().store()?;
     let sweep = expire_idle_uploads(&PostgresManifests::new(pool.clone()), &store).await?;
     println!(
@@ -106,8 +107,9 @@ pub async fn apply_repository_retention(
     audit: &AuditSettings,
     grace: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = durable.pool().await?;
+    let pool = durable.task_pool().await?;
     let audit_pool = PgPoolOptions::new()
+        .max_connections(connections::TASK_AUDIT)
         .connect(&audit.audit_database_url)
         .await?;
     let trail = AuditedTrail::new(
@@ -134,7 +136,7 @@ pub async fn forget_refusals_met_past_retention(
     let Some(months) = audit.audit_retention_months else {
         return Ok(());
     };
-    let forgotten = PostgresRefusalsMet::new(durable.pool().await?)
+    let forgotten = PostgresRefusalsMet::new(durable.task_pool().await?)
         .forget_met_past_retention(months)
         .await?;
     println!("vauban maintain: forgot {forgotten} refusals met past retention");
@@ -150,7 +152,7 @@ const UNCOMPOSED_PER_RUN: usize = 500;
 pub async fn compose_uncomposed_package_versions(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = durable.pool().await?;
+    let pool = durable.task_pool().await?;
     let ingested = ingest_uncomposed_package_versions(
         &PostgresPackageVersions::new(pool.clone()),
         &PostgresCompositionRecords::new(pool),
@@ -166,7 +168,7 @@ pub async fn compose_uncomposed_package_versions(
 pub async fn compose_uncomposed_images(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = durable.pool().await?;
+    let pool = durable.task_pool().await?;
     let ingested = ingest_uncomposed_images(
         &PostgresManifests::new(pool.clone()),
         &PostgresCompositionRecords::new(pool),
@@ -182,7 +184,7 @@ pub async fn compose_uncomposed_images(
 pub async fn compose_uncomposed_maven_files(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = durable.pool().await?;
+    let pool = durable.task_pool().await?;
     let ingested = ingest_uncomposed_maven_files(
         &PostgresMavenFiles::new(pool.clone()),
         &PostgresCompositionRecords::new(pool),
@@ -198,7 +200,7 @@ pub async fn compose_uncomposed_maven_files(
 pub async fn forget_maven_artifacts_upstreams_lack(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let kept = PostgresRemoteMavenVersions::new(durable.pool().await?);
+    let kept = PostgresRemoteMavenVersions::new(durable.task_pool().await?);
     let forgotten = forget_artifacts_upstreams_lack(&kept).await?;
     println!("vauban maintain: forgot {forgotten} Maven artifacts upstreams do not have");
     Ok(())
@@ -211,7 +213,7 @@ const REMOVED_FETCHES_KEPT: time::Duration = time::Duration::days(365);
 pub async fn forget_old_removed_fetches(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    PostgresManifests::new(durable.pool().await?)
+    PostgresManifests::new(durable.task_pool().await?)
         .forget_removed_before(OffsetDateTime::now_utc() - REMOVED_FETCHES_KEPT)
         .await?;
     Ok(())
@@ -225,7 +227,7 @@ const HELD_AS_PER_BATCH: u64 = 500;
 pub async fn publish_what_versions_are_held_as_once(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let versions = PostgresPackageVersions::new(durable.pool().await?);
+    let versions = PostgresPackageVersions::new(durable.task_pool().await?);
     let published =
         publish_what_versions_are_held_as(&versions, HELD_AS_PER_BATCH, OffsetDateTime::now_utc())
             .await?;

@@ -1,3 +1,6 @@
+{{- if .Values.serve.databaseSecret.name }}
+{{- include "vauban.checkConnections" . }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

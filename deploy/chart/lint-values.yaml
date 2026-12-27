@@ -5,6 +5,9 @@ image:
 imagePullSecrets:
   - name: registry-pull
 
+database:
+  maxConnections: 300
+
 serve:
   databaseSecret:
     name: vauban-db-app
