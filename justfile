@@ -145,17 +145,9 @@ workflow-check:
 hooks-test:
     ./tests/hooks/run.sh
 
-# What `scripts/ci/prune-build.sh` keeps and drops, against a stubbed cargo and a throwaway build directory.
-prune-test:
-    ./scripts/ci/prune-build.test.sh
-
 # What `web-licences` allows and refuses.
 web-licences-test:
     ./tests/licences/run.sh
-
-# What `advisory-summary` tells apart, against a real cargo deny report.
-advisory-summary-test:
-    ./scripts/ci/advisory-summary.test.sh
 
 # Every event still waiting in the `just up` database's outbox, dropped; any other database is refused.
 empty-outbox:
@@ -291,8 +283,9 @@ provider-journey:
 airgap-test:
     ./tests/airgap/run.sh
 
-release-test:
-    for test in scripts/release/*.test.sh; do "./$test" || exit 1; done
+# What only CI runs, each script against its test; `ci` leaves them out.
+scripts-test:
+    for test in scripts/*/*.test.sh; do "./$test" || exit 1; done
 
 # The durable store's suite against one S3 implementation: rustfs, ceph, or external (VAUBAN_TEST_S3_*).
 s3-compat implementation:
@@ -350,7 +343,7 @@ ci: ci-static ci-test
     {{ just_executable() }} up
     {{ just_executable() }} ci-system
 
-ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test prune-test empty-outbox-test advisory-summary-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check release-test newer-than-released images-test soak-test check-sql api-check && (disk "after ci-static")
+ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test empty-outbox-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check newer-than-released images-test soak-test check-sql api-check && (disk "after ci-static")
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 

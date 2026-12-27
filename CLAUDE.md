@@ -46,7 +46,7 @@ when a machine of ours runs it, in `scripts/` when only CI does, and never in a 
 | a route | `web/src/app/app.routes.ts` **and** `web/e2e/routes.ts` |
 | a build step or a gate | the `justfile` — CI invokes the same recipe |
 | a step only CI runs — publishing, signing, releasing | `scripts/release/` or `scripts/ci/`, called by the workflow, with no recipe |
-| a test of such a step | beside its script, as `<script>.test.sh` — a gate runs it, publishing never does |
+| a test of such a step | beside its script, as `<script>.test.sh` — `just scripts-test`, which CI runs only on a pull request that changes `scripts/` |
 | a Kubernetes object Vauban ships | `deploy/chart/vauban/templates/`, with the first change that needs it |
 | how one cluster runs Vauban | not here — the repository that defines that cluster installs the published chart |
 
