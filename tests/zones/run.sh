@@ -16,7 +16,6 @@ work=$cache/run
 registry=vauban.local/mongecorp
 base=http://127.0.0.1:18080 web=http://127.0.0.1:18081
 cluster=zones
-node=kindest/node:v1.34.0
 delay_ms=${DELAY_MS:-0} loss_seconds=${LOSS:-420} upgrade_seconds=240
 for tool in docker kind kubectl helm jq python3 curl openssl git just; do
   command -v "$tool" >/dev/null || { echo "$tool is needed, and is not installed" >&2; exit 1; }
@@ -89,7 +88,7 @@ nodes:
     extraMounts: [{ hostPath: $advisories, containerPath: /advisories, readOnly: true }]
 YAML
 export KUBECONFIG="$work/kubeconfig"
-kind create cluster --name "$cluster" --image "$node" --config "$work/kind.yaml" --wait 180s
+kind create cluster --name "$cluster" --image "$(just pulled kind-node)" --config "$work/kind.yaml" --wait 180s
 workers=$(kind get nodes --name "$cluster" | grep worker | sort)
 while true; do
   docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' 2>/dev/null | awk -v at="$(date -u +%H:%M:%S)" '
@@ -104,8 +103,8 @@ crane_image=$(just pulled crane)
 postgres=$registry/postgres:pinned garage=$registry/garage:pinned
 docker tag "$(just pulled postgres)" "$postgres"
 docker tag "$(just pulled garage)" "$garage"
-known=mirror.gcr.io/library/alpine:3.18.0
-docker pull -q "$known" >/dev/null
+known=$registry/alpine:pinned
+docker tag "$(just pulled alpine)" "$known"
 for image in "$postgres" "$garage" "$registry/vauban:1.0.0-old" "$registry/vauban:1.0.0-new" "$registry/vauban-web:1.0.0-old" "$registry/vauban-web:1.0.0-new"; do
   for member in $(kind get nodes --name "$cluster"); do
     { docker save --platform "linux/$arch" "$image" 2>/dev/null || docker save "$image"; } | docker exec -i "$member" ctr -n k8s.io images import - >/dev/null
