@@ -1,6 +1,7 @@
 import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { components } from '@contract';
+import { TableImports } from '@shared/table';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
@@ -9,7 +10,7 @@ type ComponentView = components['schemas']['ComponentView'];
 /** What the artefact is made of. */
 @Component({
   selector: 'vb-artefact-composition',
-  imports: [DecimalPipe, HlmButtonImports],
+  imports: [DecimalPipe, HlmButtonImports, TableImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let view = composition();
@@ -27,23 +28,23 @@ type ComponentView = components['schemas']['ComponentView'];
       </p>
     }
     @if (count > 0) {
-      <table class="w-full table-fixed text-left text-sm">
+      <table vbTable>
         <caption class="sr-only" i18n>
           The components it is made of
         </caption>
-        <thead class="text-muted-foreground border-b text-xs uppercase">
+        <thead vbTableHead>
           <tr>
-            <th scope="col" class="p-2 font-semibold" i18n>Component</th>
-            <th scope="col" class="p-2 font-semibold" i18n>Package URL</th>
-            <th scope="col" class="w-32 p-2 font-semibold" i18n>Licence</th>
+            <th vbHeaderCell scope="col" i18n>Component</th>
+            <th vbHeaderCell scope="col" i18n>Package URL</th>
+            <th vbHeaderCell scope="col" class="w-32" i18n>Licence</th>
           </tr>
         </thead>
-        <tbody class="divide-y">
+        <tbody vbTableBody>
           @for (component of shown(); track component.purl + component.path) {
-            <tr class="align-top">
-              <td class="p-2">{{ component.name }} {{ component.version }}</td>
-              <td class="p-2 font-mono text-xs break-all">{{ component.purl }}</td>
-              <td class="p-2">{{ component.licence ?? '—' }}</td>
+            <tr>
+              <td vbCell>{{ component.name }} {{ component.version }}</td>
+              <td vbCell class="font-mono text-xs break-all">{{ component.purl }}</td>
+              <td vbCell>{{ component.licence ?? '—' }}</td>
             </tr>
           }
         </tbody>

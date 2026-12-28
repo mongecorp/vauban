@@ -20,7 +20,7 @@ type AffectedPlacementView = components['schemas']['AffectedPlacementView'];
           <span class="font-medium wrap-anywhere">{{ placement.repository }}</span>
         }
         @for (tag of placement.tags; track tag) {
-          <span class="rounded border px-1.5 font-mono text-xs">{{ tag }}</span>
+          <span class="bg-secondary rounded px-1.5 font-mono text-xs">{{ tag }}</span>
         }
       </span>
     }

@@ -10,7 +10,7 @@ import { Page } from '@shared/page';
   template: `
     <section vbPage reading class="gap-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Find affected</h1>
+        <h1 class="page-title" i18n>Find affected</h1>
         <p class="text-muted-foreground text-sm" i18n>
           What is affected? Ask by a CVE, a GHSA or a feed's id.
         </p>

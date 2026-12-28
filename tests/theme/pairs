@@ -25,3 +25,7 @@ ring                          background         3
 input                         background         3
 sidebar-ring                  sidebar            3
 ring                          popover            3
+water                         background         3
+undetermined-border           undetermined-surface 3
+input                         popover            3
+input                         muted              3

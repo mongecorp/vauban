@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { booleanAttribute, ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 
 let banners = 0;
@@ -12,11 +12,18 @@ let banners = 0;
   template: `
     <section
       [attr.aria-labelledby]="titleId"
-      class="bg-muted m-6 mb-0 flex flex-wrap items-start gap-3 rounded-lg border p-4 text-sm"
+      class="flex flex-wrap items-start gap-3 border-b px-6 py-4 text-sm lg:px-10"
+      [class]="
+        isDegraded()
+          ? 'border-undetermined-border bg-undetermined-surface border-dashed'
+          : 'bg-muted'
+      "
     >
       <ng-content select="[bannerSign]" />
       <div class="flex min-w-60 flex-1 flex-col gap-1">
-        <p [id]="titleId" class="font-medium">{{ title() }}</p>
+        <p [id]="titleId" class="font-semibold" [class.text-undetermined]="isDegraded()">
+          {{ title() }}
+        </p>
         <ng-content />
       </div>
       <div class="flex gap-2">
@@ -30,6 +37,7 @@ let banners = 0;
 })
 export class Banner {
   public readonly title = input.required<string>();
+  public readonly isDegraded = input(false, { alias: 'degraded', transform: booleanAttribute });
   public readonly putOff = output();
 
   protected readonly titleId = `banner-${++banners}`;

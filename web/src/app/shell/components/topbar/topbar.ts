@@ -2,18 +2,19 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { Router, RouterLink } from '@angular/router';
 import { Session } from '@core/session/session';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronDown, lucideCircleUser, lucideShield } from '@ng-icons/lucide';
+import { lucideChevronDown, lucideCircleUser } from '@ng-icons/lucide';
+import { vaubanMark } from '@shared/mark';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmSidebarImports } from '@spartan-ng/helm/sidebar';
 import { QUESTIONS, WORKING_SURFACES } from '../../navigation';
 import { Trail } from '../trail/trail';
 
-/** The standalone stand-in for the platform's chrome: product, application, trail, jump. */
+/** The standalone stand-in for the platform's chrome: product, trail, jump. */
 @Component({
   selector: 'vb-topbar',
   imports: [HlmButtonImports, HlmDropdownMenuImports, HlmSidebarImports, NgIcon, RouterLink, Trail],
-  providers: [provideIcons({ lucideChevronDown, lucideCircleUser, lucideShield })],
+  providers: [provideIcons({ lucideChevronDown, lucideCircleUser, vaubanMark })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header
@@ -25,28 +26,13 @@ import { Trail } from '../trail/trail';
         i18n-srOnlyText
         class="sm:hidden"
       ></button>
-      <a routerLink="/supply" class="flex items-center gap-2 text-[13.5px] font-[650]">
-        <ng-icon class="text-primary" name="lucideShield" aria-hidden="true" />
+      <a
+        routerLink="/supply"
+        class="flex items-center gap-2 text-[17px] font-bold tracking-tight [font-stretch:88%]"
+      >
+        <ng-icon name="vaubanMark" class="text-xl" aria-hidden="true" />
         <span class="sr-only sm:not-sr-only" i18n="the product's name, not translated">Vauban</span>
       </a>
-      <button
-        hlmBtn
-        variant="outline"
-        size="sm"
-        class="h-7.5 text-[12.5px]"
-        aria-label="Application: Supply"
-        i18n-aria-label
-        [hlmDropdownMenuTrigger]="applications"
-        i18n
-      >
-        Supply
-        <ng-icon name="lucideChevronDown" aria-hidden="true" />
-      </button>
-      <ng-template #applications>
-        <hlm-dropdown-menu class="min-w-40">
-          <a hlmDropdownMenuItem routerLink="/supply" aria-current="page" i18n>Supply</a>
-        </hlm-dropdown-menu>
-      </ng-template>
       <vb-trail class="hidden md:block" />
       <button
         hlmBtn
