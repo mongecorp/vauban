@@ -10,6 +10,7 @@ import {
 import { components } from '@contract';
 import { Confirmation } from '@shared/confirmation';
 import { Refusal } from '@shared/refusal';
+import { Sign } from '@shared/sign';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 
 type Problem = components['schemas']['Problem'];
@@ -21,10 +22,10 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
 /** A token: live with its revocation, or revoked and kept for audit. */
 @Component({
   selector: 'vb-token-row',
-  imports: [Confirmation, HlmButtonImports, Refusal],
+  imports: [Confirmation, HlmButtonImports, Refusal, Sign],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="flex flex-col gap-2 p-3">
+    <div class="flex flex-col gap-2 py-3">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-1 basis-60 flex-col">
           <span [class.text-muted-foreground]="token().revokedAt">{{ token().name }}</span>
@@ -34,7 +35,8 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
             } @else if (hasExpired()) {
               expired {{ day(token().expiresAt) }}
             } @else if (isExpiringSoon()) {
-              <span aria-hidden="true">⚠</span> expires {{ day(token().expiresAt) }}, within 7 days
+              <vb-sign name="signAttention" class="align-text-bottom" /> expires
+              {{ day(token().expiresAt) }}, within 7 days
             } @else {
               expires {{ day(token().expiresAt) }}
             }

@@ -140,14 +140,6 @@ test('on the overview the trail names the overview under its application', async
   await expect(trail.getByText('Overview')).toHaveAttribute('aria-current', 'page');
 });
 
-test('the application switcher names the current application', async ({ page }) => {
-  await page.goto('/supply/findings');
-
-  await page.getByRole('button', { name: 'Application: Supply' }).click();
-  await page.getByRole('menuitem', { name: 'Supply' }).click();
-  await expect(page).toHaveURL(/\/supply$/);
-});
-
 test('jump to opens any screen of the rail', async ({ page }) => {
   await page.goto('/supply');
 

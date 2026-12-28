@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleCheck, lucideCircleX } from '@ng-icons/lucide';
+import { signCheck, signCross } from '@shared/signs';
 import { TableImports } from '@shared/table';
 import { outcomeSaid } from '../outcomes';
 
@@ -13,7 +13,7 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
 @Component({
   selector: 'vb-audit-table',
   imports: [NgIcon, RouterLink, TableImports],
-  providers: [provideIcons({ lucideCircleCheck, lucideCircleX })],
+  providers: [provideIcons({ signCheck, signCross })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
@@ -93,7 +93,7 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
               <td vbCell>
                 <div class="flex items-center gap-1">
                   <ng-icon
-                    [name]="record.outcome === 'denied' ? 'lucideCircleX' : 'lucideCircleCheck'"
+                    [name]="record.outcome === 'denied' ? 'signCross' : 'signCheck'"
                     aria-hidden="true"
                   />
                   {{ outcome(record.outcome) }}

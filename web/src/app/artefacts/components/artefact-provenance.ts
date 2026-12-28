@@ -19,9 +19,9 @@ type ArtefactProvenanceView = components['schemas']['ArtefactProvenanceView'];
         @if (provenance().attestations.length === 0) {
           <p class="text-sm" i18n>No provenance attestation is attached to this digest.</p>
         } @else {
-          <ul class="flex flex-col divide-y rounded-lg border">
+          <ul class="flex flex-col ruled divide-y border-b">
             @for (attestation of provenance().attestations; track attestation.digest) {
-              <li class="flex flex-col gap-2 p-3 text-sm">
+              <li class="flex flex-col gap-2 py-3 text-sm">
                 <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1">
                   <dt class="text-muted-foreground" i18n>Built by</dt>
                   <dd class="break-all">

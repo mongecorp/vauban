@@ -2,6 +2,7 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { withSigns } from '@shared/sign.testing';
 import { Session } from '@core/session/session';
 import { GetSetUp } from './get-set-up';
 import { expectFocusedAndBusy } from '@shared/sending.testing';
@@ -222,6 +223,18 @@ describe('GetSetUp', () => {
     return sent.request.body;
   }
 
+  it('draws the keys while its reader holds no token', async () => {
+    const fixture = await opened(tokens({ tokens: [] }));
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('vb-drawing')).not.toBeNull();
+  });
+
+  it('draws nothing beside the tokens its reader holds', async () => {
+    const fixture = await opened();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('vb-drawing')).toBeNull();
+  });
+
   it('says leaving loses the minted secret, and that the page asks before', async () => {
     const fixture = await opened();
 
@@ -257,7 +270,8 @@ describe('GetSetUp', () => {
     const fixture = await opened(tokens({ tokens: [LAPTOP] }));
     vi.useRealTimers();
 
-    expect(text(fixture).replace(/\s+/g, ' ')).toContain(
+    const said = withSigns(fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(said.replace(/\s+/g, ' ')).toContain(
       '⚠ expires 2027-03-01, within 7 days · everything you may do',
     );
   });

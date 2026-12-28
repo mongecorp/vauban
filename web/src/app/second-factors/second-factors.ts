@@ -10,7 +10,7 @@ import {
 } from '@angular/core';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleCheck } from '@ng-icons/lucide';
+import { signCheck } from '@shared/signs';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
 import { Confirmation } from '@shared/confirmation';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
@@ -41,12 +41,12 @@ type Problem = components['schemas']['Problem'];
     Refusal,
     TotpEnrolment,
   ],
-  providers: [FreshProof, OwnFactors, provideIcons({ lucideCircleCheck })],
+  providers: [FreshProof, OwnFactors, provideIcons({ signCheck })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section vbPage reading class="gap-8">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Your second factors</h1>
+        <h1 class="page-title" i18n>Your second factors</h1>
         @if (own.refusal(); as refusal) {
           <p class="text-muted-foreground">{{ refusal.detail }}</p>
         } @else {
@@ -58,47 +58,35 @@ type Problem = components['schemas']['Problem'];
       </header>
       @if (own.factors(); as factors) {
         <section aria-labelledby="authenticator-apps" class="flex flex-col gap-3">
-          <h2
-            id="authenticator-apps"
-            class="text-muted-foreground text-xs font-semibold uppercase"
-            i18n
-          >
-            Authenticator apps
-          </h2>
-          <ul class="divide-y rounded-lg border">
+          <h2 id="authenticator-apps" class="section-title" i18n>Authenticator apps</h2>
+          <ul class="ruled divide-y border-b">
             @for (factor of factors.totp; track factor.id) {
               <li><vb-factor-row [factor]="factor" kind="Authenticator app" i18n-kind /></li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm" i18n>No authenticator app enrolled.</li>
+              <li class="text-muted-foreground py-3 text-sm" i18n>
+                No authenticator app enrolled.
+              </li>
             }
           </ul>
           <vb-totp-enrolment [offered]="factors.enrolTotp" />
         </section>
         <section aria-labelledby="passkeys" class="flex flex-col gap-3">
-          <h2 id="passkeys" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
-            Passkeys
-          </h2>
-          <ul class="divide-y rounded-lg border">
+          <h2 id="passkeys" class="section-title" i18n>Passkeys</h2>
+          <ul class="ruled divide-y border-b">
             @for (factor of factors.passkeys; track factor.id) {
               <li><vb-factor-row [factor]="factor" kind="Passkey" i18n-kind /></li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm" i18n>No passkey enrolled.</li>
+              <li class="text-muted-foreground py-3 text-sm" i18n>No passkey enrolled.</li>
             }
           </ul>
           <vb-passkey-enrolment [offered]="factors.enrolPasskey" />
         </section>
         <section aria-labelledby="recovery-codes" class="flex flex-col gap-3">
-          <h2
-            id="recovery-codes"
-            class="text-muted-foreground text-xs font-semibold uppercase"
-            i18n
-          >
-            Recovery codes
-          </h2>
+          <h2 id="recovery-codes" class="section-title" i18n>Recovery codes</h2>
           @if (own.shownCodes(); as shown) {
-            <div class="flex flex-col gap-3 rounded-lg border p-4">
+            <div class="flex flex-col gap-3 shown-once p-4">
               <p #codesStatement tabindex="-1" class="flex items-center gap-2 font-medium">
-                <ng-icon name="lucideCircleCheck" aria-hidden="true" />
+                <ng-icon name="signCheck" aria-hidden="true" />
                 @if (shown.isWithFirstFactor) {
                   <ng-container i18n>Your recovery codes — shown once, here, now</ng-container>
                 } @else {
@@ -120,7 +108,7 @@ type Problem = components['schemas']['Problem'];
               }
             </div>
           }
-          <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 ruled border-b pt-4! pb-4">
             <div class="flex flex-col gap-1">
               <p class="font-medium" i18n>{{ factors.recoveryCodesLeft }} of 10 left</p>
               <p class="text-muted-foreground text-sm" i18n>
