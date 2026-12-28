@@ -10,7 +10,7 @@
       "name": "EUPL-1.2",
       "identifier": "EUPL-1.2"
     },
-    "version": "0.1.0"
+    "version": "1.0.0"
   },
   "paths": {
     "/api": {
@@ -263,7 +263,7 @@
           {
             "name": "verdict",
             "in": "query",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs\nas they are now, or `attached` for signatures or attestations served beside their image. A list narrowed so reads a bounded number of placements per\nrequest: a page may hold fewer rows than a full one, or none, and still name a `next`.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs\nas they are now, `judged-by-image` for an index, or `attached` for signatures or attestations\nserved beside their image. A list narrowed so reads a bounded number of placements per\nrequest: a page may hold fewer rows than a full one, or none, and still name a `next`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2774,8 +2774,18 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The draft changes nothing the policy keeps: the version in force stays, and is the ETag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyUnchangedView"
+                }
+              }
+            }
+          },
           "204": {
-            "description": "The draft is in force, or already was; the ETag is the version in force"
+            "description": "The draft is in force as a new version, which is the ETag"
           },
           "400": {
             "description": "The request is malformed: a parameter or the body cannot be read",
@@ -8217,7 +8227,7 @@
         "properties": {
           "lastRefreshedAt": {
             "type": "string",
-            "description": "RFC 3339.",
+            "description": "When its advisories are from, in RFC 3339: its last download, or the newest advisory of the\nbundle an operator carried in.",
             "example": "2026-12-07T11:30:00Z"
           },
           "name": {
@@ -8569,7 +8579,7 @@
           },
           "quality": {
             "type": "string",
-            "description": "`complete`, `partial`, `unknown`, or `pending` until it is recorded.",
+            "description": "`complete`, `partial` or `unknown` once recorded, `pending` until then. Nothing will be\nrecorded of the others: `given-up`, `per-image` for an image index, whose images are each\nread on their own, and `not-read` for what Vauban reads nothing inside.",
             "example": "complete"
           },
           "unknown": {
@@ -9787,7 +9797,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "The kind of rule that refused: `finding`, `licence`, `composition`, `age`,\n`advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind\nwas recorded whose kind nothing it holds tells.",
+            "description": "The kind of rule that refused: `finding`, `licence`, `composition`, `components`,\n`age`, `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind\nwas recorded whose kind nothing it holds tells.",
             "example": "provenance"
           },
           "licence": {
@@ -10075,7 +10085,8 @@
           "feed",
           "component",
           "path",
-          "isVersionCompared"
+          "isVersionCompared",
+          "isFeedSynced"
         ],
         "properties": {
           "advisory": {
@@ -10105,6 +10116,10 @@
             ],
             "description": "The first version that fixes it; absent when none is published.",
             "example": "7.8.2"
+          },
+          "isFeedSynced": {
+            "type": "boolean",
+            "description": "False where its feed is no longer synced: it still counts in the verdict, and nothing updates\nit."
           },
           "isScoreStated": {
             "type": [
@@ -10177,7 +10192,7 @@
               "string",
               "null"
             ],
-            "description": "When the least recently refreshed feed was last refreshed; absent before the first sync.",
+            "description": "When the oldest feed's advisories are from; absent where no feed is synced.",
             "example": "2026-12-10T11:46:00Z"
           },
           "severities": {
@@ -10450,6 +10465,25 @@
           },
           "scope": {
             "$ref": "#/components/schemas/ScopeView"
+          }
+        }
+      },
+      "GrantedView": {
+        "type": "object",
+        "required": [
+          "repository",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScopeAction"
+            }
+          },
+          "repository": {
+            "type": "string",
+            "example": "team/app"
           }
         }
       },
@@ -11308,6 +11342,17 @@
             "type": "string",
             "example": "2026-12-01T09:00:00Z"
           },
+          "referred": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReferredView",
+                "description": "What it refers to, where it is a referrer judged on its own; absent otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "repository": {
             "type": "string",
             "example": "released/app"
@@ -11330,7 +11375,7 @@
           },
           "verdict": {
             "type": "string",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they\nare now, `attached`: signatures or attestations served beside their image, not judged, or\n`nothing-to-judge`: a Maven release that holds only its pom. None of the last three is\ncompliant.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they\nare now, `judged-by-image`: an index, each image it lists being judged on its own,\n`attached`: signatures or attestations served beside their image, not judged, or\n`nothing-to-judge`: a Maven release that holds only its pom. None of the last four is\ncompliant.",
             "example": "pending"
           }
         }
@@ -11943,12 +11988,17 @@
           "isComplete",
           "isSuperseded",
           "isStalled",
+          "holdsComments",
           "links"
         ],
         "properties": {
           "advisorySet": {
             "type": "integer",
             "format": "int64"
+          },
+          "holdsComments": {
+            "type": "boolean",
+            "description": "The draft holds comments, which the policy does not keep."
           },
           "isComplete": {
             "type": "boolean",
@@ -11994,13 +12044,24 @@
             "items": {
               "$ref": "#/components/schemas/RepositoryRefusalsView"
             },
-            "description": "Each declared repository the draft refuses an artefact from."
+            "description": "Each declared repository the draft refuses an artefact from that its reader may read."
           },
           "refusedByRule": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RuleRefusalsView"
             }
+          },
+          "refusedElsewhere": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RefusedElsewhereView",
+                "description": "Present when the draft refuses artefacts from repositories its reader may not read: a\npreview names the repositories its reader may read, and counts the others."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "released": {
             "type": "integer",
@@ -12072,6 +12133,20 @@
             "items": {
               "$ref": "#/components/schemas/RuleParameterView"
             }
+          }
+        }
+      },
+      "PolicyUnchangedView": {
+        "type": "object",
+        "description": "A draft that changes nothing the policy keeps, such as a comment: no version is made.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version that stays in force."
           }
         }
       },
@@ -12472,6 +12547,14 @@
           "detail": {
             "type": "string"
           },
+          "explanation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What a pull of it from the target is told beyond its rule, and what clears it.",
+            "example": "It is unsigned."
+          },
           "image": {
             "oneOf": [
               {
@@ -12851,6 +12934,76 @@
         ],
         "description": "The verdict a pull of a reference would meet; for an index, with the verdict of each image it\nlists."
       },
+      "ReferredSubjectView": {
+        "type": "object",
+        "description": "What a listed referrer is about: its digest, its tags in the referrer's repository, and, where\nthat repository holds it, the way to its page.",
+        "required": [
+          "digest",
+          "tags"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
+          },
+          "links": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListedArtefactLinks"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ReferredView": {
+        "type": "object",
+        "description": "The image a listed referrer is about, and the type of artefact it says it is.",
+        "required": [
+          "subject"
+        ],
+        "properties": {
+          "artifactType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its `artifactType`; absent where it states none.",
+            "example": "application/vnd.example.release-notes"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/ReferredSubjectView"
+          }
+        }
+      },
+      "RefusedElsewhereView": {
+        "type": "object",
+        "description": "What the draft refuses in the repositories its reader may not read, counted together.",
+        "required": [
+          "repositories",
+          "artefacts"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "repositories": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "RegisteredAdvisoryLinks": {
         "type": "object",
         "required": [
@@ -12869,6 +13022,7 @@
         "required": [
           "advisory",
           "feed",
+          "isFeedSynced",
           "isFixAvailable",
           "affectedHoldings",
           "released",
@@ -12899,6 +13053,10 @@
             "format": "int64",
             "description": "The advisory set in force when it first reached a holding the caller may read; absent when\nthat was before Vauban kept it.",
             "example": 12
+          },
+          "isFeedSynced": {
+            "type": "boolean",
+            "description": "False where the feed is no longer synced: the advisory still counts in verdicts, and nothing\nupdates it."
           },
           "isFixAvailable": {
             "type": "boolean",
@@ -13338,7 +13496,7 @@
           },
           "verdict": {
             "type": "string",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not\nrecorded or not matched, `given-up` once either failed for good, `attached`: signatures\nor attestations, served beside the image they are about and not judged, or\n`judged-by-image`: an index read by reference has no verdict of its own; each image it lists\nis judged on its own, in `images`.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not\nrecorded or not matched, `given-up` once either failed for good, `attached`: signatures\nor attestations, served beside the image they are about and not judged, or\n`judged-by-image`: an index has no verdict of its own; each image it lists is judged on its\nown.",
             "example": "non-compliant"
           }
         }
@@ -13953,11 +14111,16 @@
         "type": "object",
         "required": [
           "name",
+          "isDeclared",
           "affordances"
         ],
         "properties": {
           "affordances": {
             "$ref": "#/components/schemas/ServiceAccountAffordances"
+          },
+          "isDeclared": {
+            "type": "boolean",
+            "description": "Whether the access declaration lists it, which taken off the list goes out of use."
           },
           "name": {
             "type": "string"
@@ -13979,11 +14142,19 @@
         "type": "object",
         "required": [
           "serviceAccounts",
+          "outOfUse",
           "affordances"
         ],
         "properties": {
           "affordances": {
             "$ref": "#/components/schemas/ServiceAccountsAffordances"
+          },
+          "outOfUse": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names the access declaration no longer lists, whose tokens are refused."
           },
           "serviceAccounts": {
             "type": "array",
@@ -14106,6 +14277,7 @@
         "required": [
           "name",
           "requestedAt",
+          "granted",
           "approve",
           "decline"
         ],
@@ -14115,6 +14287,13 @@
           },
           "decline": {
             "$ref": "#/components/schemas/Affordance"
+          },
+          "granted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantedView"
+            },
+            "description": "What the declaration grants the name, by repository; approving gives it."
           },
           "name": {
             "type": "string",
@@ -14318,7 +14497,7 @@
       },
       "SuppliedCompositionView": {
         "type": "object",
-        "description": "The SBOM its publisher supplied and signed, standing in for a composition Vauban could not read:\nwho signed it, how many of the components it claims were compared with no advisory, and whether\nthe artefact was judged on it, which it is not where a licence rule is in force, since an SBOM\nstates no licence Vauban reads.",
+        "description": "The SBOM its publisher supplied and signed, standing in for a composition Vauban does not know:\nwho signed it, how many of the components it claims were compared with no advisory, and whether\nthe artefact was judged on it, which it is not where a licence rule is in force, since an SBOM\nstates no licence Vauban reads.",
         "required": [
           "isJudgedOn",
           "sbom",
@@ -14424,6 +14603,7 @@
           "name",
           "kind",
           "expiresAt",
+          "isDeclared",
           "affordances"
         ],
         "properties": {
@@ -14437,6 +14617,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "isDeclared": {
+            "type": "boolean",
+            "description": "Whether it is the one the access declaration takes from its account's Secret."
           },
           "kind": {
             "type": "string",
