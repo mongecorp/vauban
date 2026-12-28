@@ -7,7 +7,7 @@ import { NoMatch } from '@shared/no-match';
 import { Refusal } from '@shared/refusal';
 import { noLongerSyncedSaid } from '@shared/feed';
 import { scoreSaid } from '@shared/score';
-import { severitySaid } from '@shared/severity';
+import { SeverityScale } from '@shared/severity-scale';
 import { TableImports } from '@shared/table';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
@@ -32,6 +32,7 @@ import { Page } from '@shared/page';
     NoMatch,
     Refusal,
     RouterLink,
+    SeverityScale,
     TableImports,
   ],
   providers: [FindingsRegister, provideIcons({ signCheck, signDash })],
@@ -147,9 +148,7 @@ import { Page } from '@shared/page';
                     </th>
                     <td vbCell>
                       @if (row.severity) {
-                        <span class="rounded border px-1.5 text-xs">{{
-                          severitySaid(row.severity)
-                        }}</span>
+                        <vb-severity-scale [severity]="row.severity" />
                       } @else {
                         <span class="text-muted-foreground" i18n>No severity stated</span>
                       }
@@ -239,7 +238,6 @@ export class Findings implements OnInit {
   protected readonly placeholders = [1, 2, 3, 4, 5];
   protected readonly noLongerSyncedSaid = noLongerSyncedSaid;
   protected readonly scoreSaid = scoreSaid;
-  protected readonly severitySaid = severitySaid;
   protected readonly locale = inject(LOCALE_ID);
 
   ngOnInit(): Promise<void> {

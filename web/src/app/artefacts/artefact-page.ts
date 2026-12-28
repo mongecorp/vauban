@@ -5,6 +5,7 @@ import { ApiHome } from '@core/api-home/api-home';
 import { expanded } from '@core/api-home/uri-template';
 import { EmptyError, firstValueFrom, Observable, Subject, takeUntil } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
+import { Crossing } from './components/artefact-crossing';
 import { PromotionRefusal } from './components/promotion-dialog';
 import { packageVersion } from '@shared/named';
 
@@ -105,6 +106,22 @@ export class ArtefactPage {
       isNothingToJudge: this.isNothingToJudge(),
     })),
   );
+
+  /** How far it gets through the walls, where every repository holding it says the same. */
+  readonly crossing = computed<Crossing | undefined>(() => {
+    if (this.composition()?.quality === 'unknown') {
+      return 'composition-unknown';
+    }
+    const verdicts = new Set(this.verdicts()?.map((verdict) => verdict.verdict));
+    if (verdicts.size !== 1) {
+      return undefined;
+    }
+    return verdicts.has('compliant')
+      ? 'passed'
+      : verdicts.has('non-compliant')
+        ? 'refused'
+        : undefined;
+  });
 
   /** Each SBOM a repository was judged on, or would have been, in place of what Vauban could not
    * read, once each. */
