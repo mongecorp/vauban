@@ -16,6 +16,7 @@ import { components } from '@contract';
 import { authorSaid } from '@shared/author-said';
 import { algorithmSaid } from '@shared/key-algorithm';
 import { GrantForm } from '@shared/grant-form';
+import { Drawing } from '@shared/drawing';
 import { Refusal } from '@shared/refusal';
 import { severitySaid } from '@shared/severity';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -29,13 +30,23 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
 /** Denial: one refusal, permanent at its reference, and what can be done about it. */
 @Component({
   selector: 'vb-denial',
-  imports: [Page, DatePipe, GrantForm, HlmButtonImports, NgTemplateOutlet, Refusal, RouterLink],
+  imports: [
+    Page,
+    DatePipe,
+    Drawing,
+    GrantForm,
+    HlmButtonImports,
+    NgTemplateOutlet,
+    Refusal,
+    RouterLink,
+  ],
   providers: [DenialPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex flex-1' },
   template: `
-    <section vbPage reading class="gap-6">
+    <section vbPage reading class="min-w-0 flex-1 gap-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Refused by policy</h1>
+        <h1 class="page-title" i18n>Refused by policy</h1>
         <p class="text-muted-foreground font-mono text-sm break-all">{{ reference() }}</p>
       </header>
       @if (page.refusal(); as refusal) {
@@ -86,10 +97,10 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
         @let isSuperseded = denial.standing?.state === 'superseded';
         @let hasRemedy = !denial.advisory || !!denial.fixedVersion;
         <section aria-labelledby="can-do" class="flex flex-col gap-2">
-          <h2 id="can-do" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
-            What you can do
-          </h2>
-          <div class="flex flex-col gap-2 rounded-lg border p-4 text-sm">
+          <h2 id="can-do" class="section-title" i18n>What you can do</h2>
+          <div
+            class="ruled flex flex-col gap-2 text-sm *:first:mt-2 [&>p.font-semibold]:text-xl [&>p.font-semibold]:text-balance"
+          >
             @let trusting = denial.trustDeclaredBy ?? denial.repository;
             @if (isSuperseded) {
               @if (page.nowInForce(); as inForce) {
@@ -410,8 +421,8 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
           <ng-container *ngTemplateOutlet="waiverRoute" />
         }
         <section aria-labelledby="why" class="flex flex-col gap-2">
-          <h2 id="why" class="text-muted-foreground text-xs font-semibold uppercase" i18n>Why</h2>
-          <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
+          <h2 id="why" class="section-title" i18n>Why</h2>
+          <dl class="ruled facts text-sm">
             <dt class="text-muted-foreground" i18n>Rule</dt>
             <dd>
               <code class="font-mono">{{ denial.rule }}</code>
@@ -478,13 +489,13 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
           </dl>
         </section>
         <section aria-labelledby="who" class="flex flex-col gap-2">
-          <h2 id="who" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
-            Who set this rule
-          </h2>
-          <p class="text-sm" i18n>
-            {{ authorSaid(denial.ruleAuthorName) }}, last changed
-            {{ denial.ruleModifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
-          </p>
+          <h2 id="who" class="section-title" i18n>Who set this rule</h2>
+          <div class="ruled">
+            <p class="mt-3 text-sm" i18n>
+              {{ authorSaid(denial.ruleAuthorName) }}, last changed
+              {{ denial.ruleModifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
+            </p>
+          </div>
         </section>
         @if (hasRemedy && (page.isWaived() || (denial.waivable && !isSuperseded))) {
           <ng-container *ngTemplateOutlet="waiverRoute" />
@@ -545,6 +556,12 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
         </ng-template>
       }
     </section>
+    @if (page.gate(); as gate) {
+      <vb-drawing
+        [name]="gate"
+        class="sticky bottom-0 mr-2 w-2/5 max-w-140 shrink-0 self-end max-[75rem]:hidden"
+      />
+    }
   `,
 })
 export class Denial {

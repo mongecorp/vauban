@@ -14,6 +14,7 @@ import { ArtefactProvenance } from './components/artefact-provenance';
 import { ArtefactSignatures } from './components/artefact-signatures';
 import { ArtefactPromotion } from './components/artefact-promotion';
 import { ArtefactQuality } from './components/artefact-quality';
+import { ArtefactCrossing } from './components/artefact-crossing';
 import { ArtefactRepositories } from './components/artefact-repositories';
 import { ArtefactWaivers } from './components/artefact-waivers';
 import { PromotionDialog } from './components/promotion-dialog';
@@ -33,6 +34,7 @@ import { Page } from '@shared/page';
     ArtefactProvenance,
     ArtefactSignatures,
     ArtefactQuality,
+    ArtefactCrossing,
     ArtefactRepositories,
     ArtefactWaivers,
     HlmButtonImports,
@@ -45,7 +47,7 @@ import { Page } from '@shared/page';
   template: `
     <section vbPage class="gap-6">
       <header class="flex flex-col gap-2">
-        <h1 class="text-2xl font-semibold">
+        <h1 class="page-title">
           @if (page.title(); as title) {
             {{ title }}
           } @else {
@@ -84,16 +86,25 @@ import { Page } from '@shared/page';
             [isSupplied]="page.suppliedCompositions().length > 0"
           />
         }
-        <vb-artefact-repositories [holdings]="page.holdings()" />
+        <div class="grid items-start gap-8 xl:grid-cols-2">
+          <vb-artefact-repositories
+            [holdings]="page.holdings()"
+            [class.xl:col-span-2]="!page.crossing()"
+          />
+          @if (page.crossing(); as crossing) {
+            <vb-artefact-crossing [crossing]="crossing" class="max-sm:hidden" />
+          }
+        </div>
         @if (page.images(); as listed) {
           <vb-artefact-images [images]="listed.images" [count]="listed.count" />
         }
         @if (!page.isNothingToJudge()) {
           <hlm-tabs [tab]="'composition'">
             <hlm-tabs-list
+              variant="line"
               aria-label="Facets of this artefact"
               i18n-aria-label
-              class="h-auto max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto"
+              class="h-auto w-full flex-wrap justify-start border-b group-data-horizontal/tabs:h-auto"
             >
               <button [hlmTabsTrigger]="'composition'" i18n>Composition</button>
               @if (page.signatures() || page.provenance()) {
@@ -156,7 +167,7 @@ import { Page } from '@shared/page';
         }
         @if (page.isPromotable()) {
           <section aria-labelledby="promotion" class="flex flex-col gap-2">
-            <h2 id="promotion" class="text-lg font-semibold" i18n>Promotion</h2>
+            <h2 id="promotion" class="section-title" i18n>Promotion</h2>
             @for (placement of artefact.placements; track placement.repository) {
               @if (page.targets()[placement.repository]; as reached) {
                 <vb-artefact-promotion

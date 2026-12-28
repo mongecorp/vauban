@@ -4,6 +4,7 @@ import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { firstValueFrom } from 'rxjs';
 import { PutOffLayers } from '@core/put-off-layers/put-off-layers';
+import { SignName } from '@shared/sign';
 import { spoken } from '@shared/spoken';
 import { FrameState } from '../shell/frame-state';
 import { OverviewService } from './overview.service';
@@ -98,7 +99,7 @@ function unavailable(pulls: OverviewCount): string {
 /** A change since yesterday: how many, its sign, the sentence, and where it is resolved. */
 export interface Change {
   readonly count: number;
-  readonly sign: '✕' | '⚠' | '✓';
+  readonly sign: SignName;
   readonly sentence: string;
   readonly resolution: Resolution;
 }
@@ -112,7 +113,7 @@ function newIn(advisories: OverviewNewAdvisories | null | undefined): Change[] {
   return [
     {
       count,
-      sign: '⚠',
+      sign: 'signAttention',
       sentence:
         count === 1
           ? $localize`1 advisory new in advisory set ${advisorySet}:set:`
@@ -127,7 +128,7 @@ function changesFrom(changes: OverviewChanges): Change[] {
   const all: Change[] = [
     {
       count: changes.becameNonCompliant,
-      sign: '✕',
+      sign: 'signCross',
       sentence:
         under === null || under === undefined
           ? $localize`${changes.becameNonCompliant}:count: released artefacts became non-compliant`
@@ -143,7 +144,7 @@ function changesFrom(changes: OverviewChanges): Change[] {
     },
     {
       count: changes.promotionsRefused,
-      sign: '✕',
+      sign: 'signCross',
       sentence: $localize`${changes.promotionsRefused}:count: promotions refused`,
       resolution: {
         route: '/supply/audit',
@@ -154,19 +155,19 @@ function changesFrom(changes: OverviewChanges): Change[] {
     ...newIn(changes.newAdvisories),
     {
       count: changes.waiversExpiring,
-      sign: '⚠',
+      sign: 'signAttention',
       sentence: $localize`${changes.waiversExpiring}:count: waivers expiring soon`,
       resolution: { route: '/supply/waivers', label: $localize`Review` },
     },
     {
       count: changes.ingested,
-      sign: '✓',
+      sign: 'signCheck',
       sentence: $localize`${changes.ingested}:count: artefacts ingested`,
       resolution: { route: '/supply/artefacts', label: $localize`See them` },
     },
     {
       count: changes.compositionUndetermined,
-      sign: '⚠',
+      sign: 'signQuestion',
       sentence: $localize`${changes.compositionUndetermined}:count: ingested with composition undetermined`,
       resolution: {
         route: '/supply/artefacts',
@@ -237,6 +238,8 @@ export class PlatformToday {
     ];
     return [...signals.filter((s) => s.isBreaching), ...signals.filter((s) => !s.isBreaching)];
   });
+
+  readonly isBreaching = computed(() => this.signals().some((signal) => signal.isBreaching));
 
   async load(): Promise<void> {
     const offered = this.home.affordances().overview;

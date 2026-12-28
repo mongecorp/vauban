@@ -18,3 +18,13 @@ Apache-2.0 licensed:
   https://github.com/google/osv-scanner/tree/v1.9.2/internal/semantic/fixtures — Apache-2.0
 
 The vendored vectors carry no local modifications.
+
+This product ships three fonts under web/src/fonts, each under the SIL Open Font
+License 1.1, whose text stands beside the font:
+
+  Bricolage Grotesque — Copyright 2022 The Bricolage Grotesque Project Authors
+  https://github.com/ateliertriay/bricolage — OFL-1.1
+  EB Garamond — Copyright 2017 The EB Garamond Project Authors
+  https://github.com/octaviopardo/EBGaramond12 — OFL-1.1
+  Commit Mono — Copyright (c) 2023 Eigil Nikolajsen
+  https://github.com/eigilnikolajsen/commit-mono — OFL-1.1

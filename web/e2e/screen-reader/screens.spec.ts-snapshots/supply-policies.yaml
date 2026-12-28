@@ -1,7 +1,6 @@
 - banner:
   - link "Vauban":
     - /url: /supply
-  - 'button "Application: Supply"': Supply
   - navigation "Breadcrumb":
     - list:
       - listitem:

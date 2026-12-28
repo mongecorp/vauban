@@ -147,6 +147,18 @@ describe('Waivers', () => {
     return asked.request.body;
   }
 
+  it('draws a signed pass while no waiver was ever granted', async () => {
+    const fixture = await opened(register({ waivers: [] }));
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('vb-drawing')).not.toBeNull();
+  });
+
+  it('draws nothing beside the waivers it holds', async () => {
+    const fixture = await opened();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('vb-drawing')).toBeNull();
+  });
+
   it('lists the waivers expiring within seven days apart from those in force', async () => {
     await opened();
 

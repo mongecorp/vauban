@@ -1,0 +1,11 @@
+const sign = (path: string) =>
+  `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="${path}"/></svg>`;
+
+export const signCheck = sign('M2.5 8.5 6.3 12.3 13.5 4');
+export const signCross = sign('M3.5 3.5l9 9M12.5 3.5l-9 9');
+export const signAttention = sign('M8 2v8M8 12.6v2');
+export const signQuestion = sign('M4.5 5.5V3h7v4.2L8 8.8V11M8 13v1.6');
+export const signDash = sign('M3.5 8h9');
+export const signPending = sign('M2 8h2M7 8h2M12 8h2');
+export const signAttached = sign('M6 10 10 6M7 4.5 9.5 2 14 6.5 11.5 9M4.5 7 2 9.5 6.5 14 9 11.5');
+export const signKey = sign('M9 7l5-5M11.5 4.5l2 2M2.5 10.2l3-3 3.3 3.3-3 3z');

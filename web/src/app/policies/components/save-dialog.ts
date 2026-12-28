@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ImpactFigures } from '@shared/impact-figures';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
@@ -11,7 +12,14 @@ type Problem = components['schemas']['Problem'];
 /** What a draft policy would refuse, computed by the server and shown before it is saved. */
 @Component({
   selector: 'vb-save-dialog',
-  imports: [FitsTheWindow, HlmButtonImports, HlmDialogImports, StaysInView, UndeclaredRepositories],
+  imports: [
+    ImpactFigures,
+    FitsTheWindow,
+    HlmButtonImports,
+    HlmDialogImports,
+    StaysInView,
+    UndeclaredRepositories,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="impact() ? 'open' : 'closed'" (closed)="cancelled.emit()">
@@ -37,25 +45,17 @@ type Problem = components['schemas']['Problem'];
               </p>
             </hlm-dialog-header>
             <p role="status" class="text-muted-foreground text-sm">{{ progressSaid() }}</p>
-            <ul class="flex flex-col gap-1 text-sm">
-              @if (impact.pulledRecently != null) {
-                <li i18n>{{ impact.pulledRecently }} pulled in the last 7 days</li>
-              } @else {
-                <li i18n>How many were pulled in the last 7 days is unknown</li>
-              }
-              <li i18n>{{ impact.released }} released</li>
-              <li i18n>{{ impact.neither }} neither pulled lately nor released</li>
-            </ul>
+            <vb-impact-figures
+              [pulledRecently]="impact.pulledRecently"
+              [released]="impact.released"
+              [neither]="impact.neither"
+            />
             @if (impact.refusedByRepository.length > 0 || impact.refusedElsewhere) {
               <section aria-labelledby="refused-by-repository" class="flex flex-col gap-1">
-                <h3
-                  id="refused-by-repository"
-                  class="text-muted-foreground text-xs font-semibold uppercase"
-                  i18n
-                >
+                <h3 id="refused-by-repository" class="text-sm font-semibold" i18n>
                   Refused by repository
                 </h3>
-                <ul class="text-sm">
+                <ul class="divide-y border-b text-sm *:py-2">
                   @for (counted of impact.refusedByRepository; track counted.repository) {
                     <li>{{ counted.repository }}: {{ counted.artefacts }}</li>
                   }
@@ -74,14 +74,8 @@ type Problem = components['schemas']['Problem'];
             }
             @if (impact.refusedByRule.length > 0) {
               <section aria-labelledby="refused-by-rule" class="flex flex-col gap-1">
-                <h3
-                  id="refused-by-rule"
-                  class="text-muted-foreground text-xs font-semibold uppercase"
-                  i18n
-                >
-                  Refused by rule
-                </h3>
-                <ul class="text-sm">
+                <h3 id="refused-by-rule" class="text-sm font-semibold" i18n>Refused by rule</h3>
+                <ul class="divide-y border-b text-sm *:py-2">
                   @for (counted of impact.refusedByRule; track counted.rule) {
                     <li>{{ counted.rule }}: {{ counted.artefacts }}</li>
                   }
@@ -102,7 +96,7 @@ type Problem = components['schemas']['Problem'];
               <p role="alert" class="text-destructive text-sm">{{ refusal.detail }}</p>
             }
             <hlm-dialog-footer vbStaysInView>
-              <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
+              <button hlmBtn variant="outline" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>
               <button hlmBtn type="button" (click)="confirmed.emit()" i18n>Save policy</button>
