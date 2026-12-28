@@ -37,7 +37,7 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="flex flex-wrap items-center gap-3 p-3">
+    <div class="flex flex-wrap items-center gap-3 py-3">
       <div class="flex flex-col">
         <span class="font-medium">{{ label() }}</span>
         <span class="text-muted-foreground text-sm" i18n>
@@ -71,7 +71,7 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
       }
     </div>
     @if (isRenaming()) {
-      <form [formRoot]="nameForm" class="flex flex-wrap items-end gap-2 px-3 pb-3">
+      <form [formRoot]="nameForm" class="flex flex-wrap items-end gap-2 pb-3">
         <hlm-field class="min-w-48 flex-1">
           <label hlmFieldLabel [for]="'name-' + factor().id" i18n>
             New name for {{ label() }} (required)

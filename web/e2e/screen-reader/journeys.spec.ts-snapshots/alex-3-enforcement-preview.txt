@@ -6,13 +6,16 @@ Enforcing policy would refuse <n> of the <n> artefacts journeys/alex holds, judg
 end of paragraph
 list
 listitem, level 1, position 1, set size 3
-<n> pulled in the last <n> days
+<n>
+pulled in the last <n> days
 end of listitem, level 1, position 1, set size 3
 listitem, level 1, position 2, set size 3
-<n> released
+<n>
+released
 end of listitem, level 1, position 2, set size 3
 listitem, level 1, position 3, set size 3
-<n> neither pulled lately nor released
+<n>
+neither pulled lately nor released
 end of listitem, level 1, position 3, set size 3
 end of list
 region, Refused by rule

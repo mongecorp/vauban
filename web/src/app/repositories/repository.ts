@@ -14,6 +14,7 @@ import { Router } from '@angular/router';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { Refusal } from '@shared/refusal';
+import { Sign } from '@shared/sign';
 import { TrustedSigners } from './components/trusted-signers';
 import { UpstreamStanding } from './components/upstream-standing';
 import { EnforcementDialog } from './enforcement-dialog';
@@ -40,6 +41,7 @@ const QUOTA_WARNING_SHARE = 0.9;
     EnforcementDialog,
     HlmButtonImports,
     Refusal,
+    Sign,
     StopEnforcementDialog,
     TrustedSigners,
     UpstreamStanding,
@@ -49,7 +51,7 @@ const QUOTA_WARNING_SHARE = 0.9;
   template: `
     <section vbPage reading class="gap-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold break-all">{{ name() }}</h1>
+        <h1 class="page-title break-all">{{ name() }}</h1>
       </header>
       @if (settings.refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />
@@ -61,12 +63,15 @@ const QUOTA_WARNING_SHARE = 0.9;
       }
       @if (settings.repository(); as repository) {
         @if (repository.isRetired) {
-          <p class="rounded-lg border p-3 text-sm" i18n>
-            No longer declared: kept as it was, read-only, until its configuration declares it
-            again.
+          <p class="flex items-start gap-2 text-sm">
+            <vb-sign name="signAttention" class="mt-0.5" />
+            <ng-container i18n>
+              No longer declared: kept as it was, read-only, until its configuration declares it
+              again.
+            </ng-container>
           </p>
         }
-        <dl class="grid grid-cols-[max-content_1fr] gap-x-8 gap-y-3 rounded-lg border p-5 text-sm">
+        <dl class="ruled facts text-sm">
           <dt class="text-muted-foreground" i18n>Kind</dt>
           <dd>{{ kindSaid(repository.kind) }}</dd>
           <dt class="text-muted-foreground" i18n>Ecosystem</dt>
@@ -129,7 +134,7 @@ const QUOTA_WARNING_SHARE = 0.9;
           <dt class="text-muted-foreground" i18n>Quota</dt>
           <dd>
             @if (isNearQuota()) {
-              <span aria-hidden="true">⚠</span>
+              <vb-sign name="signAttention" class="align-text-bottom" />
             }
             {{ quota() }}
           </dd>
@@ -144,13 +149,7 @@ const QUOTA_WARNING_SHARE = 0.9;
         </dl>
         @if (signing.trust() || signing.refusal()) {
           <section aria-labelledby="trusted-signers" class="flex flex-col gap-2 text-sm">
-            <h2
-              id="trusted-signers"
-              class="text-muted-foreground text-xs font-semibold uppercase"
-              i18n
-            >
-              Signers it trusts
-            </h2>
+            <h2 id="trusted-signers" class="section-title" i18n>Signers it trusts</h2>
             @if (signing.trust(); as trust) {
               <vb-trusted-signers [trust]="trust" />
             } @else if (signing.refusal(); as refusal) {
@@ -160,14 +159,8 @@ const QUOTA_WARNING_SHARE = 0.9;
         }
         @if (settings.inheritedRules(); as rules) {
           <section aria-labelledby="inherited-rules" class="flex flex-col gap-2">
-            <h2
-              id="inherited-rules"
-              class="text-muted-foreground text-xs font-semibold uppercase"
-              i18n
-            >
-              Policy rules inherited
-            </h2>
-            <ul class="text-sm">
+            <h2 id="inherited-rules" class="section-title" i18n>Policy rules inherited</h2>
+            <ul class="ruled divide-y border-b text-sm *:py-2.5">
               @for (rule of rules; track rule.id) {
                 <li>{{ described(rule) }}</li>
               } @empty {
@@ -178,15 +171,9 @@ const QUOTA_WARNING_SHARE = 0.9;
         }
         @if (repository.kind === 'virtual') {
           <section aria-labelledby="resolution-order" class="flex flex-col gap-2">
-            <h2
-              id="resolution-order"
-              class="text-muted-foreground text-xs font-semibold uppercase"
-              i18n
-            >
-              Resolution order
-            </h2>
+            <h2 id="resolution-order" class="section-title" i18n>Resolution order</h2>
             @if (repository.resolutionOrder.length > 0) {
-              <ol class="list-decimal pl-6 text-sm">
+              <ol class="ruled list-inside list-decimal divide-y border-b text-sm *:py-2.5">
                 @for (member of repository.resolutionOrder; track member) {
                   <li>{{ member }}</li>
                 }

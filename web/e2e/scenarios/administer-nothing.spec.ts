@@ -124,7 +124,7 @@ test('a person who administers nothing finds what an advisory affects in the rep
   await expect(page.locator(`a[href="/supply/artefacts/${read}"]`)).toBeVisible();
   await expect(page.locator(`a[href="/supply/artefacts/${unread}"]`)).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'What it affects' })).toContainText(
-    /Affected\s*1\b/,
+    /Affected\s*1\D/,
   );
   await expectAccessible(page, 'Find affected, for a reader of one repository');
 });

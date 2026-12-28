@@ -29,9 +29,9 @@ import { RefusedField, SignUpRefusal, SignUpRequest } from '../sign-up-request';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-6">
-      <div class="flex flex-col items-center gap-1 text-center">
-        <h1 class="text-2xl font-bold" i18n>Ask for an account</h1>
-        <p class="text-muted-foreground text-sm text-balance" i18n>
+      <div class="flex flex-col gap-2">
+        <h1 class="page-title" i18n>Ask for an account</h1>
+        <p class="text-muted-foreground text-sm" i18n>
           An administrator approves each request before you can sign in.
         </p>
       </div>
@@ -125,7 +125,7 @@ import { RefusedField, SignUpRefusal, SignUpRequest } from '../sign-up-request';
           }
         </div>
       </ng-template>
-      <p class="text-muted-foreground text-center text-sm" i18n>
+      <p class="text-muted-foreground text-sm" i18n>
         Already have an account?
         <a routerLink="/login" class="underline underline-offset-4">Sign in</a>
       </p>

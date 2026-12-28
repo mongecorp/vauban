@@ -24,6 +24,11 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "*-OFL.txt",
+                "input": "src/fonts",
+                "output": "fonts"
               }
             ],
             "styles": [

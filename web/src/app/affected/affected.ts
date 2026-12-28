@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, effect, inject, input } from '@angu
 import { RouterLink } from '@angular/router';
 import { DegradedBanners } from '@shared/degraded-banners';
 import { Refusal } from '@shared/refusal';
+import { Sign } from '@shared/sign';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { AffectedAnswer, causeSaid } from './affected-answer';
@@ -23,6 +24,7 @@ import { Page } from '@shared/page';
     HlmSkeletonImports,
     Refusal,
     RouterLink,
+    Sign,
   ],
   providers: [AffectedAnswer],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -30,7 +32,7 @@ import { Page } from '@shared/page';
     <vb-degraded-banners [degraded]="page.staleFeeds()" />
     <section vbPage class="gap-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>What {{ id() }} affects</h1>
+        <h1 class="page-title" i18n>What {{ id() }} affects</h1>
         <p class="text-muted-foreground text-sm" i18n>
           Every held artefact you read, released first. An artefact whose composition is not known
           complete is undetermined, never unaffected.
@@ -75,16 +77,12 @@ import { Page } from '@shared/page';
               </li>
             }
           </ul>
-          <section
-            aria-label="What it affects"
-            i18n-aria-label
-            class="grid rounded-lg border sm:grid-cols-3"
-          >
-            <div class="flex flex-col gap-1 p-4">
-              <p class="flex items-center gap-1 text-sm font-semibold">
-                <span aria-hidden="true">✕</span> <ng-container i18n>Affected</ng-container>
+          <section aria-label="What it affects" i18n-aria-label class="grid gap-6 sm:grid-cols-3">
+            <div class="border-foreground flex flex-col gap-1 border-t-3 pt-3">
+              <p class="text-refused flex items-center gap-1.5 text-sm font-semibold">
+                <vb-sign name="signCross" /> <ng-container i18n>Affected</ng-container>
               </p>
-              <p class="text-3xl font-semibold tabular-nums">{{ answer.affected.count }}</p>
+              <p class="page-title tabular-nums">{{ answer.affected.count }}</p>
               @if (answer.judgedOnSupplied; as judged) {
                 <p class="text-muted-foreground text-sm" i18n>
                   {judged, plural,
@@ -100,12 +98,12 @@ import { Page } from '@shared/page';
                 </p>
               }
             </div>
-            <div class="flex flex-col gap-1 border-t p-4 sm:border-t-0 sm:border-l">
-              <p class="flex items-center gap-1 text-sm font-semibold">
-                <span aria-hidden="true">⚠</span>
+            <div class="border-foreground flex flex-col gap-1 border-t-3 pt-3">
+              <p class="text-undetermined flex items-center gap-1.5 text-sm font-semibold">
+                <vb-sign name="signQuestion" />
                 <ng-container i18n>Undetermined — cannot tell</ng-container>
               </p>
-              <p class="text-3xl font-semibold tabular-nums">{{ answer.undetermined.count }}</p>
+              <p class="page-title tabular-nums">{{ answer.undetermined.count }}</p>
               @if (answer.undetermined.causes.length > 0) {
                 <ul aria-label="Why" i18n-aria-label class="flex flex-col gap-0.5 text-sm">
                   @for (counted of answer.undetermined.causes; track counted.cause) {
@@ -117,11 +115,11 @@ import { Page } from '@shared/page';
                 </ul>
               }
             </div>
-            <div class="flex flex-col gap-1 border-t p-4 sm:border-t-0 sm:border-l">
-              <p class="flex items-center gap-1 text-sm font-semibold">
-                <span aria-hidden="true">✓</span> <ng-container i18n>Unaffected</ng-container>
+            <div class="border-foreground flex flex-col gap-1 border-t-3 pt-3">
+              <p class="text-compliant flex items-center gap-1.5 text-sm font-semibold">
+                <vb-sign name="signCheck" /> <ng-container i18n>Unaffected</ng-container>
               </p>
-              <p class="text-3xl font-semibold tabular-nums">{{ answer.unaffected.count }}</p>
+              <p class="page-title tabular-nums">{{ answer.unaffected.count }}</p>
               <p class="text-muted-foreground text-sm" i18n>
                 Held, of complete composition, and not found affected.
               </p>
@@ -129,10 +127,10 @@ import { Page } from '@shared/page';
           </section>
           @if (page.affected().length > 0) {
             <section aria-labelledby="affected" class="flex flex-col gap-2">
-              <h2 id="affected" class="text-lg font-semibold" i18n>Affected</h2>
-              <ul class="flex flex-col divide-y rounded-lg border">
+              <h2 id="affected" class="section-title" i18n>Affected</h2>
+              <ul class="flex flex-col ruled divide-y border-b">
                 @for (artefact of page.affected(); track artefact.digest) {
-                  <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
+                  <li class="flex flex-wrap items-center gap-2 py-3 text-sm">
                     <vb-held-as [placements]="artefact.placements" />
                     @if (artefact.isReleased) {
                       <span class="rounded border px-1.5 text-xs" i18n>Released</span>
@@ -168,10 +166,10 @@ import { Page } from '@shared/page';
           }
           @if (page.undetermined().length > 0) {
             <section aria-labelledby="undetermined" class="flex flex-col gap-2">
-              <h2 id="undetermined" class="text-lg font-semibold" i18n>Undetermined</h2>
-              <ul class="flex flex-col divide-y rounded-lg border">
+              <h2 id="undetermined" class="section-title" i18n>Undetermined</h2>
+              <ul class="flex flex-col ruled divide-y border-b">
                 @for (artefact of page.undetermined(); track artefact.digest) {
-                  <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
+                  <li class="flex flex-wrap items-center gap-2 py-3 text-sm">
                     <vb-held-as [placements]="artefact.placements" />
                     @if (artefact.isReleased) {
                       <span class="rounded border px-1.5 text-xs" i18n>Released</span>

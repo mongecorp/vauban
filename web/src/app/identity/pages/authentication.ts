@@ -1,42 +1,54 @@
-import { ChangeDetectionStrategy, Component, ViewEncapsulation } from '@angular/core';
-import { RouterOutlet, RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { RouterLink, RouterOutlet } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideShield } from '@ng-icons/lucide';
+import { Drawing, DrawingName } from '@shared/drawing';
+import { vaubanMark } from '@shared/mark';
 
+/** What a signed-out person meets: the product's name, a page, and the drawing its route names. */
 @Component({
   selector: 'vb-login',
-  imports: [RouterOutlet, RouterLink, NgIcon],
-  providers: [provideIcons({ lucideShield })],
+  imports: [Drawing, NgIcon, RouterLink, RouterOutlet],
+  providers: [provideIcons({ vaubanMark })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <main class="grid min-h-svh lg:grid-cols-2">
-      <div class="flex flex-col gap-4 p-6 md:p-10">
-        <div class="flex justify-center gap-2 md:justify-start">
-          <a routerLink="/supply" class="flex items-center gap-2 font-medium">
-            <div
-              class="bg-primary text-primary-foreground flex size-6 items-center justify-center rounded-md"
-            >
-              <ng-icon name="lucideShield" class="text-base" />
-            </div>
-            <span i18n="the product's name, not translated">Vauban</span>
-          </a>
-        </div>
-        <div class="flex flex-1 items-center justify-center">
-          <div class="w-full max-w-xs">
-            <router-outlet />
-          </div>
+    <main
+      class="grid min-h-svh"
+      [class]="
+        drawing() &&
+        'grid-rows-[11.875rem_1fr] md:grid-rows-[18.75rem_1fr] lg:grid-cols-2 lg:grid-rows-1 max-md:[@media(height<43.75rem)]:grid-rows-1'
+      "
+    >
+      <div class="flex flex-col gap-8 px-6 py-8 md:px-12 md:py-10">
+        <a
+          routerLink="/supply"
+          class="flex w-fit items-center gap-3 text-2xl font-bold tracking-tight [font-stretch:88%]"
+        >
+          <ng-icon name="vaubanMark" class="text-3xl" aria-hidden="true" />
+          <span i18n="the product's name, not translated">Vauban</span>
+        </a>
+        <div
+          class="flex flex-1 flex-col"
+          [class]="drawing() && 'mx-auto w-full max-w-[22.5rem] md:justify-center'"
+        >
+          <router-outlet
+            #page="outlet"
+            (activate)="drawing.set(page.activatedRouteData['drawing'])"
+          />
         </div>
       </div>
-      <div class="bg-muted relative hidden lg:block">
-        <img
-          [src]="backdrop"
-          alt=""
-          class="absolute inset-0 h-full w-full object-cover brightness-80 dark:brightness-[0.3] dark:grayscale"
-        />
-      </div>
+      @if (drawing(); as drawing) {
+        <div
+          class="relative overflow-hidden max-lg:-order-1 max-lg:border-b lg:border-l max-md:[@media(height<43.75rem)]:hidden"
+        >
+          <vb-drawing
+            [name]="drawing"
+            class="absolute inset-x-0 max-lg:-top-[30vw] md:max-lg:-top-[26vw] lg:bottom-0"
+          />
+        </div>
+      }
     </main>
   `,
 })
 export class AuthenticationPage {
-  protected readonly backdrop = `authentication/${(Date.now() % 4) + 1}.png`;
+  protected readonly drawing = signal<DrawingName | undefined>(undefined);
 }

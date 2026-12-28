@@ -40,6 +40,8 @@ export class WaiverRegister {
   readonly isGranted = signal(false);
 
   readonly isKept = computed(() => !!this.home.affordances().waivers || this.home.isUnreadable());
+  /** No waiver was ever granted here. */
+  readonly isEmpty = computed(() => this.register()?.waivers.length === 0);
   readonly expiring = computed(() => this.standing('expiring'));
   readonly inForce = computed(() => this.standing('in-force'));
   readonly ended = computed(() =>

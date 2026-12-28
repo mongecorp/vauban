@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { components } from '@contract';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
+import { Drawing } from '@shared/drawing';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
@@ -33,6 +34,7 @@ type TokenView = components['schemas']['TokenView'];
   selector: 'vb-get-set-up',
   imports: [
     Page,
+    Drawing,
     FreshProofDialog,
     KeepsSecret,
     MavenPublishing,
@@ -45,10 +47,11 @@ type TokenView = components['schemas']['TokenView'];
   ],
   providers: [FreshProof, OwnTokens],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex flex-1' },
   template: `
-    <section vbPage reading class="gap-8">
+    <section vbPage reading class="min-w-0 flex-1 gap-8">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Get set up</h1>
+        <h1 class="page-title" i18n>Get set up</h1>
         <p class="text-muted-foreground text-sm" i18n>
           Create a token, copy the login that uses it, and see what it reaches.
         </p>
@@ -58,15 +61,10 @@ type TokenView = components['schemas']['TokenView'];
       }
       @if (own.tokens(); as tokens) {
         <section aria-labelledby="create" class="flex flex-col gap-3">
-          <h2 id="create" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
-            1 · Create a token
-          </h2>
+          <h2 id="create" class="section-title" i18n>1 · Create a token</h2>
           <vb-mint-form [offered]="tokens.affordances.mint" [reachable]="tokens.reachable" />
           @if (own.minted(); as minted) {
-            <div
-              class="flex flex-col gap-2 rounded-lg border p-4"
-              [vbKeepsSecret]="leavingQuestion()"
-            >
+            <div class="flex flex-col gap-2 shown-once p-4" [vbKeepsSecret]="leavingQuestion()">
               <p #mintedStatement tabindex="-1" class="font-medium" i18n>
                 {{ minted.token.name }} — shown once, here, now
               </p>
@@ -78,9 +76,7 @@ type TokenView = components['schemas']['TokenView'];
           }
         </section>
         <section aria-labelledby="use" class="flex flex-col gap-3">
-          <h2 id="use" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
-            2 · Use it
-          </h2>
+          <h2 id="use" class="section-title" i18n>2 · Use it</h2>
           @if (givesDocker()) {
             <h3 class="text-sm font-semibold" i18n>Docker and other OCI clients</h3>
             <vb-snippet [text]="login()" names="the docker login command" i18n-names />
@@ -126,12 +122,10 @@ type TokenView = components['schemas']['TokenView'];
           }
         </section>
         <section aria-labelledby="reach" class="flex flex-col gap-3">
-          <h2 id="reach" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
-            3 · What this token will reach
-          </h2>
-          <ul class="divide-y rounded-lg border">
+          <h2 id="reach" class="section-title" i18n>3 · What this token will reach</h2>
+          <ul class="ruled divide-y border-b">
             @for (reachable of reached(); track reachable.repository) {
-              <li class="flex justify-between gap-3 p-3 text-sm">
+              <li class="flex justify-between gap-3 py-3 text-sm">
                 <span class="min-w-0 wrap-anywhere">{{ reachable.repository }}</span><span
                   class="sr-only"
                   >:&ngsp;</span
@@ -141,16 +135,14 @@ type TokenView = components['schemas']['TokenView'];
                 }}</span>
               </li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm" i18n>No repository yet.</li>
+              <li class="text-muted-foreground py-3 text-sm" i18n>No repository yet.</li>
             }
           </ul>
           <p role="status" class="sr-only">{{ reachSaid() }}</p>
         </section>
         <section aria-labelledby="your-tokens" class="flex flex-col gap-3">
-          <h2 id="your-tokens" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
-            Your tokens
-          </h2>
-          <ul class="divide-y rounded-lg border">
+          <h2 id="your-tokens" class="section-title" i18n>Your tokens</h2>
+          <ul class="ruled divide-y border-b">
             @for (token of tokens.tokens; track token.id) {
               <li>
                 <vb-token-row
@@ -161,7 +153,7 @@ type TokenView = components['schemas']['TokenView'];
                 />
               </li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm" i18n>No token yet.</li>
+              <li class="text-muted-foreground py-3 text-sm" i18n>No token yet.</li>
             }
           </ul>
         </section>
@@ -176,6 +168,12 @@ type TokenView = components['schemas']['TokenView'];
         (cancelled)="own.proof.cancel()"
       />
     </section>
+    @if (own.tokens()?.tokens?.length === 0) {
+      <vb-drawing
+        name="key"
+        class="mt-24 mr-10 ml-auto w-1/3 max-w-125 self-start max-[75rem]:hidden"
+      />
+    }
   `,
 })
 export class GetSetUp implements OnInit, ShowsASecret {

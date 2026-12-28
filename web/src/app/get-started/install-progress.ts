@@ -33,6 +33,20 @@ export class InstallProgress {
 
   readonly steps = computed(() => this.read()?.steps);
 
+  /** Whether each step is done, in the order they are taken. */
+  readonly built = computed(() => {
+    const steps = this.steps();
+    return (
+      steps && [
+        steps.isRepositoryCreated,
+        steps.isArtefactPushed,
+        steps.isCompositionReviewed,
+        steps.isPolicySet,
+        steps.isEnforcementTurnedOn,
+      ]
+    );
+  });
+
   readonly isNothingToSetUp = computed(
     () => !this.home.affordances().gettingStarted && !this.home.isUnreadable(),
   );

@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { withSigns } from '@shared/sign.testing';
 import { provideRouter, Router } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Affected } from './affected';
@@ -115,7 +116,7 @@ describe('Affected', () => {
       (fixture.nativeElement as HTMLElement).querySelectorAll(
         '[aria-label="What it affects"] > div',
       ),
-      (figure) => wordsOf(figure),
+      (figure) => wordsOf(withSigns(figure)),
     );
   }
 
@@ -175,7 +176,7 @@ describe('Affected', () => {
 
     expect(figures(fixture)).toEqual([
       '✕ Affected 2',
-      '⚠ Undetermined — cannot tell 3 2 Not yet analysed 1 Partial composition',
+      '? Undetermined — cannot tell 3 2 Not yet analysed 1 Partial composition',
       '✓ Unaffected 40 Held, of complete composition, and not found affected.',
     ]);
   });
@@ -367,7 +368,7 @@ describe('Affected', () => {
     expect((fixture.nativeElement as HTMLElement).querySelectorAll('h2')).toHaveLength(0);
     expect(figures(fixture).slice(0, 2)).toEqual([
       '✕ Affected 0',
-      '⚠ Undetermined — cannot tell 2 2 Not yet analysed',
+      '? Undetermined — cannot tell 2 2 Not yet analysed',
     ]);
   });
 

@@ -48,9 +48,9 @@ import { SecondStepForm } from './second-step-form';
     } @else {
       <form [formRoot]="form">
         <hlm-field-group>
-          <div class="flex flex-col items-center gap-1 text-center">
-            <h1 class="text-2xl font-bold" i18n>Sign in to your account</h1>
-            <p class="text-muted-foreground text-sm text-balance" i18n>
+          <div class="flex flex-col gap-2">
+            <h1 class="page-title" i18n>Sign in to your account</h1>
+            <p class="text-muted-foreground text-sm" i18n>
               Enter your name and password to sign in to your account
             </p>
           </div>
@@ -60,7 +60,7 @@ import { SecondStepForm } from './second-step-form';
             </p>
           }
           @if (refusal(); as refusal) {
-            <p role="alert" class="bg-destructive/10 text-destructive rounded-md p-3 text-sm">
+            <p role="alert" class="refusal-rule text-sm">
               {{ refusal }}
             </p>
           }
@@ -125,16 +125,16 @@ import { SecondStepForm } from './second-step-form';
           }
           @if (signIn.isResetOffered()) {
             <hlm-field>
-              <p hlmFieldDescription class="text-center" i18n>
+              <p hlmFieldDescription i18n>
                 Forgot your password? Ask an install administrator for a reset link.
               </p>
             </hlm-field>
           }
           @if (signIn.isSignUpOffered()) {
             <hlm-field>
-              <p hlmFieldDescription class="text-center" i18n>
+              <p hlmFieldDescription i18n>
                 Don't have an account?
-                <a routerLink="/signup">Sign up</a>
+                <a routerLink="/signup" class="underline">Sign up</a>
               </p>
             </hlm-field>
           }
