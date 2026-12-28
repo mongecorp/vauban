@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { Drawing } from '@shared/drawing';
+import { Drawing } from './drawing';
 
 const SIDE_DEGREES = 72;
 const FIRST_SIDE_FROM = 321;

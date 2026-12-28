@@ -8,9 +8,10 @@ type RepositoryTrustView = components['schemas']['RepositoryTrustView'];
 @Component({
   selector: 'vb-trusted-signers',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex flex-col gap-3' },
   template: `
     @if (trust().signers.length > 0) {
-      <ul class="flex flex-col gap-1">
+      <ul class="ruled divide-y border-b *:py-2.5">
         @for (signer of trust().signers; track $index) {
           <li class="break-all">
             @if (signer.workflow) {

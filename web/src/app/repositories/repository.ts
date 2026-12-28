@@ -63,12 +63,15 @@ const QUOTA_WARNING_SHARE = 0.9;
       }
       @if (settings.repository(); as repository) {
         @if (repository.isRetired) {
-          <p class="rounded-lg border p-3 text-sm" i18n>
-            No longer declared: kept as it was, read-only, until its configuration declares it
-            again.
+          <p class="flex items-start gap-2 text-sm">
+            <vb-sign name="signAttention" class="mt-0.5" />
+            <ng-container i18n>
+              No longer declared: kept as it was, read-only, until its configuration declares it
+              again.
+            </ng-container>
           </p>
         }
-        <dl class="grid grid-cols-[max-content_1fr] gap-x-8 gap-y-3 rounded-lg border p-5 text-sm">
+        <dl class="ruled facts text-sm">
           <dt class="text-muted-foreground" i18n>Kind</dt>
           <dd>{{ kindSaid(repository.kind) }}</dd>
           <dt class="text-muted-foreground" i18n>Ecosystem</dt>
@@ -157,7 +160,7 @@ const QUOTA_WARNING_SHARE = 0.9;
         @if (settings.inheritedRules(); as rules) {
           <section aria-labelledby="inherited-rules" class="flex flex-col gap-2">
             <h2 id="inherited-rules" class="section-title" i18n>Policy rules inherited</h2>
-            <ul class="text-sm">
+            <ul class="ruled divide-y border-b text-sm *:py-2.5">
               @for (rule of rules; track rule.id) {
                 <li>{{ described(rule) }}</li>
               } @empty {
@@ -170,7 +173,7 @@ const QUOTA_WARNING_SHARE = 0.9;
           <section aria-labelledby="resolution-order" class="flex flex-col gap-2">
             <h2 id="resolution-order" class="section-title" i18n>Resolution order</h2>
             @if (repository.resolutionOrder.length > 0) {
-              <ol class="list-decimal pl-6 text-sm">
+              <ol class="ruled list-inside list-decimal divide-y border-b text-sm *:py-2.5">
                 @for (member of repository.resolutionOrder; track member) {
                   <li>{{ member }}</li>
                 }

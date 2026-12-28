@@ -88,6 +88,22 @@ describe('Repositories', () => {
     control.dispatchEvent(new Event(control.tagName === 'SELECT' ? 'change' : 'input'));
   }
 
+  it('draws the works still to build while no repository is declared', async () => {
+    await served({ repositories: LIST });
+
+    const fixture = await opened({ repositories: [] });
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('vb-drawing')).not.toBeNull();
+  });
+
+  it('draws nothing beside the repositories it lists', async () => {
+    await served({ repositories: LIST });
+
+    const fixture = await opened();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('vb-drawing')).toBeNull();
+  });
+
   it('lists the repositories the home leads to, each linking to its page', async () => {
     await served({ repositories: LIST });
 
@@ -125,7 +141,7 @@ describe('Repositories', () => {
     );
     expect(rows).toEqual([
       ['docker-hub', 'Remote', 'OCI', 'Not enforced'],
-      ['released/app', 'Local', 'OCI', 'Enforced'],
+      ['released/app', 'Local', 'OCI', '✓ Enforced'],
     ]);
   });
 
