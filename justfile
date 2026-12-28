@@ -100,6 +100,8 @@ chart-check:
     helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml \
       --values deploy/chart/lint-values-gateway.yaml
     helm lint --strict deploy/chart/vauban --values deploy/chart/vauban/examples/first-install.yaml
+    helm lint --strict deploy/chart/vauban --values deploy/chart/vauban/examples/first-install.yaml \
+      --values deploy/microk8s/values.yaml
     ./tests/chart/run.sh
     ./tests/chart/settings.sh
     ./tests/chart/forwarded-paths.sh
@@ -343,7 +345,7 @@ ci: ci-static ci-test
     {{ just_executable() }} up
     {{ just_executable() }} ci-system
 
-ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test empty-outbox-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check newer-than-released images-test soak-test check-sql api-check && (disk "after ci-static")
+ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test empty-outbox-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check newer-than-released images-test soak-test microk8s-test check-sql api-check && (disk "after ci-static")
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
@@ -395,3 +397,20 @@ down:
 
 serve:
     cargo watch -x 'run --bin vauban -- serve'
+
+# This tree on a MicroK8s of this machine, installed and started if it is not, at http://localhost:8280.
+# What follows goes to Helm: `just microk8s-up --set serve.replicas=4`.
+microk8s-up *args:
+    @./deploy/microk8s/run.sh up {{ args }}
+
+# That install and all it holds, removed; MicroK8s stays.
+microk8s-down:
+    @./deploy/microk8s/run.sh down
+
+# `soak` against that install, from as many clients at once as asked.
+microk8s-soak seconds clients="1":
+    @./deploy/microk8s/run.sh soak {{ quote(seconds) }} {{ quote(clients) }}
+
+# What microk8s-up and microk8s-down do to a machine, against stubs.
+microk8s-test:
+    ./tests/microk8s/run.sh

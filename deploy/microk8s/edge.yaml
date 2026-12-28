@@ -1,0 +1,40 @@
+# The one address in front of serve and web, on this machine's loopback alone.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: edge }
+data:
+  edge.conf: |
+    server {
+        listen 127.0.0.1:EDGE_PORT;
+        proxy_set_header Host $http_host;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        client_max_body_size 0;
+        location ~ ^/(api|v2|npm|maven)(/|$) {
+            proxy_pass http://vauban-serve;
+        }
+        location / {
+            proxy_pass http://vauban-web;
+        }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: edge }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: edge } }
+  template:
+    metadata: { labels: { app: edge } }
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: edge
+          image: WEB_IMAGE
+          imagePullPolicy: Never
+          readinessProbe:
+            httpGet: { host: 127.0.0.1, port: EDGE_PORT, path: /api }
+            periodSeconds: 2
+          volumeMounts: [{ name: configuration, mountPath: /etc/nginx/conf.d }]
+      volumes: [{ name: configuration, configMap: { name: edge } }]
