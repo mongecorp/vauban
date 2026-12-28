@@ -82,7 +82,7 @@ rule = { kind = "severity_threshold", minimum = "critical" }`;
           </div>
         }
         <div class="grid gap-6 lg:grid-cols-2">
-          <section aria-labelledby="rules" class="flex flex-col gap-2">
+          <section aria-labelledby="rules" class="flex flex-col gap-3">
             <h2 id="rules" class="section-title">
               @if (policy.impact()) {
                 <ng-container i18n>Rules of this draft</ng-container>
@@ -93,7 +93,7 @@ rule = { kind = "severity_threshold", minimum = "critical" }`;
             <vb-undeclared-repositories [names]="policy.undeclaredRepositories()" />
             <vb-rule-list [rules]="policy.rules()" />
           </section>
-          <section class="flex flex-col gap-2">
+          <section class="flex flex-col gap-3">
             <label id="policy-text" for="policy-text-pane" class="section-title" i18n>
               Policy as text
             </label>

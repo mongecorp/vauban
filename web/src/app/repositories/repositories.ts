@@ -4,7 +4,9 @@ import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
 import { ListStatement } from '@shared/list-statement';
 import { Refusal } from '@shared/refusal';
+import { Sign } from '@shared/sign';
 import { TableImports } from '@shared/table';
+import { Works } from '@shared/works';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { RepositorySource } from './components/repository-source';
 import { DeclaredRepositories } from './declared-repositories';
@@ -25,7 +27,9 @@ import { Page } from '@shared/page';
     Refusal,
     RepositorySource,
     RouterLink,
+    Sign,
     TableImports,
+    Works,
   ],
   providers: [DeclaredRepositories],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -146,7 +150,10 @@ import { Page } from '@shared/page';
                     <td vbCell>{{ ecosystemSaid(repository.ecosystem) }}</td>
                     <td vbCell>
                       @if (repository.isEnforcementEnabled) {
-                        <ng-container i18n>Enforced</ng-container>
+                        <vb-sign name="signCheck" class="align-text-bottom" />&ngsp;<ng-container
+                          i18n
+                          >Enforced</ng-container
+                        >
                       } @else {
                         <ng-container i18n>Not enforced</ng-container>
                       }
@@ -162,6 +169,9 @@ import { Page } from '@shared/page';
               </tbody>
             </table>
           </div>
+          @if (repositories.length === 0 && declared.isUnfiltered()) {
+            <vb-works [steps]="unbuilt" class="ml-auto w-full max-w-140 max-sm:hidden" />
+          }
         }
       }
     </section>
@@ -170,6 +180,8 @@ import { Page } from '@shared/page';
 export class Repositories implements OnInit {
   protected readonly declared = inject(DeclaredRepositories);
   protected readonly placeholders = [1, 2, 3, 4];
+  /** The five sides of the works, none built before a first repository. */
+  protected readonly unbuilt = [false, false, false, false, false];
   protected readonly kindSaid = kindSaid;
   protected readonly ecosystemSaid = ecosystemSaid;
   protected readonly ecosystems = ECOSYSTEMS;

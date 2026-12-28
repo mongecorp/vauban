@@ -11,28 +11,35 @@ type PolicyRuleView = components['schemas']['PolicyRuleView'];
   imports: [DatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ol class="flex flex-col gap-3">
+    <ol class="ruled divide-y border-b">
       @for (rule of rules(); track rule.id) {
-        <li class="border-border flex flex-col gap-1 rounded-lg border p-3 text-sm">
-          <p class="font-semibold">{{ rule.id }}</p>
-          <p class="text-muted-foreground">{{ rule.kind }}</p>
-          @if (rule.parameters.length > 0) {
-            <ul>
-              @for (parameter of rule.parameters; track parameter.name) {
-                <li>{{ parameter.name }}: {{ parameter.value }}</li>
-              }
-            </ul>
-          }
-          <p class="text-muted-foreground" i18n>
-            Last changed by {{ authorSaid(rule.authorName) }} on
-            {{ rule.modifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
-          </p>
-          @if (rule.disabledFor.length > 0) {
-            <p i18n>Not inherited by {{ rule.disabledFor.join(', ') }}</p>
-          }
+        <li class="flex items-start gap-3 py-3 text-sm">
+          <span
+            class="column-title border-input grid size-6.5 shrink-0 place-items-center rounded-full border"
+            aria-hidden="true"
+            >{{ $index + 1 }}</span
+          >
+          <div class="flex min-w-0 flex-col gap-1">
+            <p class="font-semibold">{{ rule.id }}</p>
+            <p class="text-muted-foreground">{{ rule.kind }}</p>
+            @if (rule.parameters.length > 0) {
+              <ul>
+                @for (parameter of rule.parameters; track parameter.name) {
+                  <li>{{ parameter.name }}: {{ parameter.value }}</li>
+                }
+              </ul>
+            }
+            <p class="text-muted-foreground" i18n>
+              Last changed by {{ authorSaid(rule.authorName) }} on
+              {{ rule.modifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
+            </p>
+            @if (rule.disabledFor.length > 0) {
+              <p i18n>Not inherited by {{ rule.disabledFor.join(', ') }}</p>
+            }
+          </div>
         </li>
       } @empty {
-        <li class="text-muted-foreground text-sm" i18n>No rule: every artefact is served.</li>
+        <li class="text-muted-foreground py-3 text-sm" i18n>No rule: every artefact is served.</li>
       }
     </ol>
   `,

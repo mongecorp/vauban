@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { components } from '@contract';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
+import { Drawing } from '@shared/drawing';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
@@ -33,6 +34,7 @@ type TokenView = components['schemas']['TokenView'];
   selector: 'vb-get-set-up',
   imports: [
     Page,
+    Drawing,
     FreshProofDialog,
     KeepsSecret,
     MavenPublishing,
@@ -45,8 +47,9 @@ type TokenView = components['schemas']['TokenView'];
   ],
   providers: [FreshProof, OwnTokens],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex flex-1' },
   template: `
-    <section vbPage reading class="gap-8">
+    <section vbPage reading class="min-w-0 flex-1 gap-8">
       <header class="flex flex-col gap-1">
         <h1 class="page-title" i18n>Get set up</h1>
         <p class="text-muted-foreground text-sm" i18n>
@@ -165,6 +168,12 @@ type TokenView = components['schemas']['TokenView'];
         (cancelled)="own.proof.cancel()"
       />
     </section>
+    @if (own.tokens()?.tokens?.length === 0) {
+      <vb-drawing
+        name="key"
+        class="mt-24 mr-10 ml-auto w-1/3 max-w-125 self-start max-[75rem]:hidden"
+      />
+    }
   `,
 })
 export class GetSetUp implements OnInit, ShowsASecret {
