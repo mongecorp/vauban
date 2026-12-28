@@ -49,7 +49,7 @@ const QUOTA_WARNING_SHARE = 0.9;
   template: `
     <section vbPage reading class="gap-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold break-all">{{ name() }}</h1>
+        <h1 class="page-title break-all">{{ name() }}</h1>
       </header>
       @if (settings.refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />
@@ -144,13 +144,7 @@ const QUOTA_WARNING_SHARE = 0.9;
         </dl>
         @if (signing.trust() || signing.refusal()) {
           <section aria-labelledby="trusted-signers" class="flex flex-col gap-2 text-sm">
-            <h2
-              id="trusted-signers"
-              class="text-muted-foreground text-xs font-semibold uppercase"
-              i18n
-            >
-              Signers it trusts
-            </h2>
+            <h2 id="trusted-signers" class="section-title" i18n>Signers it trusts</h2>
             @if (signing.trust(); as trust) {
               <vb-trusted-signers [trust]="trust" />
             } @else if (signing.refusal(); as refusal) {
@@ -160,13 +154,7 @@ const QUOTA_WARNING_SHARE = 0.9;
         }
         @if (settings.inheritedRules(); as rules) {
           <section aria-labelledby="inherited-rules" class="flex flex-col gap-2">
-            <h2
-              id="inherited-rules"
-              class="text-muted-foreground text-xs font-semibold uppercase"
-              i18n
-            >
-              Policy rules inherited
-            </h2>
+            <h2 id="inherited-rules" class="section-title" i18n>Policy rules inherited</h2>
             <ul class="text-sm">
               @for (rule of rules; track rule.id) {
                 <li>{{ described(rule) }}</li>
@@ -178,13 +166,7 @@ const QUOTA_WARNING_SHARE = 0.9;
         }
         @if (repository.kind === 'virtual') {
           <section aria-labelledby="resolution-order" class="flex flex-col gap-2">
-            <h2
-              id="resolution-order"
-              class="text-muted-foreground text-xs font-semibold uppercase"
-              i18n
-            >
-              Resolution order
-            </h2>
+            <h2 id="resolution-order" class="section-title" i18n>Resolution order</h2>
             @if (repository.resolutionOrder.length > 0) {
               <ol class="list-decimal pl-6 text-sm">
                 @for (member of repository.resolutionOrder; track member) {

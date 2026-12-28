@@ -2,7 +2,7 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleX } from '@ng-icons/lucide';
+import { signCross } from '@shared/signs';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 
 type Problem = components['schemas']['Problem'];
@@ -11,12 +11,15 @@ type Problem = components['schemas']['Problem'];
 @Component({
   selector: 'vb-refusal',
   imports: [HlmButtonImports, NgIcon],
-  providers: [provideIcons({ lucideCircleX })],
+  providers: [provideIcons({ signCross })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div role="alert" class="text-destructive flex flex-col gap-1 text-sm">
-      <p class="flex items-center gap-2">
-        <ng-icon name="lucideCircleX" aria-hidden="true" />
+    <div
+      role="alert"
+      class="border-destructive text-destructive flex flex-col gap-1 border-l-3 py-0.5 pl-3.5 text-sm"
+    >
+      <p class="flex items-center gap-2 font-medium">
+        <ng-icon name="signCross" aria-hidden="true" />
         {{ problem().detail }}
       </p>
       @if (problem().type !== 'about:blank') {

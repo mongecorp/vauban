@@ -91,7 +91,7 @@ interface LeftRow {
   template: `
     <section vbPage reading class="gap-8">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Principals</h1>
+        <h1 class="page-title" i18n>Principals</h1>
         <p class="text-muted-foreground text-sm" i18n>
           Who joins the install, and how everyone signs in.
         </p>
@@ -104,13 +104,7 @@ interface LeftRow {
       }
       @if (install.invitations(); as invitations) {
         <section aria-labelledby="invitations" class="flex flex-col gap-3">
-          <h2
-            #invitationsHeading
-            id="invitations"
-            tabindex="-1"
-            class="text-muted-foreground text-xs font-semibold uppercase"
-            i18n
-          >
+          <h2 #invitationsHeading id="invitations" tabindex="-1" class="section-title" i18n>
             Invitations
           </h2>
           <form class="flex flex-wrap items-end gap-3" (submit)="invite($event)">
@@ -124,10 +118,7 @@ interface LeftRow {
             <vb-refusal [problem]="refusal" />
           }
           @if (install.issued(); as issued) {
-            <div
-              class="flex flex-col gap-2 rounded-lg border p-4"
-              [vbKeepsSecret]="leavingQuestion()"
-            >
+            <div class="flex flex-col gap-2 shown-once p-4" [vbKeepsSecret]="leavingQuestion()">
               <p class="font-medium" i18n>The link for {{ issued.name }} — shown once, here, now</p>
               <vb-snippet
                 [text]="issued.link ?? issued.secret"
@@ -141,9 +132,9 @@ interface LeftRow {
           <p role="status" class="text-sm" [class.sr-only]="!invitationWithdrawn()">
             {{ invitationWithdrawn() }}
           </p>
-          <ul class="divide-y rounded-lg border">
+          <ul class="ruled divide-y border-b">
             @for (invitation of invitations.invitations; track invitation.name) {
-              <li class="flex items-center justify-between gap-3 p-3 text-sm">
+              <li class="flex items-center justify-between gap-3 py-3 text-sm">
                 <span>{{ invitation.name }}</span>
                 <button
                   #invitationWithdrawal
@@ -159,27 +150,18 @@ interface LeftRow {
                 </button>
               </li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm" i18n>No invitation is pending.</li>
+              <li class="text-muted-foreground py-3 text-sm" i18n>No invitation is pending.</li>
             }
           </ul>
         </section>
       }
       @if (install.resetLinks(); as resetLinks) {
         <section aria-labelledby="password-resets" class="flex flex-col gap-3">
-          <h2
-            #resetsHeading
-            id="password-resets"
-            tabindex="-1"
-            class="text-muted-foreground text-xs font-semibold uppercase"
-            i18n
-          >
+          <h2 #resetsHeading id="password-resets" tabindex="-1" class="section-title" i18n>
             Password resets
           </h2>
           @if (install.issuedReset(); as issued) {
-            <div
-              class="flex flex-col gap-2 rounded-lg border p-4"
-              [vbKeepsSecret]="leavingQuestion()"
-            >
+            <div class="flex flex-col gap-2 shown-once p-4" [vbKeepsSecret]="leavingQuestion()">
               <p class="font-medium" i18n>
                 The reset link for {{ issued.name }} — shown once, here, now
               </p>
@@ -211,9 +193,9 @@ interface LeftRow {
           <p role="status" class="text-sm" [class.sr-only]="!resetLinkWithdrawn()">
             {{ resetLinkWithdrawn() }}
           </p>
-          <ul class="divide-y rounded-lg border">
+          <ul class="ruled divide-y border-b">
             @for (link of resetLinks.resetLinks; track link.name) {
-              <li class="flex items-center justify-between gap-3 p-3 text-sm">
+              <li class="flex items-center justify-between gap-3 py-3 text-sm">
                 <span>{{ link.name }}</span>
                 <button
                   #resetLinkWithdrawal
@@ -229,22 +211,14 @@ interface LeftRow {
                 </button>
               </li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm" i18n>No reset link is waiting.</li>
+              <li class="text-muted-foreground py-3 text-sm" i18n>No reset link is waiting.</li>
             }
           </ul>
         </section>
       }
       @if (install.signUp(); as signUp) {
         <section aria-labelledby="sign-up" class="flex flex-col gap-3">
-          <h2
-            #signUpHeading
-            id="sign-up"
-            tabindex="-1"
-            class="text-muted-foreground text-xs font-semibold uppercase"
-            i18n
-          >
-            Sign-up
-          </h2>
+          <h2 #signUpHeading id="sign-up" tabindex="-1" class="section-title" i18n>Sign-up</h2>
           <div class="flex flex-wrap items-center gap-3">
             <p>{{ said.signUp(signUp.isOpen) }}</p>
             <button
@@ -261,9 +235,9 @@ interface LeftRow {
             <vb-refusal [problem]="refusal" />
           }
           <p role="status" id="sign-up-answered" class="text-sm">{{ requestAnswered() }}</p>
-          <ul class="divide-y rounded-lg border">
+          <ul class="ruled divide-y border-b">
             @for (request of signUp.requests; track request.name) {
-              <li class="flex flex-col gap-2 p-3 text-sm">
+              <li class="flex flex-col gap-2 py-3 text-sm">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                   <span class="min-w-0 wrap-anywhere">{{ request.name }}</span>
                   <span class="flex gap-2">
@@ -329,20 +303,14 @@ interface LeftRow {
                 }
               </li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm" i18n>No request is waiting.</li>
+              <li class="text-muted-foreground py-3 text-sm" i18n>No request is waiting.</li>
             }
           </ul>
         </section>
       }
       @if (install.policy(); as policy) {
         <section aria-labelledby="second-factor-policy" class="flex flex-col gap-3">
-          <h2
-            id="second-factor-policy"
-            class="text-muted-foreground text-xs font-semibold uppercase"
-            i18n
-          >
-            Second factors
-          </h2>
+          <h2 id="second-factor-policy" class="section-title" i18n>Second factors</h2>
           <div class="flex flex-wrap items-center gap-3">
             <p>{{ said.policy(policy.isRequired) }}</p>
             <button
@@ -362,15 +330,7 @@ interface LeftRow {
       }
       @if (install.principals(); as principals) {
         <section aria-labelledby="everyone" class="flex flex-col gap-3">
-          <h2
-            #everyone
-            id="everyone"
-            tabindex="-1"
-            class="text-muted-foreground text-xs font-semibold uppercase"
-            i18n
-          >
-            Everyone
-          </h2>
+          <h2 #everyone id="everyone" tabindex="-1" class="section-title" i18n>Everyone</h2>
           @if (install.reset(); as reset) {
             <p role="status" class="text-sm" i18n>The second factors of {{ reset }} are reset.</p>
           }
@@ -389,9 +349,9 @@ interface LeftRow {
           @if (principalRefusal(); as refusal) {
             <vb-refusal [problem]="refusal" />
           }
-          <ul class="divide-y rounded-lg border">
+          <ul class="ruled divide-y border-b">
             @for (principal of principals; track principal.name) {
-              <li class="flex flex-wrap items-center gap-3 p-3 text-sm">
+              <li class="flex flex-wrap items-center gap-3 py-3 text-sm">
                 <span class="mr-auto">
                   {{ principal.name }}
                   <span class="text-muted-foreground">
@@ -459,7 +419,7 @@ interface LeftRow {
               </li>
             } @empty {
               @if (install.isEndedOnly()) {
-                <li class="text-muted-foreground p-3 text-sm" i18n>Nobody’s access has ended.</li>
+                <li class="text-muted-foreground py-3 text-sm" i18n>Nobody’s access has ended.</li>
               }
             }
           </ul>

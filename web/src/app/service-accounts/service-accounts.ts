@@ -51,7 +51,7 @@ type TokenView = components['schemas']['TokenView'];
   template: `
     <section vbPage reading class="gap-8">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Service accounts</h1>
+        <h1 class="page-title" i18n>Service accounts</h1>
         <p class="text-muted-foreground text-sm" i18n>
           Principals that hold grants and tokens for automation, and never sign in.
         </p>
@@ -66,15 +66,11 @@ type TokenView = components['schemas']['TokenView'];
       }
       @if (install.accounts(); as accounts) {
         <section aria-labelledby="create" class="flex flex-col gap-3">
-          <h2 id="create" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
-            Create a service account
-          </h2>
+          <h2 id="create" class="section-title" i18n>Create a service account</h2>
           <vb-create-service-account />
         </section>
         <section aria-labelledby="accounts" class="flex flex-col gap-3">
-          <h2 id="accounts" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
-            Service accounts
-          </h2>
+          <h2 id="accounts" class="section-title" i18n>Service accounts</h2>
           <div class="divide-y">
             @for (account of accounts.serviceAccounts; track account.name) {
               <section [attr.aria-label]="account.name" class="flex flex-col gap-3 py-4 first:pt-0">
@@ -105,7 +101,7 @@ type TokenView = components['schemas']['TokenView'];
                 @if (install.issued(); as issued) {
                   @if (issued.account === account.name) {
                     <div
-                      class="flex flex-col gap-2 rounded-lg border p-4"
+                      class="flex flex-col gap-2 shown-once p-4"
                       [vbKeepsSecret]="leavingQuestion()"
                     >
                       <p #issuedStatement tabindex="-1" class="font-medium break-all" i18n>
@@ -131,7 +127,7 @@ type TokenView = components['schemas']['TokenView'];
                       (cancelled)="cancelIssuing(account.name)"
                     />
                   }
-                  <ul class="divide-y rounded-lg border">
+                  <ul class="ruled divide-y border-b">
                     @for (token of held.tokens; track token.id) {
                       <li>
                         <vb-token-row
@@ -141,7 +137,7 @@ type TokenView = components['schemas']['TokenView'];
                         />
                       </li>
                     } @empty {
-                      <li class="text-muted-foreground p-3 text-sm" i18n>No token yet.</li>
+                      <li class="text-muted-foreground py-3 text-sm" i18n>No token yet.</li>
                     }
                   </ul>
                 }

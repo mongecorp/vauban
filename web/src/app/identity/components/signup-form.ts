@@ -30,7 +30,7 @@ import { RefusedField, SignUpRefusal, SignUpRequest } from '../sign-up-request';
   template: `
     <div class="flex flex-col gap-6">
       <div class="flex flex-col items-center gap-1 text-center">
-        <h1 class="text-2xl font-bold" i18n>Ask for an account</h1>
+        <h1 class="page-title" i18n>Ask for an account</h1>
         <p class="text-muted-foreground text-sm text-balance" i18n>
           An administrator approves each request before you can sign in.
         </p>

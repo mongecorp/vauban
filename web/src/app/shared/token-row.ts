@@ -24,7 +24,7 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
   imports: [Confirmation, HlmButtonImports, Refusal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="flex flex-col gap-2 p-3">
+    <div class="flex flex-col gap-2 py-3">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-1 basis-60 flex-col">
           <span [class.text-muted-foreground]="token().revokedAt">{{ token().name }}</span>

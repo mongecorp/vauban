@@ -36,13 +36,7 @@ type Problem = components['schemas']['Problem'];
             </ul>
             @if (impact.refusedByRule.length > 0) {
               <section aria-labelledby="refused-by-rule" class="flex flex-col gap-1">
-                <h3
-                  id="refused-by-rule"
-                  class="text-muted-foreground text-xs font-semibold uppercase"
-                  i18n
-                >
-                  Refused by rule
-                </h3>
+                <h3 id="refused-by-rule" class="section-title" i18n>Refused by rule</h3>
                 <ul class="text-sm">
                   @for (counted of impact.refusedByRule; track counted.rule) {
                     <li>{{ counted.rule }}: {{ counted.artefacts }}</li>

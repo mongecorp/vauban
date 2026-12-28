@@ -52,6 +52,13 @@ describe('Topbar', () => {
     expect(home?.getAttribute('href')).toBe('/supply');
   });
 
+  it('offers no application to switch to', async () => {
+    const fixture = await opened();
+    const buttons = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
+
+    expect(buttons.map((button) => button.textContent?.trim())).not.toContain('Supply');
+  });
+
   it('leaves the page heading to the screen', async () => {
     const fixture = await opened();
 
