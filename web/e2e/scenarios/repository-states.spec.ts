@@ -165,7 +165,7 @@ test('a remote whose upstream failed says it serves from cache', async ({ page }
 
   await opened(page, MIRRORED);
 
-  await expect(page.getByText(/^⚠ Unreachable — serving from cache since /)).toBeVisible();
+  await expect(page.getByText(/^\s*Unreachable — serving from cache since /)).toBeVisible();
   await expectAccessible(page, 'A repository, upstream unreachable');
 });
 
@@ -184,7 +184,7 @@ test('a remote in the list names its upstream and whether it answers', async ({ 
   await page.goto('/supply/repositories');
 
   await expect(page.getByRole('row', { name: MIRRORED })).toContainText(
-    /From registry\.invalid\/library · ⚠ Unreachable — serving from cache since .* UTC/,
+    /From registry\.invalid\/library ·\s+Unreachable — serving from cache since .* UTC/,
   );
   await expect(page.getByRole('row', { name: 'scenarios/npmjs' })).toContainText(
     'From registry.invalid · Not asked yet',

@@ -14,6 +14,7 @@ import { Router } from '@angular/router';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { Refusal } from '@shared/refusal';
+import { Sign } from '@shared/sign';
 import { TrustedSigners } from './components/trusted-signers';
 import { UpstreamStanding } from './components/upstream-standing';
 import { EnforcementDialog } from './enforcement-dialog';
@@ -40,6 +41,7 @@ const QUOTA_WARNING_SHARE = 0.9;
     EnforcementDialog,
     HlmButtonImports,
     Refusal,
+    Sign,
     StopEnforcementDialog,
     TrustedSigners,
     UpstreamStanding,
@@ -129,7 +131,7 @@ const QUOTA_WARNING_SHARE = 0.9;
           <dt class="text-muted-foreground" i18n>Quota</dt>
           <dd>
             @if (isNearQuota()) {
-              <span aria-hidden="true">⚠</span>
+              <vb-sign name="signAttention" class="align-text-bottom" />
             }
             {{ quota() }}
           </dd>

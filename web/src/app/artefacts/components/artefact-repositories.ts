@@ -13,7 +13,7 @@ import {
   signPending,
   signQuestion,
 } from '@shared/signs';
-import { unevaluableBecause, verdictSaid } from '../verdicts';
+import { unevaluableBecause, verdictChip, verdictSaid } from '../verdicts';
 import { isPartlyUncompared, uncomparedBesideVerdict } from '../comparison';
 
 type ArtefactPlacementView = components['schemas']['ArtefactPlacementView'];
@@ -64,7 +64,10 @@ export interface Holding {
                 <span class="rounded border px-1.5 text-xs" i18n>Released</span>
               }
               @if (holding.verdict; as verdict) {
-                <span class="ml-3 flex items-center gap-1">
+                <span
+                  class="ml-1 flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-semibold"
+                  [class]="chip(verdict)"
+                >
                   <ng-icon [name]="said(verdict).icon" aria-hidden="true" />
                   {{ said(verdict).said }}
                 </span>
@@ -206,6 +209,10 @@ export class ArtefactRepositories {
 
   protected judgedAgainst(advisorySet: number, repository: string): string {
     return $localize`advisory set ${advisorySet}:advisorySet:, which the verdict in ${repository}:repository: was judged against`;
+  }
+
+  protected chip(verdict: RepositoryVerdictView): string {
+    return verdictChip(verdict.verdict);
   }
 
   protected said(verdict: RepositoryVerdictView) {

@@ -48,9 +48,9 @@ const unevaluableReasons = (): Readonly<Record<string, string>> => ({
 const chips: Readonly<Record<string, string>> = {
   compliant: 'border-compliant-border bg-compliant-surface text-compliant',
   'non-compliant': 'border-refused-border bg-refused-surface text-refused',
-  unevaluable: 'border-undetermined-border bg-undetermined-surface text-undetermined',
-  'given-up': 'border-undetermined-border bg-undetermined-surface text-undetermined',
-  pending: 'border-undetermined-border bg-undetermined-surface text-undetermined',
+  unevaluable: 'border-dashed border-undetermined-border bg-undetermined-surface text-undetermined',
+  'given-up': 'border-dashed border-undetermined-border bg-undetermined-surface text-undetermined',
+  pending: 'border-dashed border-undetermined-border bg-undetermined-surface text-undetermined',
 };
 
 /** The status surface a verdict's chip is drawn on; none for what was not judged. */
