@@ -38,33 +38,33 @@ import { PasswordReset, ResetRefusal } from '../password-reset';
   template: `
     <div class="flex flex-col gap-6">
       @if (isSet()) {
-        <div class="flex flex-col items-center gap-1 text-center">
+        <div class="flex flex-col gap-2">
           <h1 class="page-title" i18n>Your password is set</h1>
-          <p class="text-muted-foreground text-sm text-balance" i18n>
+          <p class="text-muted-foreground text-sm" i18n>
             Your other sessions are signed out. Your second factors are unchanged.
           </p>
         </div>
         <a hlmBtn routerLink="/login" i18n>Sign in</a>
       } @else {
         @if (!secret || isNoLongerWorking()) {
-          <h1 class="text-center page-title" i18n>Password reset</h1>
+          <h1 class="page-title" i18n>Password reset</h1>
           @if (!secret) {
-            <p role="alert" class="text-sm" i18n>This link holds no password reset.</p>
+            <p role="alert" class="refusal-rule text-sm" i18n>This link holds no password reset.</p>
           } @else {
-            <p role="alert" class="text-sm">{{ refusal()?.detail }}</p>
+            <p role="alert" class="refusal-rule text-sm">{{ refusal()?.detail }}</p>
           }
           <a #signIn hlmBtn routerLink="/login" i18n>Sign in</a>
         } @else {
-          <div class="flex flex-col items-center gap-1 text-center">
+          <div class="flex flex-col gap-2">
             <h1 class="page-title" i18n>Choose a new password</h1>
-            <p class="text-muted-foreground text-sm text-balance" i18n>
+            <p class="text-muted-foreground text-sm" i18n>
               An install administrator issued this link. It works once.
             </p>
           </div>
           <form [formRoot]="resetForm">
             <hlm-field-group>
               @if (name(); as name) {
-                <p class="text-center text-sm" i18n>For {{ name }}.</p>
+                <p class="text-sm" i18n>For {{ name }}.</p>
                 <input
                   type="text"
                   class="sr-only"
@@ -94,7 +94,7 @@ import { PasswordReset, ResetRefusal } from '../password-reset';
                 </hlm-field-description>
               </hlm-field>
               @if (refusal(); as refusal) {
-                <div role="alert" class="text-destructive flex flex-col gap-1 text-sm">
+                <div role="alert" class="refusal-rule flex flex-col gap-1 text-sm">
                   <p>{{ refusal.detail }}</p>
                   @for (suggestion of refusal.suggestions; track suggestion) {
                     <p>{{ suggestion }}</p>

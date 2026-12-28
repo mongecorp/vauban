@@ -181,6 +181,13 @@
     no-repeat;
 }
 
+/* beside what was refused */
+@utility refusal-rule {
+  border-left: 3px solid var(--refused);
+  padding: calc(var(--spacing) * 0.5) 0 calc(var(--spacing) * 0.5) calc(var(--spacing) * 3.5);
+  color: var(--refused);
+}
+
 /* what is said once and never again */
 @utility shown-once {
   border: 1px dashed var(--undetermined-border);
@@ -191,6 +198,13 @@
   & vb-snippet > div {
     border: 1px solid var(--undetermined-border);
     background: var(--background);
+  }
+
+  & vb-recovery-codes ol {
+    border: 1px solid var(--undetermined-border);
+    border-radius: var(--radius);
+    background: var(--background);
+    padding: var(--spacing) calc(var(--spacing) * 3.5);
   }
 }
 

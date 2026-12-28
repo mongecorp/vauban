@@ -14,10 +14,7 @@ type Problem = components['schemas']['Problem'];
   providers: [provideIcons({ signCross })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div
-      role="alert"
-      class="border-destructive text-destructive flex flex-col gap-1 border-l-3 py-0.5 pl-3.5 text-sm"
-    >
+    <div role="alert" class="refusal-rule flex flex-col gap-1 text-sm">
       <p class="flex items-center gap-2 font-medium">
         <ng-icon name="signCross" aria-hidden="true" />
         {{ problem().detail }}
