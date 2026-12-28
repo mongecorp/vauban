@@ -44,6 +44,9 @@ export class DeclaredRepositories {
     filtersNotKnown(this.refusal(), FILTER_NAMES, { ...this.answered() }),
   );
 
+  /** The list as it is without a filter. */
+  readonly isUnfiltered = computed(() => !Object.values(this.answered() ?? {}).some(Boolean));
+
   readonly isReading = computed(() => !this.repositories() && !this.refusal());
 
   /** The filters the list shows, said in words once the server answers, so a narrowed list never looks whole. */

@@ -21,9 +21,9 @@ import { Sending } from '@shared/sending';
   template: `
     @if (secondStep.due(); as due) {
       <hlm-field-group>
-        <div class="flex flex-col items-center gap-1 text-center">
-          <h1 class="text-2xl font-bold" i18n>Finish signing in</h1>
-          <p class="text-muted-foreground text-sm text-balance">{{ due.detail }}</p>
+        <div class="flex flex-col gap-2">
+          <h1 class="page-title" i18n>Finish signing in</h1>
+          <p class="text-muted-foreground text-sm">{{ due.detail }}</p>
         </div>
         @if (due.affordances.verifyTotp; as verifyTotp) {
           <form [formRoot]="codeForm">

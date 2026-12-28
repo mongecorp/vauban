@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input } from '@an
 import { components } from '@contract';
 import { PutOffLayers } from '@core/put-off-layers/put-off-layers';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideTriangleAlert } from '@ng-icons/lucide';
+import { signAttention } from '@shared/signs';
 import { Banner } from './banner';
 import { spoken } from './spoken';
 
@@ -50,13 +50,18 @@ function degradation(degraded: OverviewDegradation): Degradation {
 @Component({
   selector: 'vb-degraded-banners',
   imports: [Banner, NgIcon],
-  providers: [provideIcons({ lucideTriangleAlert })],
+  providers: [provideIcons({ signAttention })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div role="status" aria-live="polite">
       @for (degraded of shown(); track degraded.layer) {
-        <vb-banner [title]="degraded.title" (putOff)="putOff.putOff(degraded.layer)">
-          <ng-icon bannerSign name="lucideTriangleAlert" class="mt-0.5" aria-hidden="true" />
+        <vb-banner degraded [title]="degraded.title" (putOff)="putOff.putOff(degraded.layer)">
+          <ng-icon
+            bannerSign
+            name="signAttention"
+            class="text-undetermined mt-0.5"
+            aria-hidden="true"
+          />
           <p class="max-w-[72ch]">{{ degraded.stillWorks }}</p>
         </vb-banner>
       }

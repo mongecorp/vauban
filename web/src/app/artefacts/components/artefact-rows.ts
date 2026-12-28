@@ -10,15 +10,16 @@ import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideLayers } from '@ng-icons/lucide';
 import {
-  lucideCircleCheck,
-  lucideCircleHelp,
-  lucideCircleMinus,
-  lucideCircleX,
-  lucideClock,
-  lucideLayers,
-  lucidePaperclip,
-} from '@ng-icons/lucide';
+  signAttached,
+  signAttention,
+  signCheck,
+  signCross,
+  signDash,
+  signPending,
+  signQuestion,
+} from '@shared/signs';
 import { TableImports } from '@shared/table';
 import { kindSaid, packageVersion } from '@shared/named';
 import { verdictChip, verdictSaid } from '../verdicts';
@@ -32,13 +33,14 @@ type ReferredSubjectView = components['schemas']['ReferredSubjectView'];
   imports: [NgIcon, NgTemplateOutlet, RouterLink, TableImports],
   providers: [
     provideIcons({
-      lucideCircleCheck,
-      lucideCircleHelp,
-      lucideCircleMinus,
-      lucideCircleX,
-      lucideClock,
       lucideLayers,
-      lucidePaperclip,
+      signAttached,
+      signAttention,
+      signCheck,
+      signCross,
+      signDash,
+      signPending,
+      signQuestion,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -69,7 +71,7 @@ type ReferredSubjectView = components['schemas']['ReferredSubjectView'];
                     >{{ shown(artefact) }}</a
                   >
                   @for (tag of artefact.tags; track tag) {
-                    <span class="rounded border px-1.5 font-mono text-xs wrap-anywhere">{{
+                    <span class="bg-secondary rounded px-1.5 font-mono text-xs wrap-anywhere">{{
                       tag
                     }}</span>
                   }

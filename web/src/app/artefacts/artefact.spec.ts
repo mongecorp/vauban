@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { withSigns } from '@shared/sign.testing';
 import { provideRouter } from '@angular/router';
 import { Clipboard } from '@angular/cdk/clipboard';
 import { ApiHome } from '@core/api-home/api-home';
@@ -102,6 +103,15 @@ describe('Artefact', () => {
     ).map((item) => item.textContent?.replace(/\s+/g, ' ').trim() ?? '');
   }
 
+  function crossing(fixture: ComponentFixture<Artefact>) {
+    const drawn = (fixture.nativeElement as HTMLElement).querySelector('vb-artefact-crossing');
+    const placeOf = (name: string) =>
+      Array.from(drawn?.querySelector(`img[src*="${name}"]`)?.parentElement?.classList ?? []).find(
+        (each) => each.startsWith('left-'),
+      );
+    return drawn ? { cart: placeOf('cart'), portcullis: placeOf('portcullis') } : undefined;
+  }
+
   function heading(fixture: ComponentFixture<Artefact>): string {
     return (fixture.nativeElement as HTMLElement).querySelector('h1')?.textContent?.trim() ?? '';
   }
@@ -110,7 +120,9 @@ describe('Artefact', () => {
     const fact = (fixture.nativeElement as HTMLElement).querySelector(
       '[aria-label="Composition"] li',
     );
-    return Array.from(fact?.children ?? [], (part) => part.textContent?.replace(/\s+/g, ' ').trim())
+    return Array.from(fact?.children ?? [], (part) =>
+      withSigns(part).textContent?.replace(/\s+/g, ' ').trim(),
+    )
       .filter(Boolean)
       .join(' ');
   }
@@ -729,6 +741,27 @@ describe('Artefact', () => {
     );
   });
 
+  it('is held at the last wall where every repository refuses it, and through once all serve it', async () => {
+    const refused = await judged([
+      { repository: 'released/app', verdict: 'non-compliant', asOf: AS_OF },
+    ]);
+    expect(crossing(refused)).toEqual({ cart: 'left-[54.82%]', portcullis: 'left-[67.5%]' });
+
+    const passed = await judged([
+      { repository: 'released/app', verdict: 'compliant', asOf: AS_OF },
+    ]);
+    expect(crossing(passed)).toEqual({ cart: 'left-[71.96%]', portcullis: undefined });
+  });
+
+  it('is not drawn on its way where its repositories disagree', async () => {
+    const fixture = await judged([
+      { repository: 'released/app', verdict: 'non-compliant', asOf: AS_OF },
+      { repository: 'team/app', verdict: 'compliant', asOf: AS_OF },
+    ]);
+
+    expect(crossing(fixture)).toBeUndefined();
+  });
+
   it('names the rule, advisory and component that make it non-compliant', async () => {
     const fixture = await judged([
       {
@@ -902,7 +935,7 @@ describe('Artefact', () => {
   it('states a complete composition with how many components it holds', async () => {
     const fixture = await composed({ quality: 'complete', components: [OPENSSL, OPENSSL] });
 
-    expect(facts(fixture)).toBe('Composition complete · 2 components');
+    expect(facts(fixture)).toBe('✓ Composition complete · 2 components');
   });
 
   it('states a partial composition with how many components were read', async () => {
@@ -922,7 +955,17 @@ describe('Artefact', () => {
       unknown: { reason: 'limit-crossed', explanation: 'Too many entries.' },
     });
 
-    expect(facts(fixture)).toBe('⚠ Composition unknown');
+    expect(facts(fixture)).toBe('? Composition unknown');
+  });
+
+  it('stops at the first wall when its composition is unknown', async () => {
+    const fixture = await composed({
+      quality: 'unknown',
+      components: [],
+      unknown: { reason: 'limit-crossed', explanation: 'Too many entries.' },
+    });
+
+    expect(crossing(fixture)).toEqual({ cart: 'left-[6.61%]', portcullis: 'left-[26.07%]' });
   });
 
   it('states a composition not recorded yet', async () => {

@@ -17,9 +17,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
   imports: [HlmButtonImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div
-      class="bg-background flex flex-wrap items-start justify-between gap-x-4 gap-y-2 rounded-lg border p-3"
-    >
+    <div class="bg-muted flex flex-wrap items-start justify-between gap-x-4 gap-y-2 rounded-lg p-3">
       <code class="min-w-48 flex-1 py-1 font-mono text-sm break-all whitespace-pre-wrap">{{
         text()
       }}</code>

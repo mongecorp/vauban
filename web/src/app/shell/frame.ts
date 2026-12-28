@@ -17,7 +17,7 @@ import { FrameState } from './frame-state';
   selector: 'vb-frame',
   imports: [HlmSidebarImports, InstallFooter, RouterOutlet, Rail, ReEnrolmentBanner, Topbar],
   providers: [
-    provideHlmSidebarConfig({ mobileBreakpoint: '639.98px', sidebarWidth: '14.3125rem' }),
+    provideHlmSidebarConfig({ mobileBreakpoint: '639.98px', sidebarWidth: '16rem' }),
     HlmSidebarService,
     FrameState,
   ],
@@ -41,11 +41,7 @@ import { FrameState } from './frame-state';
             <vb-install-footer />
           </div>
         </hlm-sidebar>
-        <main
-          hlmSidebarInset
-          tabindex="0"
-          class="focus-visible:ring-ring/50 min-h-0 min-w-0 overflow-y-auto wrap-break-word outline-none focus-visible:ring-3 focus-visible:ring-inset"
-        >
+        <main hlmSidebarInset tabindex="0" class="min-h-0 min-w-0 overflow-y-auto wrap-break-word">
           <vb-re-enrolment-banner />
           <router-outlet />
         </main>

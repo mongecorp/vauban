@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Refusal } from '@shared/refusal';
+import { Sign } from '@shared/sign';
 import { Snippet } from '@shared/snippet';
+import { Works } from '@shared/works';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { Step } from './step';
 import { InstallProgress } from './install-progress';
@@ -10,14 +12,15 @@ import { Page } from '@shared/page';
 /** Get started: five steps from a fresh install, each ticked by the install's state. */
 @Component({
   selector: 'vb-get-started',
-  imports: [Page, HlmSkeletonImports, RouterLink, Refusal, Snippet, Step],
+  imports: [Page, HlmSkeletonImports, RouterLink, Refusal, Sign, Snippet, Step, Works],
   providers: [InstallProgress],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex flex-1' },
   template: `
-    <section vbPage class="gap-6">
+    <section vbPage class="min-w-0 flex-1 gap-6">
       <header class="flex flex-col gap-1">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <h1 class="text-2xl font-semibold" i18n>Get started</h1>
+          <h1 class="page-title" i18n>Get started</h1>
           @if (progress.steps()) {
             <p class="text-muted-foreground text-sm">
               <span i18n>{{ progress.done() }} of {{ progress.of() }}</span>
@@ -34,7 +37,7 @@ import { Page } from '@shared/page';
         <p class="text-muted-foreground" i18n>There is nothing for you to set up.</p>
       }
       @if (progress.isReading()) {
-        <div class="flex flex-col gap-5 rounded-lg border p-4" aria-hidden="true">
+        <div class="ruled flex flex-col gap-5 border-b pb-4 *:first:mt-4" aria-hidden="true">
           @for (width of placeholders; track $index) {
             <hlm-skeleton class="h-5" [class]="width" />
           }
@@ -44,10 +47,11 @@ import { Page } from '@shared/page';
         <vb-refusal [problem]="refusal" />
       }
       @if (progress.steps(); as steps) {
-        <ol class="flex flex-col gap-2">
+        <ol class="ruled divide-y border-b">
           <li
             vbStep
-            heading="1 · Create a repository"
+            [position]="1"
+            heading="Create a repository"
             i18n-heading
             [isDone]="steps.isRepositoryCreated"
           >
@@ -61,7 +65,13 @@ import { Page } from '@shared/page';
               i18n-names
             />
           </li>
-          <li vbStep heading="2 · Push an artefact" i18n-heading [isDone]="steps.isArtefactPushed">
+          <li
+            vbStep
+            [position]="2"
+            heading="Push an artefact"
+            i18n-heading
+            [isDone]="steps.isArtefactPushed"
+          >
             <p class="text-sm" i18n>Log in with a token, then push an image you already build:</p>
             <vb-snippet [text]="progress.login()" names="the docker login command" i18n-names />
             <vb-snippet [text]="progress.push()" names="the docker push command" i18n-names />
@@ -74,13 +84,14 @@ import { Page } from '@shared/page';
           </li>
           <li
             vbStep
-            heading="3 · Review its composition"
+            [position]="3"
+            heading="Review its composition"
             i18n-heading
             [isDone]="steps.isCompositionReviewed"
           >
             @if (progress.deliveryBehind(); as behind) {
-              <p class="bg-muted rounded-md px-3 py-2 text-sm">
-                <span aria-hidden="true">⚠</span> {{ behind }}
+              <p class="text-undetermined flex items-start gap-2 text-sm">
+                <vb-sign name="signAttention" class="mt-0.5" /> {{ behind }}
               </p>
             }
             <p class="text-sm" i18n>
@@ -90,7 +101,8 @@ import { Page } from '@shared/page';
           </li>
           <li
             vbStep
-            heading="4 · Preview what policy blocks"
+            [position]="4"
+            heading="Preview what policy blocks"
             i18n-heading
             [isDone]="steps.isPolicySet"
           >
@@ -106,7 +118,8 @@ import { Page } from '@shared/page';
           </li>
           <li
             vbStep
-            heading="5 · Turn on enforcement"
+            [position]="5"
+            heading="Turn on enforcement"
             i18n-heading
             [isDone]="steps.isEnforcementTurnedOn"
           >
@@ -119,6 +132,9 @@ import { Page } from '@shared/page';
         </ol>
       }
     </section>
+    @if (progress.built(); as built) {
+      <vb-works [steps]="built" class="mt-16 w-2/5 max-w-172 shrink-0 self-start max-xl:hidden" />
+    }
   `,
 })
 export class GetStarted implements OnInit {

@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { withSigns } from '@shared/sign.testing';
 import { provideRouter, Router } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Repositories } from './repositories';
@@ -87,6 +88,22 @@ describe('Repositories', () => {
     control.dispatchEvent(new Event(control.tagName === 'SELECT' ? 'change' : 'input'));
   }
 
+  it('draws the works still to build while no repository is declared', async () => {
+    await served({ repositories: LIST });
+
+    const fixture = await opened({ repositories: [] });
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('vb-drawing')).not.toBeNull();
+  });
+
+  it('draws nothing beside the repositories it lists', async () => {
+    await served({ repositories: LIST });
+
+    const fixture = await opened();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('vb-drawing')).toBeNull();
+  });
+
   it('lists the repositories the home leads to, each linking to its page', async () => {
     await served({ repositories: LIST });
 
@@ -119,10 +136,12 @@ describe('Repositories', () => {
 
     const rows = Array.from(
       (fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr'),
-    ).map((row) => Array.from(row.querySelectorAll('td'), (cell) => cell.textContent?.trim()));
+    ).map((row) =>
+      Array.from(row.querySelectorAll('td'), (cell) => withSigns(cell).textContent?.trim()),
+    );
     expect(rows).toEqual([
       ['docker-hub', 'Remote', 'OCI', 'Not enforced'],
-      ['released/app', 'Local', 'OCI', 'Enforced'],
+      ['released/app', 'Local', 'OCI', '✓ Enforced'],
     ]);
   });
 
@@ -132,7 +151,7 @@ describe('Repositories', () => {
       (fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr td:first-child'),
       (cell) => [
         cell.querySelector('a')?.textContent?.trim(),
-        cell.querySelector('p')?.textContent?.trim().replace(/\s+/g, ' '),
+        withSigns(cell).querySelector('p')?.textContent?.trim().replace(/\s+/g, ' '),
       ],
     );
   }

@@ -43,7 +43,7 @@ rule = { kind = "severity_threshold", minimum = "critical" }`;
   template: `
     <section vbPage class="gap-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Policies</h1>
+        <h1 class="page-title" i18n>Policies</h1>
         @if (policy.inForce(); as inForce) {
           <p class="text-muted-foreground text-sm" i18n>Version {{ inForce.version }} in force.</p>
         }
@@ -82,8 +82,8 @@ rule = { kind = "severity_threshold", minimum = "critical" }`;
           </div>
         }
         <div class="grid gap-6 lg:grid-cols-2">
-          <section aria-labelledby="rules" class="flex flex-col gap-2">
-            <h2 id="rules" class="text-muted-foreground text-xs font-semibold uppercase">
+          <section aria-labelledby="rules" class="flex flex-col gap-3">
+            <h2 id="rules" class="section-title">
               @if (policy.impact()) {
                 <ng-container i18n>Rules of this draft</ng-container>
               } @else {
@@ -93,13 +93,8 @@ rule = { kind = "severity_threshold", minimum = "critical" }`;
             <vb-undeclared-repositories [names]="policy.undeclaredRepositories()" />
             <vb-rule-list [rules]="policy.rules()" />
           </section>
-          <section class="flex flex-col gap-2">
-            <label
-              id="policy-text"
-              for="policy-text-pane"
-              class="text-muted-foreground text-xs font-semibold uppercase"
-              i18n
-            >
+          <section class="flex flex-col gap-3">
+            <label id="policy-text" for="policy-text-pane" class="section-title" i18n>
               Policy as text
             </label>
             <textarea

@@ -5,31 +5,31 @@ export interface VerdictSaid {
 }
 
 const verdicts = (): Readonly<Record<string, VerdictSaid>> => ({
-  compliant: { said: $localize`:@@verdict.compliant:Compliant`, icon: 'lucideCircleCheck' },
+  compliant: { said: $localize`:@@verdict.compliant:Compliant`, icon: 'signCheck' },
   'non-compliant': {
     said: $localize`:@@verdict.non-compliant:Non-compliant`,
-    icon: 'lucideCircleX',
+    icon: 'signCross',
   },
   unevaluable: {
     said: $localize`:@@verdict.unevaluable:Not evaluated — served without a policy check`,
-    icon: 'lucideCircleHelp',
+    icon: 'signQuestion',
   },
   'given-up': {
     said: $localize`:@@verdict.given-up:Could not be evaluated`,
-    icon: 'lucideCircleX',
+    icon: 'signAttention',
   },
-  pending: { said: $localize`:@@verdict.pending:Pending`, icon: 'lucideClock' },
+  pending: { said: $localize`:@@verdict.pending:Pending`, icon: 'signPending' },
   'judged-by-image': {
     said: $localize`:@@verdict.judged-by-image:Judged image by image`,
     icon: 'lucideLayers',
   },
   attached: {
     said: $localize`:@@verdict.attached:Attached to an image — not judged`,
-    icon: 'lucidePaperclip',
+    icon: 'signAttached',
   },
   'nothing-to-judge': {
     said: $localize`:@@verdict.nothing-to-judge:Nothing to judge — it holds only a pom`,
-    icon: 'lucideCircleMinus',
+    icon: 'signDash',
   },
 });
 
@@ -48,9 +48,9 @@ const unevaluableReasons = (): Readonly<Record<string, string>> => ({
 const chips: Readonly<Record<string, string>> = {
   compliant: 'border-compliant-border bg-compliant-surface text-compliant',
   'non-compliant': 'border-refused-border bg-refused-surface text-refused',
-  unevaluable: 'border-undetermined-border bg-undetermined-surface text-undetermined',
-  'given-up': 'border-undetermined-border bg-undetermined-surface text-undetermined',
-  pending: 'border-undetermined-border bg-undetermined-surface text-undetermined',
+  unevaluable: 'border-dashed border-undetermined-border bg-undetermined-surface text-undetermined',
+  'given-up': 'border-dashed border-undetermined-border bg-undetermined-surface text-undetermined',
+  pending: 'border-dashed border-undetermined-border bg-undetermined-surface text-undetermined',
 };
 
 /** The status surface a verdict's chip is drawn on; none for what was not judged. */
@@ -59,7 +59,7 @@ export function verdictChip(verdict: string): string {
 }
 
 export function verdictSaid(verdict: string): VerdictSaid {
-  return verdicts()[verdict] ?? { said: verdict, icon: 'lucideCircleHelp' };
+  return verdicts()[verdict] ?? { said: verdict, icon: 'signQuestion' };
 }
 
 /** Why an artefact could not be judged, in words. */

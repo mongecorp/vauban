@@ -44,7 +44,7 @@ const EXPIRIES = [30, 90, 180, 365] as const;
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <form [formRoot]="issueForm" class="flex flex-col gap-4 rounded-lg border p-4">
+    <form [formRoot]="issueForm" class="flex flex-col gap-4 pb-2">
       <hlm-field>
         <label hlmFieldLabel for="service-token-name" i18n>Token name (required)</label>
         <input
@@ -79,7 +79,7 @@ const EXPIRIES = [30, 90, 180, 365] as const;
       </hlm-field>
       @if (reachable().length > 0) {
         <fieldset class="flex flex-col gap-2">
-          <legend class="text-sm font-medium" i18n>Narrow it to (optional)</legend>
+          <legend class="mb-2 text-sm font-medium" i18n>Narrow it to (optional)</legend>
           <vb-scope-choices
             [reachable]="reachable()"
             [chosen]="chosen()"
@@ -104,7 +104,9 @@ const EXPIRIES = [30, 90, 180, 365] as const;
             <ng-container i18n>Issue token</ng-container>
           }
         </button>
-        <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>Cancel</button>
+        <button hlmBtn variant="outline" type="button" (click)="cancelled.emit()" i18n>
+          Cancel
+        </button>
       </div>
       @if (refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />
