@@ -3,16 +3,17 @@ import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { algorithmSaid } from '@shared/key-algorithm';
 import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideLayers } from '@ng-icons/lucide';
 import {
-  lucideCircleCheck,
-  lucideCircleHelp,
-  lucideCircleMinus,
-  lucideCircleX,
-  lucideClock,
-  lucideLayers,
-  lucidePaperclip,
-} from '@ng-icons/lucide';
-import { unevaluableBecause, verdictSaid } from '../verdicts';
+  signAttached,
+  signAttention,
+  signCheck,
+  signCross,
+  signDash,
+  signPending,
+  signQuestion,
+} from '@shared/signs';
+import { unevaluableBecause, verdictChip, verdictSaid } from '../verdicts';
 import { isPartlyUncompared, uncomparedBesideVerdict } from '../comparison';
 
 type ArtefactPlacementView = components['schemas']['ArtefactPlacementView'];
@@ -33,36 +34,40 @@ export interface Holding {
   imports: [NgIcon, RouterLink],
   providers: [
     provideIcons({
-      lucideCircleCheck,
-      lucideCircleHelp,
-      lucideCircleMinus,
-      lucideCircleX,
-      lucideClock,
       lucideLayers,
-      lucidePaperclip,
+      signAttached,
+      signAttention,
+      signCheck,
+      signCross,
+      signDash,
+      signPending,
+      signQuestion,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let count = holdings().length;
     <section aria-labelledby="held-in" class="flex flex-col gap-2">
-      <h2 id="held-in" class="text-lg font-semibold" i18n>
+      <h2 id="held-in" class="section-title" i18n>
         {count, plural, =1 {In 1 repository} other {In {{ count }} repositories}}
       </h2>
-      <ul class="flex flex-col divide-y rounded-lg border">
+      <ul class="flex flex-col ruled divide-y border-b">
         @for (holding of holdings(); track holding.placement.repository) {
           @let placement = holding.placement;
-          <li class="flex flex-col gap-1 p-3 text-sm">
+          <li class="flex flex-col gap-1 py-3 text-sm">
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-medium">{{ placement.repository }}</span>
               @for (tag of placement.tags; track tag) {
-                <span class="rounded border px-1.5 font-mono text-xs">{{ tag }}</span>
+                <span class="bg-secondary rounded px-1.5 font-mono text-xs">{{ tag }}</span>
               }
               @if (placement.isReleased) {
                 <span class="rounded border px-1.5 text-xs" i18n>Released</span>
               }
               @if (holding.verdict; as verdict) {
-                <span class="ml-3 flex items-center gap-1">
+                <span
+                  class="ml-1 flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-semibold"
+                  [class]="chip(verdict)"
+                >
                   <ng-icon [name]="said(verdict).icon" aria-hidden="true" />
                   {{ said(verdict).said }}
                 </span>
@@ -204,6 +209,10 @@ export class ArtefactRepositories {
 
   protected judgedAgainst(advisorySet: number, repository: string): string {
     return $localize`advisory set ${advisorySet}:advisorySet:, which the verdict in ${repository}:repository: was judged against`;
+  }
+
+  protected chip(verdict: RepositoryVerdictView): string {
+    return verdictChip(verdict.verdict);
   }
 
   protected said(verdict: RepositoryVerdictView) {

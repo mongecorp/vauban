@@ -5,6 +5,7 @@ import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { expanded } from '@core/api-home/uri-template';
 import { Consequence } from '@shared/grant-form';
+import { DrawingName } from '@shared/drawing';
 import { firstValueFrom } from 'rxjs';
 import { DenialsService } from './denials.service';
 
@@ -36,6 +37,23 @@ export class DenialPage {
   readonly consequence = signal<Consequence | undefined>(undefined);
   readonly isReviewing = signal(false);
   readonly isGranting = signal(false);
+
+  /** The gate as the refusal leaves it: shut while it is refused, open once compliant, only drawn
+   * up while nothing says. */
+  readonly gate = computed<DrawingName | undefined>(() => {
+    const denial = this.denial();
+    if (!denial) {
+      return undefined;
+    }
+    const standing = denial.standing;
+    if (standing?.state === 'unknown') {
+      return 'gate-unjudged';
+    }
+    if (standing?.state !== 'superseded' || standing.current.verdict === 'non-compliant') {
+      return 'gate-refused';
+    }
+    return standing.current.verdict === 'compliant' ? 'gate-served' : 'gate-unjudged';
+  });
 
   /** What to send whoever may waive: the reference, this page, and the refusal's facts. */
   readonly summary = computed(() => {

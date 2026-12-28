@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { withSigns } from '@shared/sign.testing';
 import { provideRouter, Router } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Repository } from './repository';
@@ -106,7 +107,9 @@ describe('Repository', () => {
   }
 
   function setting(fixture: ComponentFixture<Repository>, term: string) {
-    const terms = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('dt'));
+    const terms = Array.from(
+      withSigns(fixture.nativeElement as HTMLElement).querySelectorAll('dt'),
+    );
     return terms
       .find((candidate) => candidate.textContent?.trim() === term)
       ?.nextElementSibling?.textContent?.trim();

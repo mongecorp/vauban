@@ -34,7 +34,7 @@ const EXPIRIES = [30, 90, 180, 365] as const;
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <form [formRoot]="mintForm" class="flex flex-col gap-4 rounded-lg border p-5">
+    <form [formRoot]="mintForm" class="ruled flex flex-col gap-4 border-b pb-5 *:first:mt-4">
       <div class="grid items-start gap-4 sm:grid-cols-2">
         <hlm-field>
           <label hlmFieldLabel for="token-name" i18n>Name (required)</label>
@@ -76,7 +76,7 @@ const EXPIRIES = [30, 90, 180, 365] as const;
       </div>
       @if (reachable().length > 0) {
         <fieldset class="flex flex-col gap-2">
-          <legend class="text-sm font-medium" i18n>Narrow it to (optional)</legend>
+          <legend class="mb-2 text-sm font-medium" i18n>Narrow it to (optional)</legend>
           <vb-scope-choices
             [reachable]="reachable()"
             [chosen]="chosen()"

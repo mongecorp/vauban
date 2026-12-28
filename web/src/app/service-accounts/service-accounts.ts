@@ -51,7 +51,7 @@ type TokenView = components['schemas']['TokenView'];
   template: `
     <section vbPage reading class="gap-8">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Service accounts</h1>
+        <h1 class="page-title" i18n>Service accounts</h1>
         <p class="text-muted-foreground text-sm" i18n>
           Principals that hold grants and tokens for automation, and never sign in.
         </p>
@@ -66,21 +66,17 @@ type TokenView = components['schemas']['TokenView'];
       }
       @if (install.accounts(); as accounts) {
         <section aria-labelledby="create" class="flex flex-col gap-3">
-          <h2 id="create" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
-            Create a service account
-          </h2>
+          <h2 id="create" class="section-title" i18n>Create a service account</h2>
           <vb-create-service-account />
         </section>
         <section aria-labelledby="accounts" class="flex flex-col gap-3">
-          <h2 id="accounts" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
-            Service accounts
-          </h2>
-          <div class="divide-y">
+          <h2 id="accounts" class="section-title" i18n>Service accounts</h2>
+          <div class="flex flex-col gap-6">
             @for (account of accounts.serviceAccounts; track account.name) {
-              <section [attr.aria-label]="account.name" class="flex flex-col gap-3 py-4 first:pt-0">
+              <section [attr.aria-label]="account.name" class="flex flex-col gap-3">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                   <div class="flex flex-1 basis-60 flex-col gap-1">
-                    <h3 class="font-medium break-all">{{ account.name }}</h3>
+                    <h3 class="column-title break-all">{{ account.name }}</h3>
                     @if (account.isDeclared) {
                       <p class="text-muted-foreground text-sm" i18n>
                         Listed by the access declaration. Taken off the list, it goes out of use.
@@ -105,7 +101,7 @@ type TokenView = components['schemas']['TokenView'];
                 @if (install.issued(); as issued) {
                   @if (issued.account === account.name) {
                     <div
-                      class="flex flex-col gap-2 rounded-lg border p-4"
+                      class="flex flex-col gap-2 shown-once p-4"
                       [vbKeepsSecret]="leavingQuestion()"
                     >
                       <p #issuedStatement tabindex="-1" class="font-medium break-all" i18n>
@@ -131,7 +127,7 @@ type TokenView = components['schemas']['TokenView'];
                       (cancelled)="cancelIssuing(account.name)"
                     />
                   }
-                  <ul class="divide-y rounded-lg border">
+                  <ul class="ruled divide-y border-b">
                     @for (token of held.tokens; track token.id) {
                       <li>
                         <vb-token-row
@@ -141,16 +137,16 @@ type TokenView = components['schemas']['TokenView'];
                         />
                       </li>
                     } @empty {
-                      <li class="text-muted-foreground p-3 text-sm" i18n>No token yet.</li>
+                      <li class="text-muted-foreground py-3 text-sm" i18n>No token yet.</li>
                     }
                   </ul>
                 }
               </section>
             }
             @for (name of accounts.outOfUse; track name) {
-              <section [attr.aria-label]="name" class="flex flex-col gap-1 py-4 first:pt-0">
-                <h3 class="font-medium break-all">{{ name }}</h3>
-                <p class="text-muted-foreground text-sm" i18n>
+              <section [attr.aria-label]="name" class="flex flex-col gap-3">
+                <h3 class="column-title break-all">{{ name }}</h3>
+                <p class="ruled text-muted-foreground border-b pt-4! pb-3 text-sm" i18n>
                   Out of use: the access declaration no longer lists it, and its tokens are refused.
                   Listed again, it needs new ones.
                 </p>
@@ -158,7 +154,7 @@ type TokenView = components['schemas']['TokenView'];
             }
           </div>
           @if (accounts.serviceAccounts.length === 0 && accounts.outOfUse.length === 0) {
-            <p class="text-muted-foreground rounded-lg border p-3 text-sm" i18n>
+            <p class="ruled text-muted-foreground border-b pt-4! pb-3 text-sm" i18n>
               No service account yet. A pipeline that pulls or pushes gets one here, with a token of
               its own.
             </p>

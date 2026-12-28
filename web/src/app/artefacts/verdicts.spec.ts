@@ -46,7 +46,7 @@ describe('the verdict vocabulary', () => {
   it('says a signature beside its image is attached and not judged, with an icon of its own', () => {
     expect(verdictSaid('attached')).toEqual({
       said: 'Attached to an image — not judged',
-      icon: 'lucidePaperclip',
+      icon: 'signAttached',
     });
   });
 
