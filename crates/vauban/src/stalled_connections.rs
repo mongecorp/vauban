@@ -21,7 +21,8 @@ use tower_service::Service;
 /// How long `serve` keeps a connection that makes no progress, unless set otherwise.
 pub const DEFAULT_STALL_LIMIT: Duration = Duration::from_secs(120);
 
-/// Serves `app` on `listener` until `stopping` resolves, then lets the open connections finish;
+/// Serves `app` on `listener` until `stopping` resolves, then refuses new connections and lets the
+/// open ones finish;
 /// each connection closes once it stalls past `limit`, or takes longer to send a request's head.
 pub async fn serve_until(
     listener: TcpListener,
@@ -56,6 +57,7 @@ pub async fn serve_until(
         );
         tokio::spawn(open.watch(connection));
     }
+    drop(listener);
     open.shutdown().await;
 }
 

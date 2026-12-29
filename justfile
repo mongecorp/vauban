@@ -297,6 +297,10 @@ s3-compat implementation:
 soak url seconds namespace="":
     @./tests/soak/run.sh {{ quote(url) }} {{ seconds }} {{ quote(namespace) }}
 
+# An upgrade from `old` to this tree under load, then a zone lost, on a kind cluster of three zones on this machine.
+upgrade-across-zones old="v1.0.0-rc.1":
+    @./tests/zones/run.sh {{ quote(old) }}
+
 # What names an install, as the masks that keep it out of a public CI log.
 soak-masks url:
     @./tests/soak/masks.sh {{ quote(url) }}
