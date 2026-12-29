@@ -30,6 +30,4 @@ docker run --rm --volume "$work:/scanned" --workdir /scanned "$scanner" \
 # The scanner exits 1 on a vulnerability found, and above when it could not scan.
 ((status <= 1)) || { echo "$image@$digest could not be scanned" >&2; exit 1; }
 cp "$work/found.sarif" "$report"
-echo "→ vulnerabilities: $(jq '[.runs[].results[]?] | length' "$report") found"
-docker run --rm --volume "$work:/scanned" --workdir /scanned "$scanner" \
-  scan image --archive "$name.tar" --format table 2>/dev/null | grep -E '^Total|can be fixed' || true
+echo "→ vulnerabilities: $(jq '[.runs[].results[]?.ruleId] | unique | length' "$report") found"

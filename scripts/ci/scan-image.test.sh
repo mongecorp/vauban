@@ -18,7 +18,7 @@ case "$1" in
   save) while [[ $1 != --output ]]; do shift; done; echo tar > "$2" ;;
   run)
     while [[ $1 != --volume ]]; do shift; done
-    ((SCANNED > 1)) || echo '{"runs": [{"results": [{}, {}]}]}' > "${2%%:*}/found.sarif"
+    ((SCANNED > 1)) || echo '{"runs": [{"results": [{"ruleId": "CVE-1"}, {"ruleId": "CVE-1"}, {"ruleId": "CVE-2"}]}]}' > "${2%%:*}/found.sarif"
     exit "${SCANNED}" ;;
 esac
 STUB
@@ -55,7 +55,7 @@ expect "the newest release's image is scanned, a candidate of a later version in
 expect "by its digest too" pulled "sha256:of-1.1.0-rc.1"
 
 expect "a vulnerability found is reported, not a failure" scan "${MAIN}" 1 main
-expect "and counted" said "2 found"
+expect "and counted once, whatever the packages it touches" said "2 found"
 expect "a scan that failed is refused" refused "${MAIN}" 127 main
 expect "a scan that read no package is refused" refused "${MAIN}" 128 main
 expect "no published image is refused" refused "" 0 main
