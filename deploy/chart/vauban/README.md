@@ -896,7 +896,8 @@ monitoring:
 `grafana_dashboard: "1"`, which the sidecar of Grafana's chart loads. Without that sidecar, import
 `dashboards/vauban.json`; without the Prometheus Operator, scrape `serve` and `work` under one `job`, with
 `namespace`, `pod` and `container` as labels, and the web pods, whose `/metrics` is empty, under that job's name
-followed by `-web`. The panels of the pods read the kubelet's own metrics.
+followed by `-web`. The panels of the pods read the kubelet's own metrics. How many API servers and workers there
+should be is kube-state-metrics' to say: without it, a pod that never started is not missed.
 
 **The repositories' names** are only told to a scrape that may know them. Without a token, `/metrics` answers
 everything else and names none. With one, it names the repositories its holder may read, and counts each from the
