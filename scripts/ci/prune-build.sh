@@ -25,5 +25,5 @@ for unit in target/debug/deps/* target/debug/build/* target/debug/build/*/* targ
   grep -qxF "$hash" "$live" && continue
   rm -rf "$unit"
 done
-rm -rf target/debug/incremental
+rm -rf target/debug/incremental target/llvm-cov-target
 echo "── build units kept: $(find target/debug/deps target/debug/build -mindepth 1 -maxdepth 2 2>/dev/null | wc -l)"

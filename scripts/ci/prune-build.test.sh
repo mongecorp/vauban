@@ -15,7 +15,7 @@ flat_stale=4444444444444444
 
 mkdir -p "${WORK}/bin" \
   "${WORK}/target/debug/build/vauban/${live}/out" "${WORK}/target/debug/build/vauban/${stale}/out" \
-  "${WORK}/target/debug/deps" "${WORK}/target/debug/incremental/vauban-x"
+  "${WORK}/target/debug/deps" "${WORK}/target/debug/incremental/vauban-x" "${WORK}/target/llvm-cov-target/debug"
 touch "${WORK}/target/debug/build/vauban/${live}/out/vauban-${live}" \
   "${WORK}/target/debug/build/vauban/${stale}/out/vauban-${stale}" \
   "${WORK}/target/debug/deps/libaxum-${flat_live}.rlib" "${WORK}/target/debug/deps/libaxum-${flat_stale}.rlib"
@@ -39,5 +39,6 @@ expect "a unit nothing uses is dropped, in the per-crate layout" test ! -e "${WO
 expect "a unit the gates use is kept, in the flat layout" test -e "${WORK}/target/debug/deps/libaxum-${flat_live}.rlib"
 expect "a unit nothing uses is dropped, in the flat layout" test ! -e "${WORK}/target/debug/deps/libaxum-${flat_stale}.rlib"
 expect "incremental state is dropped" test ! -e "${WORK}/target/debug/incremental"
+expect "the build that measures coverage is dropped, as nothing reads it again" test ! -e "${WORK}/target/llvm-cov-target"
 
 exit "${failures}"

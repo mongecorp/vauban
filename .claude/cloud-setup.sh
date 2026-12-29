@@ -24,11 +24,11 @@ if ! command -v rustup >/dev/null; then
   /tmp/rustup-init -y --no-modify-path --default-toolchain none
   export PATH="$HOME/.cargo/bin:$PATH"
 fi
-rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt,clippy,llvm-tools
 
 curl --proto '=https' -sSfL "$GITHUB/cargo-bins/cargo-binstall/releases/latest/download/cargo-binstall-x86_64-unknown-linux-musl.tgz" \
   | tar -xz -C "$BIN" cargo-binstall
-cargo binstall --no-confirm --install-path "$BIN" just cargo-deny cargo-shear cargo-watch "sqlx-cli@$SQLX_CLI"
+cargo binstall --no-confirm --install-path "$BIN" just cargo-deny cargo-shear cargo-llvm-cov cargo-watch "sqlx-cli@$SQLX_CLI"
 
 curl --proto '=https' -sSfL "$GITHUB/oasdiff/oasdiff/releases/download/v$OASDIFF/oasdiff_${OASDIFF}_linux_amd64.tar.gz" \
   | tar -xz -C "$BIN" oasdiff
