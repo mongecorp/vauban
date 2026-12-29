@@ -1,8 +1,4 @@
-# Over values.yaml, unless VAUBAN_TELEMETRY=off: telemetry.yaml's collector, and the dashboard its Grafana shows.
+# Over values.yaml, unless VAUBAN_TELEMETRY=off: telemetry.yaml's collector.
 telemetry:
   otlp:
     endpoint: http://collector:4318
-
-monitoring:
-  dashboard:
-    enabled: true
