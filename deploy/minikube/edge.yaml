@@ -10,6 +10,12 @@ data:
         proxy_buffering off;
         proxy_request_buffering off;
         client_max_body_size 0;
+        # Resolved at each request: Grafana may not be there.
+        resolver kube-dns.kube-system.svc.cluster.local;
+        location /grafana/ {
+            set $grafana http://grafana.vauban.svc.cluster.local:3000;
+            proxy_pass $grafana;
+        }
         location ~ ^/(api|v2|npm|maven)(/|$) {
             proxy_pass http://vauban-serve;
         }

@@ -101,7 +101,7 @@ chart-check:
       --values deploy/chart/lint-values-gateway.yaml
     helm lint --strict deploy/chart/vauban --values deploy/chart/vauban/examples/first-install.yaml
     helm lint --strict deploy/chart/vauban --values deploy/chart/vauban/examples/first-install.yaml \
-      --values deploy/minikube/values.yaml
+      --values deploy/minikube/values.yaml --values deploy/minikube/telemetry-values.yaml
     ./tests/chart/run.sh
     ./tests/chart/settings.sh
     ./tests/chart/forwarded-paths.sh
