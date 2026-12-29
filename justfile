@@ -351,7 +351,8 @@ images-test:
     ./tests/pulled/run.sh
 
 # The pull request's images, built and checked on this machine; main's cache is read and none is written.
-candidates:
+# `shard` is the share of the scenarios to run, as Playwright's --shard takes it.
+candidates shard="1/1":
     #!/usr/bin/env bash
     set -euo pipefail
     for image in vauban:. vauban-web:web; do
@@ -363,23 +364,25 @@ candidates:
       {{ just_executable() }} bare-check "$name:candidate-production"
     done
     {{ just_executable() }} web-check vauban-web:candidate-production
-    {{ just_executable() }} scenarios vauban-web:candidate-production vauban:candidate-production
+    {{ just_executable() }} scenarios vauban-web:candidate-production vauban:candidate-production --shard={{ quote(shard) }}
     {{ just_executable() }} try-check vauban-web:candidate-debug vauban:candidate-debug
 
 # Refuses a commit after a release whose chart would sort below it, or whose contract is compared with an older one.
 newer-than-released:
     ./scripts/release/newer-than-released.sh
 
-# Every gate, in three parts CI runs side by side on separate runners; here, the system gates on a
+# Every gate, in four parts CI runs side by side on separate runners; here, the system gates on a
 # `just up` database made afresh, as each of CI's runners starts from one.
-ci: ci-static ci-test
+ci: ci-static ci-test ci-budget
     {{ just_executable() }} down
     {{ just_executable() }} up
     {{ just_executable() }} ci-system
 
 ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test empty-outbox-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check unused-dependency-check crate-rules chart-check newer-than-released images-test soak-test minikube-test check-sql api-check && (disk "after ci-static")
 
-ci-test: (disk "before ci-test") coverage budget && (disk "after ci-test")
+ci-test: (disk "before ci-test") coverage && (disk "after ci-test")
+
+ci-budget: (disk "before ci-budget") budget && (disk "after ci-budget")
 
 ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance oci-clients npm-clients gradle-clients maven-clients enforcement acceptance airgap-test screen-reader && (disk "after ci-system")
 
