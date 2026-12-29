@@ -129,7 +129,7 @@
       "id": 2,
       "type": "stat",
       "title": "API servers",
-      "description": "serve pods that answered the last scrape, and those that did not. They answer the API and the registry.",
+      "description": "serve pods that answered the last scrape, of those Kubernetes is asked to run. Without kube-state-metrics, of those the scrape found: one that never started is then missed. They answer the API and the registry.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -147,21 +147,10 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(up{job=\"$job\", container=\"serve\"}) or vector(0)",
+          "expr": "count_values(\"answering\", (sum(up{job=\"$job\", container=\"serve\"}) or vector(0))) * on () group_left (expected) count_values(\"expected\", (max(label_join(label_replace(kube_deployment_spec_replicas{deployment=~\".+-serve\"}, \"release\", \"$1\", \"deployment\", \"(.+)-serve\"), \"job\", \"/\", \"namespace\", \"release\") and on (job) label_replace(vector(1), \"job\", \"$job\", \"\", \"\")) or count(up{job=\"$job\", container=\"serve\"}) or vector(0))) * on () group_left () ((sum(up{job=\"$job\", container=\"serve\"}) or vector(0)) / clamp_min((max(label_join(label_replace(kube_deployment_spec_replicas{deployment=~\".+-serve\"}, \"release\", \"$1\", \"deployment\", \"(.+)-serve\"), \"job\", \"/\", \"namespace\", \"release\") and on (job) label_replace(vector(1), \"job\", \"$job\", \"\", \"\")) or count(up{job=\"$job\", container=\"serve\"}) or vector(0)), 1))",
           "instant": true,
           "range": false,
-          "legendFormat": "answering"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "count(up{job=\"$job\", container=\"serve\"} == 0) or vector(0)",
-          "instant": true,
-          "range": false,
-          "legendFormat": "silent"
+          "legendFormat": "__auto"
         }
       ],
       "fieldConfig": {
@@ -178,40 +167,20 @@
                 "value": null
               },
               {
+                "color": "orange",
+                "value": 0.001
+              },
+              {
                 "color": "green",
                 "value": 1
               }
             ]
           },
           "mappings": [],
-          "noValue": "no data"
+          "noValue": "no data",
+          "displayName": "${__field.labels.answering} / ${__field.labels.expected}"
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "silent"
-            },
-            "properties": [
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "green",
-                      "value": null
-                    },
-                    {
-                      "color": "red",
-                      "value": 1
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
         "reduceOptions": {
@@ -225,7 +194,7 @@
         "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
-        "textMode": "value_and_name",
+        "textMode": "name",
         "wideLayout": true
       }
     },
@@ -233,7 +202,7 @@
       "id": 3,
       "type": "stat",
       "title": "Workers",
-      "description": "work pods that answered the last scrape, and those that did not. They deliver events.",
+      "description": "work pods that answered the last scrape, of those Kubernetes is asked to run. Without kube-state-metrics, of those the scrape found: one that never started is then missed. They deliver events.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -251,21 +220,10 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(up{job=\"$job\", container=\"work\"}) or vector(0)",
+          "expr": "count_values(\"answering\", (sum(up{job=\"$job\", container=\"work\"}) or vector(0))) * on () group_left (expected) count_values(\"expected\", (max(label_join(label_replace(kube_deployment_spec_replicas{deployment=~\".+-work\"}, \"release\", \"$1\", \"deployment\", \"(.+)-work\"), \"job\", \"/\", \"namespace\", \"release\") and on (job) label_replace(vector(1), \"job\", \"$job\", \"\", \"\")) or count(up{job=\"$job\", container=\"work\"}) or vector(0))) * on () group_left () ((sum(up{job=\"$job\", container=\"work\"}) or vector(0)) / clamp_min((max(label_join(label_replace(kube_deployment_spec_replicas{deployment=~\".+-work\"}, \"release\", \"$1\", \"deployment\", \"(.+)-work\"), \"job\", \"/\", \"namespace\", \"release\") and on (job) label_replace(vector(1), \"job\", \"$job\", \"\", \"\")) or count(up{job=\"$job\", container=\"work\"}) or vector(0)), 1))",
           "instant": true,
           "range": false,
-          "legendFormat": "answering"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "count(up{job=\"$job\", container=\"work\"} == 0) or vector(0)",
-          "instant": true,
-          "range": false,
-          "legendFormat": "silent"
+          "legendFormat": "__auto"
         }
       ],
       "fieldConfig": {
@@ -282,40 +240,20 @@
                 "value": null
               },
               {
+                "color": "orange",
+                "value": 0.001
+              },
+              {
                 "color": "green",
                 "value": 1
               }
             ]
           },
           "mappings": [],
-          "noValue": "no data"
+          "noValue": "no data",
+          "displayName": "${__field.labels.answering} / ${__field.labels.expected}"
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "silent"
-            },
-            "properties": [
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "green",
-                      "value": null
-                    },
-                    {
-                      "color": "red",
-                      "value": 1
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
         "reduceOptions": {
@@ -329,7 +267,7 @@
         "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
-        "textMode": "value_and_name",
+        "textMode": "name",
         "wideLayout": true
       }
     },
