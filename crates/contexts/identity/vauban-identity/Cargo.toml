@@ -35,7 +35,6 @@ utoipa = { version = "6.0.0", features = ["axum_extras", "uuid"] }
 uuid.workspace = true
 vauban-identity-contract.workspace = true
 vauban-long-reads.workspace = true
-vauban-telemetry.workspace = true
 vauban-tls.workspace = true
 webauthn-rs = { version = "=0.6.2", features = ["danger-allow-state-serialisation"] }
 vauban-public-origin.workspace = true
