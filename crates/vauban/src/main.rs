@@ -27,6 +27,10 @@ mod stalled_connections;
 mod termination;
 mod work;
 
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// The version and the commit an image was built for; the crate's version in any other build.
 const VERSION: &str = match option_env!("VAUBAN_BUILD") {
     Some(build) if !build.is_empty() => build,
