@@ -299,8 +299,9 @@ maintain:
     # run downloads the feeds into scratch space of downloadSize, then imports them as a bundle.
     # Empty: the install has no egress for feeds, and imports mirrorClaim.
     source: ""
-    # Room for every feed named, together: the eight distributions weigh 2.8 GB (this chart's README,
-    # Advisory feeds, gives each).
+    # Room for every feed named, together, which maintain's ephemeral-storage request and limit are
+    # sized from: the eight distributions weigh 2.8 GB (this chart's README, Advisory feeds, gives
+    # each).
     downloadSize: 2Gi
     # How old, in hours, the oldest feed's advisories may be before the Overview says so and
     # VaubanAdvisoryFeedStale pages. Set it past how often you renew the bundle on mirrorClaim: 192
