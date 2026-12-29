@@ -56,6 +56,7 @@ use crate::contexts::registry::declaration::{access_in, apply_repository_declara
 use crate::contexts::registry::{RegistrySettings, required};
 use crate::contexts::storage::{DurableStore, InstalledManifests};
 use crate::contexts::{Authorising, authorising};
+use crate::dependency_checks::DependencyChecks;
 
 /// How long a promotion waits for the images its source does not hold: less than any client or
 /// proxy waits for an answer.
@@ -153,6 +154,10 @@ pub async fn protocols(
         keys.clone(),
         proxies.clone(),
     ));
+    let store_requests = settings.durable.store.requests.clone();
+    let checks = DependencyChecks::default();
+    let checked_store = settings.durable.store.clone().store()?;
+    tokio::spawn(checks.clone().keep_checking(pool.clone(), checked_store));
     let store = settings.durable.store()?;
     let cache = Arc::new(
         ReadCache::open(
@@ -252,6 +257,8 @@ pub async fn protocols(
                 judged.samples(),
                 counted_answers.samples(),
                 tag_refreshes.samples(),
+                checks.samples(),
+                store_requests.samples(),
             ]
             .concat()
         },

@@ -10,7 +10,7 @@ use axum::extract::Request;
 use axum::http::{Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
-use vauban_telemetry::{HistogramPart, Kind, Label, RefusedOnPurpose, Sample};
+use vauban_telemetry::{Durations, Kind, Label, RefusedOnPurpose, Sample};
 
 /// The first segment of a path each protocol answers under, and its name; all else is Vauban's API.
 const PROTOCOLS: [(&str, &str); 3] = [("v2", "oci"), ("npm", "npm"), ("maven", "maven")];
@@ -27,77 +27,6 @@ const ANOTHER_FAILURE: &str = "other";
 
 pub(crate) const READ: &str = "read";
 pub(crate) const WRITE: &str = "write";
-
-/// The bounds an answer's time is counted under, in milliseconds, and in seconds as Prometheus reads them.
-const BOUNDS: [(u64, &str); 12] = [
-    (5, "0.005"),
-    (10, "0.01"),
-    (25, "0.025"),
-    (50, "0.05"),
-    (100, "0.1"),
-    (250, "0.25"),
-    (500, "0.5"),
-    (1_000, "1"),
-    (2_500, "2.5"),
-    (5_000, "5"),
-    (10_000, "10"),
-    (30_000, "30"),
-];
-
-/// How long answers took to start: a download's or an upload's own transfer is the client's.
-#[derive(Default)]
-struct Durations {
-    /// The answers within each bound and past the one before it, those past every bound last.
-    counted: [AtomicU64; BOUNDS.len() + 1],
-    total_microseconds: AtomicU64,
-}
-
-impl Durations {
-    fn count(&self, took: Duration) {
-        let within = |(bound, _): &(u64, &str)| took <= Duration::from_millis(*bound);
-        let bucket = BOUNDS.iter().position(within).unwrap_or(BOUNDS.len());
-        self.counted[bucket].fetch_add(1, Ordering::Relaxed);
-        let microseconds = u64::try_from(took.as_micros()).unwrap_or(u64::MAX);
-        self.total_microseconds
-            .fetch_add(microseconds, Ordering::Relaxed);
-    }
-
-    /// The answers that took no longer than each bound.
-    fn up_to(&self) -> impl Iterator<Item = (&'static str, u64)> {
-        let bounds = BOUNDS.iter().map(|(_, bound)| *bound).chain(["+Inf"]);
-        bounds
-            .zip(&self.counted)
-            .scan(0, |so_far, (bound, counted)| {
-                *so_far += counted.load(Ordering::Relaxed);
-                Some((bound, *so_far))
-            })
-    }
-
-    fn samples(&self, protocol: &'static str, operation: &'static str) -> Vec<Sample> {
-        let labels = vec![(Label::Protocol, protocol), (Label::Operation, operation)];
-        let part = |part, value, labels| Sample {
-            name: "vauban_request_duration_seconds",
-            help: "Time from a request's head to its answer's, whatever the answer; what a client then downloads is left out.",
-            kind: Kind::Histogram(part),
-            value,
-            labels,
-        };
-        let buckets: Vec<(&'static str, u64)> = self.up_to().collect();
-        let answered = buckets.last().map_or(0, |(_, answered)| *answered);
-        let seconds = self.total_microseconds.load(Ordering::Relaxed) as f64 / 1e6;
-        buckets
-            .into_iter()
-            .map(|(bound, counted)| {
-                let labels = [labels.clone(), vec![(Label::UpTo, bound)]].concat();
-                part(HistogramPart::Bucket, counted as f64, labels)
-            })
-            .chain([
-                part(HistogramPart::Sum, seconds, labels.clone()),
-                part(HistogramPart::Count, answered as f64, labels.clone()),
-            ])
-            .collect()
-    }
-}
 
 /// How many requests of one protocol were answered, how many failed under each status, and how long
 /// those that read and those that wrote took.
@@ -185,7 +114,11 @@ impl Answers {
         });
         let timed = self.protocols.iter().flat_map(|protocol| {
             let timed = protocol.timed.iter();
-            timed.flat_map(|(operation, durations)| durations.samples(protocol.name, operation))
+            timed.flat_map(|(operation, durations)| durations.samples(
+                    "vauban_request_duration_seconds",
+                    "Time from a request's head to its answer's, whatever the answer; what a client then downloads is left out.",
+                    &[(Label::Protocol, protocol.name), (Label::Operation, operation)],
+                ))
         });
         answered.chain(failed).chain(timed).collect()
     }
@@ -402,30 +335,6 @@ mod tests {
     #[tokio::test]
     async fn times_no_probe_of_the_cluster() {
         assert!(timed(&[(Method::GET, "/health")]).await.is_empty());
-    }
-
-    #[test]
-    fn counts_an_answer_in_every_bucket_it_was_quick_enough_for() {
-        let durations = Durations::default();
-        durations.count(Duration::from_millis(300));
-        durations.count(Duration::from_secs(60));
-
-        let buckets: Vec<(&str, u64)> = durations.up_to().collect();
-
-        assert_eq!(
-            buckets[4..],
-            [
-                ("0.1", 0),
-                ("0.25", 0),
-                ("0.5", 1),
-                ("1", 1),
-                ("2.5", 1),
-                ("5", 1),
-                ("10", 1),
-                ("30", 1),
-                ("+Inf", 2),
-            ]
-        );
     }
 
     async fn seven_bytes() -> impl IntoResponse {
