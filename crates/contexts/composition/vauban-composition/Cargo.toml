@@ -27,14 +27,12 @@ tracing.workspace = true
 utoipa = { version = "6.0.0", features = ["axum_extras"] }
 uuid = { workspace = true, features = ["v5"] }
 vauban-composition-contract.workspace = true
-vauban-ecosystem.workspace = true
 vauban-identity-contract.workspace = true
 vauban-long-reads.workspace = true
 vauban-outbox.workspace = true
 vauban-provenance.workspace = true
 vauban-registry.workspace = true
 vauban-storage.workspace = true
-vauban-telemetry.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
 zstd = "0.13"
 
