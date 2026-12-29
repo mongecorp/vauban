@@ -163,6 +163,7 @@ scripts/                 what only CI runs, called by its workflows: ci/ for its
 releases/                the notes of each release, written before its tag
 deny.toml                the licence boundary, as cargo-deny reads it
 osv-scanner.toml         the advisories deny.toml accepts, as OSV scanners read them; web/ has its own
+.sonarcloud.properties   what SonarQube Cloud reads as code, reads as tests, and leaves out
 .sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
 rust-toolchain.toml      the pinned toolchain — one version, local and CI
 .claude/cloud-setup.sh   the tools a Claude Code cloud session needs, as its environment's setup script
