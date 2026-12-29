@@ -40,6 +40,8 @@ jobs:
         with: { tool: cargo-shear@1.14.1, checksum: true }
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with: { tool: sqlx-cli@0.9.0 }
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with: { tool: cargo-llvm-cov@0.9.4, checksum: true }
 
       - name: install oasdiff
         env: { OASDIFF_VERSION: 1.29.1, OASDIFF_SHA256: 541f7c66c933495fceef24eaf5c48aa66c19069f366f7bd0a60a6a4820c5e533 }
@@ -108,7 +110,7 @@ jobs:
           ./deploy/local/garage-bootstrap.sh
 
       - name: install the toolchain rust-toolchain.toml names
-        run: rustup toolchain install
+        run: rustup toolchain install && rustup component add llvm-tools
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3 # zizmor: ignore[cache-poisoning]
         with: { prefix-key: v1-rust, shared-key: gate, save-if: "${{ github.ref == 'refs/heads/main' && matrix.part == 'test' }}" }
 
@@ -139,6 +141,12 @@ jobs:
       - run: just "ci-$PART"
         env: { PART: "${{ matrix.part }}" }
 
+      - run: ./scripts/ci/coverage-summary.sh target/coverage/*.lcov >> "$GITHUB_STEP_SUMMARY"
+        if: matrix.part == 'test'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.part == 'test'
+        with: { name: coverage, path: target/coverage/, retention-days: 7 }
+
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.ref == 'refs/heads/main' && matrix.part == 'system'
         with:
@@ -167,9 +175,39 @@ jobs:
         if: failure()
         with: { name: "playwright-report-${{ matrix.part }}", path: web/playwright-report/, retention-days: 7 }
 
+  # A fork's pull request and Dependabot's are given no secret, so nothing could be sent.
+  analysis:
+    needs: checks
+    if: >-
+      github.event_name == 'push'
+      || (github.event_name == 'pull_request' && !github.event.pull_request.draft
+          && github.event.pull_request.user.login != 'dependabot[bot]'
+          && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false } # whose line is new
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: coverage, path: target/coverage }
+      - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env: { SONAR_TOKEN: '${{ secrets.SONAR_TOKEN }}' }
+        with:
+          # The pull request, main, or the tag, which is read as main at that version.
+          args: >-
+            -Dsonar.projectVersion=${{ github.event.number || github.ref_name }}
+            -Dsonar.qualitygate.wait=${{ github.event_name == 'pull_request' }}
+            ${{ github.ref_type == 'tag' && '-Dsonar.branch.name=main' || '' }}
+      - run: ./scripts/ci/sonar-findings.sh "$PULL_REQUEST"
+        if: github.event_name == 'pull_request' && !cancelled()
+        env: { SONAR_TOKEN: '${{ secrets.SONAR_TOKEN }}', PULL_REQUEST: '${{ github.event.number }}' }
+
   gate:
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    needs: checks
+    needs: [checks, analysis]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -177,6 +215,11 @@ jobs:
       - name: every part of ci passed
         env: { RESULT: "${{ needs.checks.result }}" }
         run: '[[ "$RESULT" == success ]]'
+      # Read on main, refused on a pull request alone: an outage of SonarQube Cloud holds back no build.
+      - name: nothing SonarQube Cloud found is left unresolved
+        if: github.event_name == 'pull_request'
+        env: { RESULT: "${{ needs.analysis.result }}" }
+        run: '[[ "$RESULT" == success || "$RESULT" == skipped ]]'
 
   candidates:
     if: >-
@@ -211,7 +254,8 @@ jobs:
 
   publish:
     needs: gate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Without !cancelled(), a failed analysis would skip this job through a gate that passed.
+    if: ${{ !cancelled() && needs.gate.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -250,7 +294,7 @@ jobs:
 
   release:
     needs: gate
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && needs.gate.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: release
