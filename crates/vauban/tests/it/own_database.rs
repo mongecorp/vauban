@@ -146,9 +146,8 @@ async fn replace_the_template() {
     assert!(migrated.status.success(), "{migrated:?}");
     let drop_the_last = format!("DROP DATABASE IF EXISTS {TEMPLATE} WITH (FORCE)");
     execute("postgres", drop_the_last).await;
-    let rename = format!("ALTER DATABASE {} RENAME TO {TEMPLATE}", database.name);
-    execute("postgres", rename).await;
-    std::mem::forget(database);
+    let keep_a_copy = format!("CREATE DATABASE {TEMPLATE} TEMPLATE {}", database.name);
+    execute("postgres", keep_a_copy).await;
 }
 
 /// The schema and its grants; the roles are the cluster's, and already there.
