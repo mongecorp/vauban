@@ -23,7 +23,7 @@ trap 'stop_vauban; rm -rf "${WORK}"' EXIT
 java -version 2>&1 | grep -m1 version
 
 # The pinned Gradle, fetched once and checked against its digest before it is unpacked.
-if [ ! -x "${GRADLE_HOME_DIRECTORY}/bin/gradle" ]; then
+if [[ ! -x "${GRADLE_HOME_DIRECTORY}/bin/gradle" ]]; then
   archive="${WORK}/gradle-${GRADLE_VERSION}-bin.zip"
   curl -sSfL -o "${archive}" \
     "https://github.com/gradle/gradle-distributions/releases/download/v${GRADLE_VERSION}/gradle-${GRADLE_VERSION}-bin.zip"
@@ -97,7 +97,7 @@ fetched() {
 echo "→ the module metadata is held and states each file as Vauban serves it"
 fetched "${release}/lib-1.0.module" >"${WORK}/lib-1.0.module"
 mapfile -t files < <(jq -r '.variants[].files[]?.url' "${WORK}/lib-1.0.module" | sort -u)
-if [ "${#files[@]}" -lt 2 ]; then
+if [[ "${#files[@]}" -lt 2 ]]; then
   echo "the module metadata names ${#files[@]} file(s), not each variant's" >&2
   exit 1
 fi
@@ -107,7 +107,7 @@ for file in "${files[@]}"; do
     "${WORK}/lib-1.0.module")"
   fetched "${release}/${file}" >"${WORK}/served"
   served="$(stat -c %s "${WORK}/served") $(sha256sum "${WORK}/served" | cut -d' ' -f1)"
-  if [ "${stated}" != "${served}" ]; then
+  if [[ "${stated}" != "${served}" ]]; then
     echo "${file}: the module metadata states ${stated}, Vauban serves ${served}" >&2
     exit 1
   fi
@@ -134,7 +134,7 @@ tasks.register("resolved") {
 GRADLE
 resolved="$(gradle "${consumer}" resolved)"
 echo "${resolved}"
-if [ "${resolved}" != "resolved lib-1.0-fast.jar" ]; then
+if [[ "${resolved}" != "resolved lib-1.0-fast.jar" ]]; then
   echo "Gradle did not resolve the fast variant alone" >&2
   exit 1
 fi

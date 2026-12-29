@@ -62,7 +62,7 @@ run() {
 project() {
   local client="$1" fields="$2" directory="$3"
   local manager="${PACKAGE_MANAGER[${client}]:-}"
-  if [ -n "${manager}" ]; then
+  if [[ -n "${manager}" ]]; then
     fields="${fields},\"packageManager\":\"${manager}\""
   fi
   printf '{%s}\n' "${fields}" >"${directory}/package.json"
@@ -71,7 +71,7 @@ project() {
 # The configuration each client reads its registry and token from, written into `directory`.
 configure() {
   local client="$1" directory="$2"
-  if [ "${client}" = yarn-berry ]; then
+  if [[ "${client}" = yarn-berry ]]; then
     cat >"${directory}/.yarnrc.yml" <<YARNRC
 enableGlobalCache: false
 enableImmutableInstalls: false
@@ -127,12 +127,12 @@ install() {
 # what it resolved is what it locks.
 locked() {
   local client="$1" package="$2" directory="$3"
-  if [ "${client}" = yarn-berry ]; then
+  if [[ "${client}" = yarn-berry ]]; then
     grep -qF "\"${package}@npm:1.0.0\"" "${directory}/yarn.lock"
     return
   fi
   local integrity
-  integrity="$(served_integrity "${package}")" && [ -n "${integrity}" ] || return 1
+  integrity="$(served_integrity "${package}")" && [[ -n "${integrity}" ]] || return 1
   case "${client}" in
     npm) grep -qF "${integrity}" "${directory}/package-lock.json" ;;
     pnpm) grep -qF "${integrity}" "${directory}/pnpm-lock.yaml" ;;
