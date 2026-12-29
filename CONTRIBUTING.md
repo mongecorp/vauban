@@ -26,7 +26,7 @@ names the image CI uses.
 Three database roles, not one: `deploy/local/initdb/` creates them, and only `vauban_migration` holds DDL.
 
 Without the devcontainer, `.claude/cloud-setup.sh` shows how to install most of them on a bare Linux:
-`cargo-watch` for `just serve`, `gitleaks` for the commit hook, `sqlx-cli`, `cargo-deny`, `oasdiff`, `helm` …
+`cargo-watch` for `just serve`, `gitleaks` for the commit hook, `sqlx-cli`, `cargo-deny`, `cargo-shear`, `oasdiff`, `helm` …
 `just` also calls psql, and `just ci` shellcheck, yq, strace, zip and a JDK.
 
 ## The rules

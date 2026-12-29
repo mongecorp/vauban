@@ -7,7 +7,7 @@
 			"packages": "curl,git,jq,wget,unzip,ca-certificates,gnupg,lsb-release,graphviz,postgresql-client,shellcheck,yq,strace,zip,default-jdk-headless"
 		},
 		"ghcr.io/lee-orr/rusty-dev-containers/cargo-binstall:0": {
-			"packages": "cargo-audit,cargo-deny,cargo-watch,sqlx-cli@0.9.0,just,zizmor@1.33.1"
+			"packages": "cargo-audit,cargo-deny,cargo-shear@1.14.1,cargo-watch,sqlx-cli@0.9.0,just,zizmor@1.33.1"
 		},
 		"ghcr.io/devcontainers/features/node:2.1.2": {
 			"version": "22",
