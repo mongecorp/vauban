@@ -1,0 +1,46 @@
+# What reads bytes a stranger wrote, fuzzed: `just fuzz`. A workspace of its own, as cargo-fuzz builds
+# everything it holds with its own flags.
+[workspace]
+
+[package]
+name    = "vauban-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "EUPL-1.2"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+flate2             = "1"
+futures-executor   = "0.3"
+libfuzzer-sys      = "=0.4.13"
+vauban-composition = { path = "../crates/contexts/composition/vauban-composition" }
+vauban-provenance  = { path = "../crates/contexts/provenance/vauban-provenance" }
+vauban-storage     = { path = "../crates/contexts/storage/vauban-storage" }
+zip                = { version = "9", default-features = false }
+
+[[bin]]
+name = "package_databases"
+path = "fuzz_targets/package_databases.rs"
+test = false
+doc  = false
+
+[[bin]]
+name = "language_manifests"
+path = "fuzz_targets/language_manifests.rs"
+test = false
+doc  = false
+
+[[bin]]
+name = "embedded_lists"
+path = "fuzz_targets/embedded_lists.rs"
+test = false
+doc  = false
+
+[[bin]]
+name = "attached_documents"
+path = "fuzz_targets/attached_documents.rs"
+test = false
+doc  = false
