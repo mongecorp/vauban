@@ -20,6 +20,7 @@ use crate::contexts::provenance::SignatureSettings;
 use crate::contexts::registry::{NpmUpstreamSettings, OciUpstreamSettings};
 use crate::contexts::storage::DurableSettings;
 use crate::contexts::{composition, intel, policy, provenance, registry};
+use crate::dependency_checks::DependencyChecks;
 use crate::termination::termination;
 
 /// How long a delivery holds its event before another `work` replica may take it.
@@ -75,6 +76,11 @@ pub async fn work(settings: Settings) -> Result<(), Box<dyn std::error::Error>> 
             .await?,
     );
     let manifests = durable.manifests();
+    let store_requests = durable.store.requests.clone();
+    let checks = DependencyChecks::default();
+    let checked = checks
+        .clone()
+        .keep_checking(pool.clone(), durable.store.clone().store()?);
     let custody = Arc::new(Custody::new(durable.store()?, pool.clone()));
 
     let worker = Worker::new(pool.clone(), DELIVERY_LEASE);
@@ -108,12 +114,15 @@ pub async fn work(settings: Settings) -> Result<(), Box<dyn std::error::Error>> 
         vauban_api::metrics(move || {
             let mut samples = observed.lock().expect(BACKLOG_UNPOISONED).clone();
             samples.extend(delivering.samples());
+            samples.extend(checks.samples());
+            samples.extend(store_requests.samples());
             samples
         }),
     );
     tokio::select! {
         () = worker.run_until(stopping) => {}
         () = observe_backlog(pool.clone(), subscribers, backlog) => {}
+        () = checked => {}
         () = intel::keep_exposures_counted(PostgresExposures::new(pool)) => {}
         served = metrics => served?,
     }

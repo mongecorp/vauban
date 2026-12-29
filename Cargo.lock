@@ -6362,6 +6362,7 @@ name = "vauban-storage"
 version = "1.0.0"
 dependencies = [
  "aws-sdk-s3",
+ "aws-smithy-types",
  "axum",
  "rustix",
  "serde",
