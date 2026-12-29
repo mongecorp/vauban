@@ -115,7 +115,7 @@
     {
       "id": 1,
       "type": "row",
-      "title": "Is it well?",
+      "title": "Platform health",
       "collapsed": false,
       "gridPos": {
         "x": 0,
