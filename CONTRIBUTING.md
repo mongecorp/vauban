@@ -93,7 +93,8 @@ three do.
 
 | On images, which `ci` leaves out | What it does |
 | --- | --- |
-| `candidates` | CI on a pull request: build the two images from this tree, from the cache `main` wrote, then run the next three on them. Neither is pushed |
+| `candidates` | CI on a pull request: build the two images and their debug ones from this tree, from the cache `main` wrote, then run the next four on them. None is pushed |
+| `bare-check <image>` | a production image holds nothing to run but its own process: no shell, no package manager |
 | `web-check <image>` | a `vauban-web` image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin |
 | `scenarios <web-image> <backend-image> [playwright args]` | what a person does, on a fresh install behind an edge, signed in for real. After the run it prints what `serve` and `work` logged during each attempt that failed, with every setting's value masked |
 | `try-check <web-image> <backend-image>` | `deploy/try/compose.yaml`: it starts, is signed in to, and takes a push and a pull |

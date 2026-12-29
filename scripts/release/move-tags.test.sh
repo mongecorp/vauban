@@ -20,12 +20,13 @@ export DOCKER_CALLS="${WORK}/calls" PATH="${WORK}/bin:${PATH}" VAUBAN_REGISTRY=r
 git init -q "${WORK}/tree"
 git -C "${WORK}/tree" -c user.name=test -c user.email=test@example.org commit -q --allow-empty -m released
 released() { for tag in "$@"; do git -C "${WORK}/tree" tag "${tag}"; done; }
-# The tags the release of `$1` moves on the image `$2`, in order.
+debug_or_not() { if [[ -n "$1" ]]; then sed -n "s/$1\$//p"; else grep -v -- '-debug$' || true; fi; }
+# The tags the release of `$1` moves on the image `$2`, in order; on its debug image when `$3` is -debug.
 moved() {
   : > "${DOCKER_CALLS}"
   (cd "${WORK}/tree" && "${ROOT}/scripts/release/move-tags.sh" "$1") >/dev/null
   { grep -E "^docker buildx imagetools create .*registry\.test/$2@sha256:released$" "${DOCKER_CALLS}" || true; } |
-    grep -oE -- "--tag=registry\.test/$2:[^ ]+" | sed 's/.*://' | sort | paste -sd' ' || true
+    grep -oE -- "--tag=registry\.test/$2:[^ ]+" | sed 's/.*://' | debug_or_not "${3:-}" | sort | paste -sd' ' || true
 }
 
 failures=0
@@ -33,7 +34,12 @@ expect() {
   local description="$1"; shift
   if "$@"; then echo "ok   ${description}"; else echo "FAIL ${description}"; failures=$((failures + 1)); fi
 }
-moves() { [[ "$(moved "$1" vauban)" == "$2" && "$(moved "$1" vauban-web)" == "$2" ]]; }
+moves() {
+  local name variant
+  for name in vauban vauban-web; do
+    for variant in "" -debug; do [[ "$(moved "$1" "$name" "$variant")" == "$2" ]] || return 1; done
+  done
+}
 
 released v1.0.0-rc.1
 expect "a candidate moves no tag" moves 1.0.0-rc.1 ""

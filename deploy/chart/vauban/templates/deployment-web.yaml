@@ -23,9 +23,11 @@ spec:
         - name: web
           image: {{ include "vauban.webImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.stopDelaySeconds | int64 }}
           lifecycle:
             preStop:
-              exec: { command: [sleep, "{{ .Values.stopDelaySeconds | int64 }}"] }
+              sleep: { seconds: {{ . }} }
+          {{- end }}
           ports:
             - name: http
               containerPort: 8080

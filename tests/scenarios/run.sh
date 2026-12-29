@@ -53,9 +53,9 @@ if docker ps --format '{{.Ports}}' | grep -qE ':(5432|5556|9000)->'; then
 fi
 
 # Every backend container checks signatures against the scenarios' own trusted root, which the
-# signed images in tests/scenarios/signatures are signed under.
+# signed images in tests/scenarios/signatures are signed under. Each writes where the chart lets it.
 backend() {
-  docker run --network host "${settings[@]}" -v "$(pwd)/tests/scenarios/signatures:/signatures:ro" \
+  docker run --read-only --network host "${settings[@]}" -v "$(pwd)/tests/scenarios/signatures:/signatures:ro" \
     --env VAUBAN_TRUSTED_ROOT=/signatures/trusted_root.json "$@"
 }
 
@@ -81,7 +81,7 @@ backend --rm -v "${mirror}:/mirror:ro" --env VAUBAN_ADVISORY_FEEDS=scenarios \
 export VAUBAN_SCENARIOS_MIRROR="${mirror}"
 backend -d --name scenarios-serve --env VAUBAN_LISTEN=127.0.0.1:8090 -v "${mirror}:/mirror:ro" \
   "${backend_image}" serve >/dev/null
-backend -d --name scenarios-work "${backend_image}" work --listen 127.0.0.1:0 >/dev/null
+backend -d --name scenarios-work --tmpfs /tmp "${backend_image}" work --listen 127.0.0.1:0 >/dev/null
 docker run -d --name scenarios-web --network host "${web_image}" >/dev/null
 docker run -d --name scenarios-edge --network host \
   -v "$(pwd)/tests/scenarios/edge.conf:/etc/nginx/conf.d/default.conf:ro" "${web_image}" >/dev/null
