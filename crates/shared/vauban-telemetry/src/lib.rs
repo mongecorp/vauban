@@ -9,6 +9,10 @@ use tracing_subscriber::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
+mod durations;
+
+pub use durations::Durations;
+
 /// One metric at the moment it is scraped.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sample {

@@ -24,6 +24,7 @@ mod declared_service_accounts;
 mod declared_tokens;
 mod denial_access;
 mod denial_after_a_waiver;
+mod dependency_checks;
 mod draft_preview;
 mod every_type_judged;
 mod exempted_repositories;

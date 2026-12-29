@@ -5,12 +5,13 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 # A histogram's series carry its name and a suffix.
-metrics() { grep -oE 'vauban_[a-z_]+' | sed -E 's/^(vauban_request_duration_seconds)_(bucket|sum|count)$/\1/' | sort -u; }
+metrics() { grep -oE 'vauban_[a-z_]+' | sed -E 's/^(vauban_[a-z_]+_duration_seconds)_(bucket|sum|count)$/\1/' | sort -u; }
 asked() {
   jq -r '.. | .expr? // empty' deploy/chart/vauban/dashboards/vauban.json | metrics
 }
 exported() {
-  grep -rhoE --include='*.rs' --exclude-dir=tests '"vauban_[a-z]+_[a-z_]+"' crates/contexts crates/adapters crates/shared/vauban-outbox |
+  grep -rhoE --include='*.rs' --exclude-dir=tests '"vauban_[a-z]+_[a-z_]+"' crates/contexts crates/adapters crates/shared/vauban-outbox \
+    crates/vauban/src/dependency_checks.rs |
     metrics | grep -vE '^vauban_(example_total|storage)'
 }
 
@@ -22,6 +23,6 @@ expect_none() {
 expect_none "every metric the dashboard asks for is exported" "$(comm -23 <(asked) <(exported))"
 expect_none "every metric exported is on the dashboard" "$(comm -13 <(asked) <(exported))"
 expect_none "every panel says what it shows" \
-  "$(jq -r '.panels[] | select(.type != "row" and (.description // "") == "") | .title' deploy/chart/vauban/dashboards/vauban.json)"
+  "$(jq -r '.. | select(.gridPos? and .type != "row" and (.description // "") == "") | .title' deploy/chart/vauban/dashboards/vauban.json)"
 
 exit $((failures > 0))

@@ -128,8 +128,8 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Pods answering",
-      "description": "serve and work pods whose metrics were read at the last scrape.",
+      "title": "API servers",
+      "description": "serve pods that answered the last scrape, and those that did not. They answer the API and the registry.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -137,7 +137,7 @@
       "gridPos": {
         "x": 0,
         "y": 1,
-        "w": 4,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -147,10 +147,21 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(up{job=\"$job\"})",
+          "expr": "sum(up{job=\"$job\", container=\"serve\"}) or vector(0)",
           "instant": true,
           "range": false,
-          "legendFormat": "__auto"
+          "legendFormat": "answering"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "count(up{job=\"$job\", container=\"serve\"} == 0) or vector(0)",
+          "instant": true,
+          "range": false,
+          "legendFormat": "silent"
         }
       ],
       "fieldConfig": {
@@ -175,7 +186,32 @@
           "mappings": [],
           "noValue": "no data"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "silent"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "reduceOptions": {
@@ -189,21 +225,125 @@
         "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
-        "textMode": "value",
+        "textMode": "value_and_name",
         "wideLayout": true
       }
     },
     {
       "id": 3,
       "type": "stat",
-      "title": "Pods not answering",
-      "description": "serve and work pods the last scrape could not read.",
+      "title": "Workers",
+      "description": "work pods that answered the last scrape, and those that did not. They deliver events.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 4,
+        "x": 5,
+        "y": 1,
+        "w": 5,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(up{job=\"$job\", container=\"work\"}) or vector(0)",
+          "instant": true,
+          "range": false,
+          "legendFormat": "answering"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "count(up{job=\"$job\", container=\"work\"} == 0) or vector(0)",
+          "instant": true,
+          "range": false,
+          "legendFormat": "silent"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [],
+          "noValue": "no data"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "silent"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Web",
+      "description": "The web interface: UP while one of its pods answers.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 10,
         "y": 1,
         "w": 4,
         "h": 4
@@ -215,7 +355,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "count(up{job=\"$job\"} == 0) or vector(0)",
+          "expr": "max(up{job=\"${job}-web\"}) or vector(0)",
           "instant": true,
           "range": false,
           "legendFormat": "__auto"
@@ -231,16 +371,30 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "red",
                 "value": null
               },
               {
-                "color": "red",
+                "color": "green",
                 "value": 1
               }
             ]
           },
-          "mappings": [],
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DOWN",
+                  "index": 0
+                },
+                "1": {
+                  "text": "UP",
+                  "index": 1
+                }
+              }
+            }
+          ],
           "noValue": "no data"
         },
         "overrides": []
@@ -262,7 +416,171 @@
       }
     },
     {
-      "id": 4,
+      "id": 5,
+      "type": "stat",
+      "title": "PostgreSQL",
+      "description": "UP while every serve and work pod is answered by the database, asked every 15 seconds.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 1,
+        "w": 5,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "min(vauban_database_answering{job=\"$job\"}) or vector(0)",
+          "instant": true,
+          "range": false,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DOWN",
+                  "index": 0
+                },
+                "1": {
+                  "text": "UP",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "value",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "S3",
+      "description": "UP while the object store answers every serve and work pod, and holds the bucket; asked every 15 seconds.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 19,
+        "y": 1,
+        "w": 5,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "min(vauban_store_answering{job=\"$job\"}) or vector(0)",
+          "instant": true,
+          "range": false,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DOWN",
+                  "index": 0
+                },
+                "1": {
+                  "text": "UP",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "value",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 7,
       "type": "stat",
       "title": "Requests failing",
       "description": "The share of requests serve failed to answer over five minutes. An upstream's failures, 502, are left out, as VaubanServeFailing leaves them.",
@@ -271,9 +589,9 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 8,
-        "y": 1,
-        "w": 4,
+        "x": 0,
+        "y": 5,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -335,7 +653,7 @@
       }
     },
     {
-      "id": 5,
+      "id": 8,
       "type": "stat",
       "title": "95 % of reads within",
       "description": "Until the answer starts, every protocol together, over five minutes. The colours are a starting point, not an alert: set them to what your clients expect.",
@@ -344,9 +662,9 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 12,
-        "y": 1,
-        "w": 4,
+        "x": 5,
+        "y": 5,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -407,7 +725,7 @@
       }
     },
     {
-      "id": 6,
+      "id": 9,
       "type": "stat",
       "title": "Pulls refused: policy",
       "description": "Pulls refused because policy could not be reached, over 30 minutes. VaubanPullsUnavailable pages when it lasts.",
@@ -416,8 +734,8 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 16,
-        "y": 1,
+        "x": 10,
+        "y": 5,
         "w": 4,
         "h": 4
       },
@@ -476,7 +794,7 @@
       }
     },
     {
-      "id": 7,
+      "id": 10,
       "type": "stat",
       "title": "Pulls unevaluated",
       "description": "Pulls served without a verdict over 30 minutes, on repositories that enforce policy. VaubanPullsUnevaluated asks for a person when it lasts.",
@@ -485,9 +803,9 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 20,
-        "y": 1,
-        "w": 4,
+        "x": 14,
+        "y": 5,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -545,7 +863,76 @@
       }
     },
     {
-      "id": 8,
+      "id": 11,
+      "type": "stat",
+      "title": "Tags not refreshed",
+      "description": "Refreshes of remote tags that failed or were limited in the last hour: VaubanUpstreamTagsFailing.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 19,
+        "y": 5,
+        "w": 5,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(increase(vauban_upstream_tag_refreshes_total{job=\"$job\", outcome=~\"failed|limited\"}[1h]))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [],
+          "noValue": "no data",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "value",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 12,
       "type": "stat",
       "title": "Oldest event waiting",
       "description": "How long the event waiting longest for work has waited. VaubanOutboxFallingBehind pages past 15 minutes.",
@@ -555,8 +942,8 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 5,
-        "w": 4,
+        "y": 9,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -617,7 +1004,7 @@
       }
     },
     {
-      "id": 9,
+      "id": 13,
       "type": "stat",
       "title": "Events parked",
       "description": "Events that failed every attempt and wait for a person: VaubanOutboxParked.",
@@ -626,9 +1013,9 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 4,
-        "y": 5,
-        "w": 4,
+        "x": 5,
+        "y": 9,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -685,7 +1072,7 @@
       }
     },
     {
-      "id": 10,
+      "id": 14,
       "type": "stat",
       "title": "Advisories' age",
       "description": "The age of the stalest advisory feed. Verdicts judge against it: VaubanAdvisoryFeedStale pages once it is red.",
@@ -694,8 +1081,8 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 8,
-        "y": 5,
+        "x": 10,
+        "y": 9,
         "w": 4,
         "h": 4
       },
@@ -753,76 +1140,7 @@
       }
     },
     {
-      "id": 11,
-      "type": "stat",
-      "title": "Cache bypassed",
-      "description": "The share of reads a cache error sent around it, over 30 minutes: VaubanReadCacheBypassing.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 5,
-        "w": 4,
-        "h": 4
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m])) / (sum(rate(vauban_read_cache_hits_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_misses_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m])))",
-          "instant": true,
-          "range": false,
-          "legendFormat": "__auto"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 0.1
-              }
-            ]
-          },
-          "mappings": [],
-          "noValue": "no data",
-          "decimals": 1
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "textMode": "value",
-        "wideLayout": true
-      }
-    },
-    {
-      "id": 12,
+      "id": 15,
       "type": "stat",
       "title": "Read cache",
       "description": "Repeated failures disable the read cache until serve restarts. A full cache is a healthy one.",
@@ -831,9 +1149,9 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 16,
-        "y": 5,
-        "w": 4,
+        "x": 14,
+        "y": 9,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -904,18 +1222,18 @@
       }
     },
     {
-      "id": 13,
+      "id": 16,
       "type": "stat",
-      "title": "Tags not refreshed",
-      "description": "Refreshes of remote tags that failed or were limited in the last hour: VaubanUpstreamTagsFailing.",
+      "title": "Cache bypassed",
+      "description": "The share of reads a cache error sent around it, over 30 minutes: VaubanReadCacheBypassing.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 20,
-        "y": 5,
-        "w": 4,
+        "x": 19,
+        "y": 9,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -925,7 +1243,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(increase(vauban_upstream_tag_refreshes_total{job=\"$job\", outcome=~\"failed|limited\"}[1h]))",
+          "expr": "sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m])) / (sum(rate(vauban_read_cache_hits_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_misses_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m])))",
           "instant": true,
           "range": false,
           "legendFormat": "__auto"
@@ -933,7 +1251,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "none",
+          "unit": "percentunit",
           "color": {
             "mode": "thresholds"
           },
@@ -946,13 +1264,13 @@
               },
               {
                 "color": "orange",
-                "value": 1
+                "value": 0.1
               }
             ]
           },
           "mappings": [],
           "noValue": "no data",
-          "decimals": 0
+          "decimals": 1
         },
         "overrides": []
       },
@@ -973,20 +1291,20 @@
       }
     },
     {
-      "id": 14,
+      "id": 17,
       "type": "row",
       "title": "Traffic",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 9,
+        "y": 13,
         "w": 24,
         "h": 1
       },
       "panels": []
     },
     {
-      "id": 15,
+      "id": 18,
       "type": "timeseries",
       "title": "Reads: pulls, installs, screens",
       "description": "GET and HEAD requests answered, by protocol. One docker pull is several: a manifest, then each layer the client lacks.",
@@ -996,7 +1314,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 10,
+        "y": 14,
         "w": 12,
         "h": 9
       },
@@ -1109,7 +1427,7 @@
       }
     },
     {
-      "id": 16,
+      "id": 19,
       "type": "timeseries",
       "title": "Writes: pushes, publications, changes",
       "description": "Every other request answered, by protocol. One docker push is several.",
@@ -1119,7 +1437,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 10,
+        "y": 14,
         "w": 12,
         "h": 9
       },
@@ -1232,7 +1550,7 @@
       }
     },
     {
-      "id": 17,
+      "id": 20,
       "type": "timeseries",
       "title": "Failures",
       "description": "Requests serve failed to answer, by protocol and status; 502 is an upstream's failure. Empty is what you want.",
@@ -1242,7 +1560,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 19,
+        "y": 23,
         "w": 12,
         "h": 9
       },
@@ -1295,7 +1613,7 @@
       }
     },
     {
-      "id": 18,
+      "id": 21,
       "type": "timeseries",
       "title": "Share of requests failing",
       "description": "Without 502. VaubanServeFailing pages when a tenth keeps failing, the dashed line.",
@@ -1305,7 +1623,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 19,
+        "y": 23,
         "w": 12,
         "h": 9
       },
@@ -1435,20 +1753,20 @@
       }
     },
     {
-      "id": 19,
+      "id": 22,
       "type": "row",
       "title": "Latency: until an answer starts, transfers left out",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 32,
         "w": 24,
         "h": 1
       },
       "panels": []
     },
     {
-      "id": 20,
+      "id": 23,
       "type": "timeseries",
       "title": "Reads answered within",
       "description": "How soon half, 95 % and 99 % of reads were answered.",
@@ -1458,7 +1776,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 29,
+        "y": 33,
         "w": 12,
         "h": 9
       },
@@ -1578,7 +1896,7 @@
       }
     },
     {
-      "id": 21,
+      "id": 24,
       "type": "timeseries",
       "title": "Writes answered within",
       "description": "How soon half, 95 % and 99 % of writes were answered. A pushed layer is answered once received, so its upload counts.",
@@ -1588,7 +1906,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 29,
+        "y": 33,
         "w": 12,
         "h": 9
       },
@@ -1708,7 +2026,7 @@
       }
     },
     {
-      "id": 22,
+      "id": 25,
       "type": "timeseries",
       "title": "95 % of reads, by protocol",
       "description": "How soon 95 % of each protocol's reads were answered.",
@@ -1718,7 +2036,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 38,
+        "y": 42,
         "w": 12,
         "h": 9
       },
@@ -1831,7 +2149,7 @@
       }
     },
     {
-      "id": 23,
+      "id": 26,
       "type": "timeseries",
       "title": "95 % of writes, by protocol",
       "description": "How soon 95 % of each protocol's writes were answered.",
@@ -1841,7 +2159,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 38,
+        "y": 42,
         "w": 12,
         "h": 9
       },
@@ -1954,20 +2272,20 @@
       }
     },
     {
-      "id": 24,
+      "id": 27,
       "type": "row",
       "title": "Repositories: named only to a scrape whose token may read them",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 47,
+        "y": 51,
         "w": 24,
         "h": 1
       },
       "panels": []
     },
     {
-      "id": 25,
+      "id": 28,
       "type": "bargauge",
       "title": "Most read",
       "description": "Requests that read a repository over the time shown, the ten busiest.",
@@ -1977,7 +2295,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 48,
+        "y": 52,
         "w": 8,
         "h": 9
       },
@@ -2027,7 +2345,7 @@
       }
     },
     {
-      "id": 26,
+      "id": 29,
       "type": "bargauge",
       "title": "Most written",
       "description": "Requests that wrote to a repository over the time shown, the ten busiest.",
@@ -2037,7 +2355,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 48,
+        "y": 52,
         "w": 8,
         "h": 9
       },
@@ -2087,7 +2405,7 @@
       }
     },
     {
-      "id": 27,
+      "id": 30,
       "type": "bargauge",
       "title": "Most downloaded",
       "description": "Bytes of what a repository answered its downloads over the time shown, the ten largest.",
@@ -2097,7 +2415,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 48,
+        "y": 52,
         "w": 8,
         "h": 9
       },
@@ -2147,7 +2465,7 @@
       }
     },
     {
-      "id": 28,
+      "id": 31,
       "type": "timeseries",
       "title": "Requests by repository",
       "description": "Reads and writes together, whatever the answer, the ten busiest.",
@@ -2157,7 +2475,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 57,
+        "y": 61,
         "w": 12,
         "h": 9
       },
@@ -2210,7 +2528,7 @@
       }
     },
     {
-      "id": 29,
+      "id": 32,
       "type": "timeseries",
       "title": "Requests refused or failed, by repository",
       "description": "Refused is the client's: no right, no such tag, a pull policy refuses. Failed is serve's or an upstream's.",
@@ -2220,7 +2538,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 57,
+        "y": 61,
         "w": 12,
         "h": 9
       },
@@ -2273,20 +2591,20 @@
       }
     },
     {
-      "id": 30,
+      "id": 33,
       "type": "row",
       "title": "Policy at the pull",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 66,
+        "y": 70,
         "w": 24,
         "h": 1
       },
       "panels": []
     },
     {
-      "id": 31,
+      "id": 34,
       "type": "timeseries",
       "title": "Pulls policy had to stop for",
       "description": "Every other pull found its verdict ready.",
@@ -2296,7 +2614,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 67,
+        "y": 71,
         "w": 12,
         "h": 9
       },
@@ -2382,7 +2700,7 @@
       }
     },
     {
-      "id": 32,
+      "id": 35,
       "type": "timeseries",
       "title": "Pulls waiting for an evaluation",
       "description": "Pulls held until their artefact is evaluated.",
@@ -2392,7 +2710,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 67,
+        "y": 71,
         "w": 12,
         "h": 9
       },
@@ -2445,20 +2763,20 @@
       }
     },
     {
-      "id": 33,
+      "id": 36,
       "type": "row",
       "title": "What work delivers",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 76,
+        "y": 80,
         "w": 24,
         "h": 1
       },
       "panels": []
     },
     {
-      "id": 34,
+      "id": 37,
       "type": "timeseries",
       "title": "Events waiting",
       "description": "The outbox, by what each event is for. Every work pod exports the same backlog, so the largest is shown, not the sum.",
@@ -2468,7 +2786,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 77,
+        "y": 81,
         "w": 8,
         "h": 9
       },
@@ -2520,7 +2838,7 @@
       }
     },
     {
-      "id": 35,
+      "id": 38,
       "type": "timeseries",
       "title": "Oldest event waiting",
       "description": "It pages past 15 minutes, the dashed line.",
@@ -2530,7 +2848,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 77,
+        "y": 81,
         "w": 8,
         "h": 9
       },
@@ -2598,7 +2916,7 @@
       }
     },
     {
-      "id": 36,
+      "id": 39,
       "type": "timeseries",
       "title": "Outbox unreachable",
       "description": "Times a work pod could not reach the outbox: nothing is delivered meanwhile.",
@@ -2608,7 +2926,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 77,
+        "y": 81,
         "w": 8,
         "h": 9
       },
@@ -2661,20 +2979,20 @@
       }
     },
     {
-      "id": 37,
+      "id": 40,
       "type": "row",
       "title": "Read cache and upstreams",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 86,
+        "y": 90,
         "w": 24,
         "h": 1
       },
       "panels": []
     },
     {
-      "id": 38,
+      "id": 41,
       "type": "timeseries",
       "title": "Reads of stored files",
       "description": "Hits are answered by the cache, misses by the store, bypasses by the store because the cache failed. An eviction makes room for a newer entry.",
@@ -2684,7 +3002,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 87,
+        "y": 91,
         "w": 8,
         "h": 9
       },
@@ -2830,7 +3148,7 @@
       }
     },
     {
-      "id": 39,
+      "id": 42,
       "type": "timeseries",
       "title": "Read cache, held",
       "description": "Full is its steady state.",
@@ -2840,7 +3158,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 87,
+        "y": 91,
         "w": 8,
         "h": 9
       },
@@ -2892,7 +3210,7 @@
       }
     },
     {
-      "id": 40,
+      "id": 43,
       "type": "timeseries",
       "title": "Refreshes of remote tags",
       "description": "How each refresh asked of an upstream ended.",
@@ -2902,7 +3220,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 87,
+        "y": 91,
         "w": 8,
         "h": 9
       },
@@ -2955,20 +3273,572 @@
       }
     },
     {
-      "id": 41,
+      "id": 44,
+      "type": "row",
+      "title": "PostgreSQL",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 100,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 45,
+          "type": "timeseries",
+          "title": "Time to answer",
+          "description": "How long a check of each pod waited for a connection and an answer.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 101,
+            "w": 8,
+            "h": 9
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "max by (pod) (vauban_database_answer_seconds{job=\"$job\"})",
+              "legendFormat": "{{pod}}",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": false,
+                "axisSoftMin": 0
+              },
+              "color": {
+                "mode": "palette-classic"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "showLegend": true,
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 46,
+          "type": "timeseries",
+          "title": "Connections",
+          "description": "What PostgreSQL holds, other clients included, against its max_connections: at the limit, it refuses the next.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 101,
+            "w": 8,
+            "h": 9
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "max(vauban_database_connections{job=\"$job\"})",
+              "legendFormat": "held",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "max(vauban_database_connections_limit{job=\"$job\"})",
+              "legendFormat": "limit",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": false,
+                "axisSoftMin": 0
+              },
+              "color": {
+                "mode": "palette-classic"
+              },
+              "min": 0
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "held"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#338ced"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "limit"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#e76624"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "showLegend": true,
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 47,
+          "type": "timeseries",
+          "title": "Size",
+          "description": "What Vauban's database takes on disk.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 101,
+            "w": 8,
+            "h": 9
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "max(vauban_database_size_bytes{job=\"$job\"})",
+              "legendFormat": "database",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": false,
+                "axisSoftMin": 0
+              },
+              "color": {
+                "mode": "palette-classic"
+              },
+              "min": 0
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "database"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#338ced"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "showLegend": true,
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "type": "row",
+      "title": "S3",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 110,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 49,
+          "type": "timeseries",
+          "title": "Requests",
+          "description": "What serve and work ask of the object store. A file the read cache holds is not asked for.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 111,
+            "w": 8,
+            "h": 9
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "sum by (operation) (rate(vauban_store_request_duration_seconds_count{job=\"$job\"}[$__rate_interval]))",
+              "legendFormat": "{{operation}}",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": false,
+                "axisSoftMin": 0
+              },
+              "color": {
+                "mode": "palette-classic"
+              },
+              "min": 0
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "read"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#338ced"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "write"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#e76624"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "showLegend": true,
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 50,
+          "type": "timeseries",
+          "title": "95 % answered within",
+          "description": "Until the store answers, retries included. A write is answered once received, so its upload counts.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 111,
+            "w": 8,
+            "h": 9
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "histogram_quantile(0.95, sum by (le, operation) (rate(vauban_store_request_duration_seconds_bucket{job=\"$job\"}[$__rate_interval])))",
+              "legendFormat": "{{operation}}",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": false,
+                "axisSoftMin": 0
+              },
+              "color": {
+                "mode": "palette-classic"
+              },
+              "min": 0
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "read"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#338ced"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "write"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#e76624"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "showLegend": true,
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 51,
+          "type": "timeseries",
+          "title": "Requests failed",
+          "description": "Requests the store failed, refused or never answered.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 111,
+            "w": 8,
+            "h": 9
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "sum by (operation) (rate(vauban_store_requests_failed_total{job=\"$job\"}[$__rate_interval])) > 0",
+              "legendFormat": "{{operation}}",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": false,
+                "axisSoftMin": 0
+              },
+              "color": {
+                "mode": "palette-classic"
+              },
+              "min": 0,
+              "noValue": "none failed"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "read"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#338ced"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "write"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#e76624"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "showLegend": true,
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 52,
       "type": "row",
       "title": "Pods: from the kubelet's own metrics",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 96,
+        "y": 120,
         "w": 24,
         "h": 1
       },
       "panels": []
     },
     {
-      "id": 42,
+      "id": 53,
       "type": "timeseries",
       "title": "Processor",
       "description": "Cores in use.",
@@ -2978,7 +3848,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 97,
+        "y": 121,
         "w": 8,
         "h": 9
       },
@@ -3030,7 +3900,7 @@
       }
     },
     {
-      "id": 43,
+      "id": 54,
       "type": "timeseries",
       "title": "Memory",
       "description": "The working set, which the pod's memory limit is held against.",
@@ -3040,7 +3910,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 97,
+        "y": 121,
         "w": 8,
         "h": 9
       },
@@ -3092,7 +3962,7 @@
       }
     },
     {
-      "id": 44,
+      "id": 55,
       "type": "timeseries",
       "title": "Network sent",
       "description": "What serve's autoscaling can follow.",
@@ -3102,7 +3972,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 97,
+        "y": 121,
         "w": 8,
         "h": 9
       },

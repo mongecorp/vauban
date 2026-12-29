@@ -213,12 +213,12 @@ expect "web is given the wait on top of its time to stop" "$web_pod | .terminati
 expect "web's time to stop follows a longer wait" "$web_pod | .terminationGracePeriodSeconds" 60 \
   --set stopDelaySeconds=30
 
-scrape='select(.kind == "PodMonitor") | .spec'
+scrape='select(.kind == "PodMonitor" and .metadata.name == "vauban") | .spec'
 expect "Prometheus scrapes serve on its http port" "$scrape | .podMetricsEndpoints[0].port" http
 expect "Prometheus scrapes work on its metrics port" "$scrape | .podMetricsEndpoints[1].port" metrics
 expect "Prometheus scrapes this release's pods only" \
   "$scrape | .selector.matchLabels[\"app.kubernetes.io/instance\"]" vauban
-expect "Prometheus scrapes serve and work, never the web pods" \
+expect "Prometheus reads metrics of serve and work, never of the web pods" \
   "$scrape | .selector.matchExpressions[] | select(.key == \"app.kubernetes.io/component\") | .values | join(\",\")" \
   serve,work
 expect "serve is scraped with the token that lets metrics name repositories" \
@@ -229,6 +229,10 @@ expect "nothing but serve is handed that token" \
 expect "a scrape carries no token unless a Secret is named" \
   "$scrape | .podMetricsEndpoints[] | select(.port == \"http\") | .authorization" null \
   --set monitoring.podMonitor.tokenSecret.name=
+web_scrape='select(.kind == "PodMonitor" and .metadata.name == "vauban-web") | .spec'
+expect "Prometheus asks the web pods whether they are up" \
+  "$web_scrape | .selector.matchLabels[\"app.kubernetes.io/component\"]" web
+expect "the web pods are handed no token" "$web_scrape | .podMetricsEndpoints[0].authorization" null
 dashboard='select(.kind == "ConfigMap" and .metadata.name == "vauban-dashboard")'
 expect "Grafana's sidecar finds the dashboard by its label" "$dashboard | .metadata.labels.grafana_dashboard" 1
 expect "the dashboard's advisories turn red as old as the alert waits for" \
