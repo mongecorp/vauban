@@ -170,7 +170,7 @@ jobs:
   # A fork's pull request and Dependabot's are given no secret, so nothing could be sent.
   coverage:
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      github.event_name == 'push'
       || (github.event_name == 'pull_request' && !github.event.pull_request.draft
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && github.event.pull_request.head.repo.full_name == github.repository)
@@ -216,7 +216,12 @@ jobs:
         with: { name: coverage, path: target/coverage }
       - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env: { SONAR_TOKEN: '${{ secrets.SONAR_TOKEN }}' }
-        with: { args: "-Dsonar.qualitygate.wait=${{ github.event_name == 'pull_request' }}" }
+        with:
+          # The pull request, main, or the tag, which is read as main at that version.
+          args: >-
+            -Dsonar.projectVersion=${{ github.event.number || github.ref_name }}
+            -Dsonar.qualitygate.wait=${{ github.event_name == 'pull_request' }}
+            ${{ github.ref_type == 'tag' && '-Dsonar.branch.name=main' || '' }}
       - run: ./scripts/ci/sonar-findings.sh "$PULL_REQUEST"
         if: github.event_name == 'pull_request' && !cancelled()
         env: { SONAR_TOKEN: '${{ secrets.SONAR_TOKEN }}', PULL_REQUEST: '${{ github.event.number }}' }
