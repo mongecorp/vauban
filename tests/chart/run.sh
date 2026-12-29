@@ -221,6 +221,20 @@ expect "Prometheus scrapes this release's pods only" \
 expect "Prometheus scrapes serve and work, never the web pods" \
   "$scrape | .selector.matchExpressions[] | select(.key == \"app.kubernetes.io/component\") | .values | join(\",\")" \
   serve,work
+expect "serve is scraped with the token that lets metrics name repositories" \
+  "$scrape | .podMetricsEndpoints[] | select(.port == \"http\") | .authorization.credentials | .name + \"/\" + .key" \
+  vauban-metrics/token
+expect "nothing but serve is handed that token" \
+  "$scrape | .podMetricsEndpoints[] | select(.port != \"http\") | .authorization" null
+expect "a scrape carries no token unless a Secret is named" \
+  "$scrape | .podMetricsEndpoints[] | select(.port == \"http\") | .authorization" null \
+  --set monitoring.podMonitor.tokenSecret.name=
+dashboard='select(.kind == "ConfigMap" and .metadata.name == "vauban-dashboard")'
+expect "Grafana's sidecar finds the dashboard by its label" "$dashboard | .metadata.labels.grafana_dashboard" 1
+expect "the dashboard's advisories turn red as old as the alert waits for" \
+  "$dashboard | .data[\"vauban.json\"] | test(\"\\\"value\\\": 691200\")" true \
+  --set maintain.advisories.staleAfterHours=192
+expect "no dashboard is installed unless asked" "$dashboard | .kind" "" --set monitoring.dashboard.enabled=false
 rule() { echo "select(.kind == \"PrometheusRule\") | .spec.groups[].rules[] | select(.alert == \"$1\")"; }
 expect "an outbox falling behind pages" "$(rule VaubanOutboxFallingBehind) | .labels.severity" page
 expect "a parked event asks for a person" "$(rule VaubanOutboxParked) | .labels.severity" ticket

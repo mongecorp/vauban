@@ -16,6 +16,14 @@ spec:
   podMetricsEndpoints:
     - port: http
       path: /metrics
+      {{- with .Values.monitoring.podMonitor.tokenSecret }}
+      {{- if .name }}
+      authorization:
+        credentials:
+          name: {{ .name }}
+          key: {{ .key }}
+      {{- end }}
+      {{- end }}
     - port: metrics
       path: /metrics
 {{- end }}

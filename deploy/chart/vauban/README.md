@@ -874,6 +874,40 @@ account, which ends it at once; then change the Secret and upgrade.
 **When the Job fails over a Secret,** its log names the Secret and says why. The rest of the declaration is
 applied, and the account's tokens are left as they are. Mend the Secret, then upgrade or sync again.
 
+## Watching it in Grafana
+
+`serve` and `work` expose Prometheus metrics at `/metrics` on their own port. The chart routes neither path to
+the outside, and brings a Grafana dashboard of what they say: requests, failures and latency by protocol, the
+repositories most read and written, what policy stops, what `work` has left to deliver, the read cache and the
+pods.
+
+```yaml
+monitoring:
+  podMonitor:
+    enabled: true
+    tokenSecret:
+      name: vauban-metrics
+  dashboard:
+    enabled: true
+```
+
+`podMonitor` needs the Prometheus Operator's CRDs. `dashboard` writes a ConfigMap labelled
+`grafana_dashboard: "1"`, which the sidecar of Grafana's chart loads. Without that sidecar, import
+`dashboards/vauban.json`; without the Prometheus Operator, scrape both workloads under one `job`, with `namespace`
+and `pod` as labels. The panels of the pods read the kubelet's own metrics.
+
+**The repositories' names** are only told to a scrape that may know them. Without a token, `/metrics` answers
+everything else and names none. With one, it names the repositories its holder may read, and counts each from the
+first scrape that names it. Create a service account under Settings, Service accounts, give it `read` on the
+repositories to follow, issue it a token, and keep that in the Secret `tokenSecret` names:
+
+```sh
+kubectl -n vauban create secret generic vauban-metrics --from-literal=token=…
+```
+
+That token can also pull from those repositories: keep it as you would any other. When it expires or is revoked,
+the scrape goes on, and the names stop.
+
 ## Configuring
 
 Every value is described where it is set, in `values.yaml` (`helm show values
