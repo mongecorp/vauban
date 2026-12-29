@@ -9,8 +9,8 @@ tag=$1 chart_version=$2
 just web-check "$registry/vauban-web:$tag"
 helm package deploy/chart/vauban --version "$chart_version" --app-version "$tag" --destination dist
 "$release/versions-agree.sh" "$tag" "dist/vauban-$chart_version.tgz"
-for name in vauban vauban-web; do
-  image="$registry/$name:$tag"
+for name in vauban vauban-web; do just bare-check "$registry/$name:$tag"; done
+for image in "$registry"/vauban{,-web}:"$tag"{,-debug}; do
   "$release/sign.sh" "$image"
   "$release/attest-provenance.sh" "$image"
   "$release/verify.sh" "$image"

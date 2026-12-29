@@ -1,0 +1,22 @@
+# Over the chart's first-install example: the images `just minikube-up` loads, and services.yaml's store.
+image:
+  registry: localhost
+  pullPolicy: Never
+
+database:
+  # As services.yaml sets it: room for five serve and five work.
+  maxConnections: 500
+
+registry:
+  repositories:
+    - "apps;read=operator;write=operator;set-policy=operator"
+    - "dockerhub=registry-1.docker.io;read=operator;set-policy=operator"
+    - "soak;read=operator;write=operator"
+  cacheMemorySize: 16777216
+  cacheDiskSize: 268435456
+  store:
+    endpoint: http://garage:3900
+
+# edge.yaml stands in for it.
+gateway:
+  enabled: false

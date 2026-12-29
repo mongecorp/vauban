@@ -100,6 +100,8 @@ chart-check:
     helm lint --strict deploy/chart/vauban --values deploy/chart/lint-values.yaml \
       --values deploy/chart/lint-values-gateway.yaml
     helm lint --strict deploy/chart/vauban --values deploy/chart/vauban/examples/first-install.yaml
+    helm lint --strict deploy/chart/vauban --values deploy/chart/vauban/examples/first-install.yaml \
+      --values deploy/minikube/values.yaml
     ./tests/chart/run.sh
     ./tests/chart/settings.sh
     ./tests/chart/forwarded-paths.sh
@@ -199,6 +201,10 @@ web-licences report exceptions:
     echo "licences cargo deny does not allow:" >&2
     echo "$refused" >&2
     exit 1
+
+# A dependency declared and never used refused, a crate's or the workspace's.
+unused-dependency-check:
+    cargo shear --locked
 
 crate-rules:
     #!/usr/bin/env bash
@@ -317,6 +323,10 @@ web-check image:
     for _ in $(seq 30); do curl -fs "http://127.0.0.1:$port/" >/dev/null && break; sleep 0.5; done
     ./tests/web/run.sh "http://127.0.0.1:$port"
 
+# An image that holds nothing to run a command with: no shell, no package manager.
+bare-check image:
+    ./tests/bare/run.sh "{{ image }}"
+
 # ── release ───────────────────────────────────────────────────────────
 # Every image the build and the gates pull, pinned where Dependabot bumps it.
 images-test:
@@ -329,12 +339,15 @@ candidates:
     set -euo pipefail
     for image in vauban:. vauban-web:web; do
       name="${image%%:*}"
-      docker buildx build --load --tag "$name:candidate" --build-context contract=contract/ts \
-        --cache-from "type=gha,scope=$name" "${image#*:}"
+      for target in production debug; do
+        docker buildx build --load --target "$target" --tag "$name:candidate-$target" \
+          --build-context contract=contract/ts --cache-from "type=gha,scope=$name" "${image#*:}"
+      done
+      {{ just_executable() }} bare-check "$name:candidate-production"
     done
-    {{ just_executable() }} web-check vauban-web:candidate
-    {{ just_executable() }} scenarios vauban-web:candidate vauban:candidate
-    {{ just_executable() }} try-check vauban-web:candidate vauban:candidate
+    {{ just_executable() }} web-check vauban-web:candidate-production
+    {{ just_executable() }} scenarios vauban-web:candidate-production vauban:candidate-production
+    {{ just_executable() }} try-check vauban-web:candidate-debug vauban:candidate-debug
 
 # Refuses a commit after a release whose chart would sort below it, or whose contract is compared with an older one.
 newer-than-released:
@@ -347,7 +360,7 @@ ci: ci-static ci-test
     {{ just_executable() }} up
     {{ just_executable() }} ci-system
 
-ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test empty-outbox-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check newer-than-released images-test soak-test check-sql api-check && (disk "after ci-static")
+ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test empty-outbox-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check unused-dependency-check crate-rules chart-check newer-than-released images-test soak-test minikube-test check-sql api-check && (disk "after ci-static")
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
@@ -399,3 +412,20 @@ down:
 
 serve:
     cargo watch -x 'run --bin vauban -- serve'
+
+# This tree on a minikube of its own, started if it is not, at http://localhost:8280.
+# What follows goes to Helm: `just minikube-up --set serve.replicas=4`.
+minikube-up *args:
+    @./deploy/minikube/run.sh up {{ args }}
+
+# That minikube and all it holds, removed.
+minikube-down:
+    @./deploy/minikube/run.sh down
+
+# `soak` against that install, from as many clients at once as asked.
+minikube-soak seconds clients="1":
+    @./deploy/minikube/run.sh soak {{ quote(seconds) }} {{ quote(clients) }}
+
+# What minikube-up and minikube-down do to a machine, against stubs.
+minikube-test:
+    ./tests/minikube/run.sh

@@ -26,7 +26,7 @@ names the image CI uses.
 Three database roles, not one: `deploy/local/initdb/` creates them, and only `vauban_migration` holds DDL.
 
 Without the devcontainer, `.claude/cloud-setup.sh` shows how to install most of them on a bare Linux:
-`cargo-watch` for `just serve`, `gitleaks` for the commit hook, `sqlx-cli`, `cargo-deny`, `oasdiff`, `helm` …
+`cargo-watch` for `just serve`, `gitleaks` for the commit hook, `sqlx-cli`, `cargo-deny`, `cargo-shear`, `oasdiff`, `helm` …
 `just` also calls psql, and `just ci` shellcheck, yq, strace, zip and a JDK.
 
 ## The rules
@@ -93,7 +93,8 @@ three do.
 
 | On images, which `ci` leaves out | What it does |
 | --- | --- |
-| `candidates` | CI on a pull request: build the two images from this tree, from the cache `main` wrote, then run the next three on them. Neither is pushed |
+| `candidates` | CI on a pull request: build the two images and their debug ones from this tree, from the cache `main` wrote, then run the next four on them. None is pushed |
+| `bare-check <image>` | a production image holds nothing to run but its own process: no shell, no package manager |
 | `web-check <image>` | a `vauban-web` image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin |
 | `scenarios <web-image> <backend-image> [playwright args]` | what a person does, on a fresh install behind an edge, signed in for real. After the run it prints what `serve` and `work` logged during each attempt that failed, with every setting's value masked |
 | `try-check <web-image> <backend-image>` | `deploy/try/compose.yaml`: it starts, is signed in to, and takes a push and a pull |
@@ -103,6 +104,8 @@ three do.
 | `advisories` · `secret-check` | nightly: the locked dependencies against the day's advisories, and every branch for a secret |
 | `scripts-test` | what `scripts/` does, script by script; for a release, signed with a throwaway key against a local registry: what is published verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused, as is a chart without its signed SBOM. CI runs it on a pull request that changes `scripts/`, the justfile or the images the scripts run, and nowhere else |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest. Given a namespace, it fails on a `serve` pod that ended by itself, was evicted or restarted, and not on one the cluster deleted. Nightly for four hours where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, its log masked by `soak-masks` |
+| `minikube-up [helm arguments]` · `minikube-down` | this tree on a minikube of your machine ([below](#on-a-cluster-of-your-machine)), and its removal |
+| `minikube-soak <seconds> [clients]` | `soak` against that install, from as many clients at once as asked |
 | `budget-scale [artefacts]` | re-evaluation's budgets on a generated corpus of 500,000 artefacts, on a database emptied for it, some 22 GB. The `scale` workflow runs it by hand |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. `test` runs it on Garage |
 | `image <name>` · `pulled <name>` · `pg-floor` | an image the gates run, read from the compose files; the same once it is held here; and the oldest PostgreSQL major supported, which CI runs the gates against |
@@ -151,6 +154,7 @@ deploy/
 ├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
 ├─ ci/compose.yaml       the images the gates and the release run, pinned where Dependabot bumps them
 ├─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
+├─ minikube/             the chart installed from this tree on a minikube of your machine
 └─ try/                  compose: Vauban built and started on one machine, to try it
 justfile                 every gate, and what you run while you work. CI invokes the same recipes
 scripts/                 what only CI runs, called by its workflows: ci/ for its caches and summaries,
@@ -197,6 +201,25 @@ Inside a crate, from the source — `cargo test -p vauban-architecture`:
 | Traces | an instrumented function records its arguments, for want of `skip_all` |
 | API documents | anything but `vauban-openapi` merges two |
 | Tests | shipped code compiles in a file from under `tests/`, a crate's integration tests link more than one binary, or a latency budget runs with them |
+
+## On a cluster of your machine
+
+`just minikube-up` builds both images from your tree and installs the chart from it, with a PostgreSQL and a Garage
+beside it, for QA by hand or a load test. It needs Docker, minikube and Helm, and starts a minikube of its own,
+`vauban-local`, apart from any other you have. It prints the address and `operator`'s password. Run it again after a
+change: what the install holds and its passwords stay.
+
+```sh
+just minikube-up                              # http://localhost:8280, or VAUBAN_PORT's
+just minikube-up --set serve.replicas=4       # any setting of the chart
+just minikube-soak 600 8                      # ten minutes of pushes and pulls from eight clients
+minikube -p vauban-local kubectl -- --context vauban-local -n vauban get pods
+minikube -p vauban-local stop                 # until the next `just minikube-up`
+just minikube-down                            # that minikube and all it holds, removed
+```
+
+For more load, make it larger the first time: `MINIKUBE_CPUS=6 MINIKUBE_MEMORY=8g just minikube-up`. Only your machine
+reaches it, over HTTP, so it enrols no passkey.
 
 ## The gates that are architecture
 
