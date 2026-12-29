@@ -1,9 +1,41 @@
-# Vauban — Supply Chain & Registry
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./web/public/favicon-dark.svg">
+  <img src="./web/public/favicon.svg" alt="" width="88">
+</picture>
+
+# Vauban
+
+**The registry that can say no.**<br>
+Container images, npm and Maven, on your own servers.
+
+[![Release](https://img.shields.io/github/v/release/mongecorp/vauban?include_prereleases&sort=semver&label=release)](https://github.com/mongecorp/vauban/releases)
+[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=mongecorp_vauban&metric=alert_status)](https://sonarcloud.io/summary/overall?id=mongecorp_vauban)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=mongecorp_vauban&metric=coverage)](https://sonarcloud.io/component_measures?id=mongecorp_vauban&metric=coverage)
+[![Security rating](https://sonarcloud.io/api/project_badges/measure?project=mongecorp_vauban&metric=security_rating)](https://sonarcloud.io/component_measures?id=mongecorp_vauban&metric=security_rating)
+[![CodeQL](https://github.com/mongecorp/vauban/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/mongecorp/vauban/actions/workflows/codeql.yml?query=branch%3Amain)
+[![Licence: EUPL-1.2](https://img.shields.io/badge/licence-EUPL--1.2-blue)](./LICENSE)
+
+[Documentation](https://monge.build/vauban/docs) ·
+[Try it](#try-it) ·
+[Install](#install) ·
+[Releases](https://github.com/mongecorp/vauban/releases) ·
+[Contributing](./CONTRIBUTING.md)
+
+</div>
 
 A registry for container images, npm packages and Maven artefacts that knows what is inside every
 artefact, where it came from, and whether it may pass — and **refuses when it may not**. You push and
 pull with the tools you already use; Vauban reads what goes by, compares it with published advisories,
 and applies the rules you set.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/refusal-dark.webp">
+  <img src="./.github/readme/refusal-light.webp" alt="A refused download in Vauban's web interface: upgrade minimist from 1.2.5 to 1.2.6, then the rule that refused, the advisory, the component, the artefact and the repository.">
+</picture>
+
+<p align="center"><em>A refusal says what to do about it, then which rule refused and why.</em></p>
 
 **One idea carries the design: composition is stored, verdicts are computed.** Vauban never records
 "this artefact is clean". It records what the artefact *contains* — components, licences, signatures,
@@ -21,11 +53,10 @@ Two properties follow, and each is enforced rather than intended:
 
 It is EUPL-1.2, free permanently.
 
-> **Status — before 1.0.** Vauban installs from its published Helm chart and works as a registry today.
+> [!NOTE]
+> **Before 1.0.** Vauban installs from its published Helm chart and works as a registry today.
 > [Releases](https://github.com/mongecorp/vauban/releases) say what each version brings, and its known
 > limits.
-
-**[Read the documentation](https://monge.build/vauban/docs)** to install, use and operate it.
 
 ## What it does
 
@@ -41,7 +72,7 @@ It is EUPL-1.2, free permanently.
 
 Helm charts and other OCI artefacts are stored, signed and judged as images are.
 
-And across them:
+### Across all three
 
 - **Policy.** Rules on severity, score, available fixes, licences, age, signatures and SLSA provenance. A
   draft shows what it would refuse before it is saved, and each repository chooses whether policy is
@@ -53,7 +84,7 @@ And across them:
   that expire.
 - **Operations.** A Helm chart, garbage collection, retention, an audit trail, metrics and alerts.
 
-What it does not do yet:
+### What it does not do yet
 
 - PyPI, or any ecosystem besides these three.
 - Promotion of npm packages and Maven artefacts.
@@ -96,18 +127,46 @@ docker compose -f deploy/try/compose.yaml down -v
 [Try it on your machine](https://monge.build/vauban/docs/get-started/try-it) says more, and
 [Push your first image](https://monge.build/vauban/docs/get-started/first-push) goes on from there.
 
-## Go further
+## Install
+
+For a team, Vauban installs on Kubernetes with Helm. It needs:
+
+- Kubernetes 1.30 or later, on x86-64 nodes
+- PostgreSQL 14 or later, taking 200 connections
+- an S3-compatible bucket
+- a host name with a TLS certificate, behind a Gateway API or ingress controller
+
+Once the database, the secrets and your `values.yaml` are ready, as
+[Install](https://monge.build/vauban/docs/get-started/install) walks you through, with a `<version>` from the
+[releases](https://github.com/mongecorp/vauban/releases), and after `helm registry login ghcr.io` if the
+registry asks you to sign in:
+
+```sh
+helm upgrade --install vauban oci://ghcr.io/mongecorp/charts/vauban --version <version> \
+  --namespace vauban --values values.yaml
+```
+
+The images and the chart are signed, each with its SBOM and its provenance:
+[verify them](./deploy/chart/vauban/README.md#verifying-what-you-install) before you install.
+
+## Documentation
+
+All of it is at [monge.build/vauban/docs](https://monge.build/vauban/docs).
 
 | To | Read |
 | --- | --- |
-| install it for your team | [Install](https://monge.build/vauban/docs/get-started/install), or the [chart's guide](./deploy/chart/vauban/README.md), which comes with every release |
-| check that what you install is genuine | [Verifying what you install](./deploy/chart/vauban/README.md#verifying-what-you-install) |
+| look up a setting of the chart | [the chart's guide](./deploy/chart/vauban/README.md), which comes with every release |
 | install it with no way out to the internet | [the chart's guide](./deploy/chart/vauban/README.md#installing-without-a-way-out-to-the-internet) |
 | write a policy | [Write a policy](https://monge.build/vauban/docs/policy/writing-policies), from [an example of every rule](./deploy/chart/vauban/examples/policy.toml) |
 | operate it | [How it runs](https://monge.build/vauban/docs/operate/how-it-runs) |
 | leave another registry | [Plan the move](https://monge.build/vauban/docs/migrate/plan) |
-| contribute | [CONTRIBUTING.md](./CONTRIBUTING.md), from an issue |
-| report a vulnerability | [SECURITY.md](./SECURITY.md), never an issue |
+
+## Contributing
+
+Bugs and ideas start as an [issue](https://github.com/mongecorp/vauban/issues), and
+[CONTRIBUTING.md](./CONTRIBUTING.md) says how a change goes from there to `main`.
+
+**A vulnerability never goes in an issue.** Report it privately, as [SECURITY.md](./SECURITY.md) says.
 
 ## Licence
 
