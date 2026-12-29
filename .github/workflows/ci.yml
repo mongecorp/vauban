@@ -275,7 +275,8 @@ jobs:
 
   publish:
     needs: gate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Without !cancelled(), a failed analysis would skip this job through a gate that passed.
+    if: ${{ !cancelled() && needs.gate.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -314,7 +315,7 @@ jobs:
 
   release:
     needs: gate
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && needs.gate.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: release
