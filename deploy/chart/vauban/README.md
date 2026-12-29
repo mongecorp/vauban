@@ -877,9 +877,10 @@ applied, and the account's tokens are left as they are. Mend the Secret, then up
 ## Watching it in Grafana
 
 `serve` and `work` expose Prometheus metrics at `/metrics` on their own port. The chart routes neither path to
-the outside, and brings a Grafana dashboard of what they say: requests, failures and latency by protocol, the
-repositories most read and written, what policy stops, what `work` has left to deliver, the read cache and the
-pods.
+the outside, and brings a Grafana dashboard of what they say: whether the API servers, the workers, the web
+interface, PostgreSQL and S3 answer, requests, failures and latency by protocol, the repositories most read and
+written, what policy stops, what `work` has left to deliver, the read cache and the pods. How PostgreSQL and S3
+hold up is in two folded rows.
 
 ```yaml
 monitoring:
@@ -893,8 +894,9 @@ monitoring:
 
 `podMonitor` needs the Prometheus Operator's CRDs. `dashboard` writes a ConfigMap labelled
 `grafana_dashboard: "1"`, which the sidecar of Grafana's chart loads. Without that sidecar, import
-`dashboards/vauban.json`; without the Prometheus Operator, scrape both workloads under one `job`, with `namespace`
-and `pod` as labels. The panels of the pods read the kubelet's own metrics.
+`dashboards/vauban.json`; without the Prometheus Operator, scrape `serve` and `work` under one `job`, with
+`namespace`, `pod` and `container` as labels, and the web pods, whose `/metrics` is empty, under that job's name
+followed by `-web`. The panels of the pods read the kubelet's own metrics.
 
 **The repositories' names** are only told to a scrape that may know them. Without a token, `/metrics` answers
 everything else and names none. With one, it names the repositories its holder may read, and counts each from the

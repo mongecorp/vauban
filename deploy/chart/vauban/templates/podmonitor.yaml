@@ -26,4 +26,20 @@ spec:
       {{- end }}
     - port: metrics
       path: /metrics
+---
+# Whether the web interface is up: it has nothing else to say, and is handed no token.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ .Release.Name }}-web
+  labels:
+    {{- include "vauban.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "vauban.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: web
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
 {{- end }}
