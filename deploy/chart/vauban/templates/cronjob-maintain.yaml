@@ -79,8 +79,9 @@ spec:
               {{- end }}
               securityContext:
                 {{- include "vauban.containerSecurityContext" . | nindent 16 }}
+              {{- $downloadSize := and .Values.maintain.advisories.feeds .Values.maintain.advisories.source .Values.maintain.advisories.downloadSize | default 0 }}
               resources:
-                {{- toYaml .Values.maintain.resources | nindent 16 }}
+                {{- include "vauban.resourcesWithStorage" (list .Values.maintain.resources (include "vauban.bytes" $downloadSize)) | nindent 16 }}
           {{- if or .Values.maintain.advisories.feeds .Values.registry.trustedRootConfigMap.name .Values.outbound.certificateAuthorityConfigMap.name }}
           volumes:
             {{- if .Values.maintain.advisories.feeds }}

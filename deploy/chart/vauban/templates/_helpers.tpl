@@ -103,9 +103,21 @@ capabilities: { drop: [ALL] }
 {{ add (include "vauban.diskCacheSize" . | int64) 67108864 }}
 {{- end }}
 
-{{- /* The pod's ephemeral storage: the cache volume and 64 MiB of logs. */}}
-{{- define "vauban.cacheEphemeralStorage" -}}
-{{ add (include "vauban.cacheVolumeSize" . | int64) 67108864 }}
+{{- /* The resources given first, with the ephemeral storage of volumes as large as the bytes given second and of 64 MiB of logs. */}}
+{{- define "vauban.resourcesWithStorage" -}}
+{{- $storage := dict "ephemeral-storage" (add (index . 1) 67108864 | toString) }}
+{{- toYaml (mergeOverwrite (deepCopy (index . 0)) (dict "requests" $storage "limits" (deepCopy $storage))) }}
+{{- end }}
+
+{{- /* The bytes of a Kubernetes size, such as 2Gi. */}}
+{{- define "vauban.bytes" -}}
+{{- $size := kindIs "float64" . | ternary (int64 .) . | toString }}
+{{- if not (regexMatch "^[0-9]+(\\.[0-9]+)?([KMGT]i|[kMGT])?$" $size) }}
+{{- fail (printf "'%s' is not a size such as 2Gi" $size) }}
+{{- end }}
+{{- $unit := regexFind "[A-Za-z]+$" $size }}
+{{- $bytes := dict "" 1 "k" 1000 "M" 1000000 "G" 1000000000 "T" 1000000000000 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 }}
+{{- mulf (trimSuffix $unit $size) (get $bytes $unit) | int64 }}
 {{- end }}
 
 {{- /* The host people reach Vauban at, through whichever edge the chart routes. */}}
