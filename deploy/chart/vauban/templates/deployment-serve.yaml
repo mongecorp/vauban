@@ -155,13 +155,12 @@ spec:
           securityContext:
             {{- include "vauban.containerSecurityContext" . | nindent 12 }}
           {{- $diskCache := include "vauban.diskCacheSize" . | int64 }}
-          {{- $resources := deepCopy .Values.serve.resources }}
-          {{- if $diskCache }}
-          {{- $claim := include "vauban.cacheEphemeralStorage" . }}
-          {{- $_ := mergeOverwrite $resources (dict "requests" (dict "ephemeral-storage" $claim) "limits" (dict "ephemeral-storage" $claim)) }}
-          {{- end }}
           resources:
-            {{- toYaml $resources | nindent 12 }}
+            {{- if $diskCache }}
+            {{- include "vauban.resourcesWithStorage" (list .Values.serve.resources (include "vauban.cacheVolumeSize" .)) | nindent 12 }}
+            {{- else }}
+            {{- toYaml .Values.serve.resources | nindent 12 }}
+            {{- end }}
           {{- $upstream := and .Values.registry.enabled .Values.registry.upstreamCredentialsSecret.name }}
           {{- $npmUpstream := and .Values.registry.enabled .Values.registry.npmUpstreamCredentialsSecret.name }}
           {{- $authority := .Values.outbound.certificateAuthorityConfigMap.name }}
