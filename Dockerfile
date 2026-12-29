@@ -34,7 +34,9 @@ LABEL org.opencontainers.image.source="https://github.com/mongecorp/vauban" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}"
 
+# After COMMIT, so that each commit takes the fixes published since the base image was built.
 RUN apt-get update \
+ && apt-get upgrade -y \
  && apt-get install --no-install-recommends -y ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
