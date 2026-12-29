@@ -6,6 +6,7 @@ use std::time::Duration;
 use axum::Router;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use vauban_api::CountedRepository;
 use vauban_ecosystem::infrastructure::http::{maven, npm};
 use vauban_identity::domain::SessionLifetime;
 use vauban_identity::infrastructure::audit::PostgresAudit;
@@ -18,6 +19,7 @@ use vauban_identity::infrastructure::postgres::{
 use vauban_identity::infrastructure::registry_token::{
     SecretBearerIdentity, SigningKeys, TokenIdentity,
 };
+use vauban_identity_contract::{Authorisation, Identity, Reach};
 use vauban_outbox::Announcements;
 use vauban_policy::application::{
     AttachmentsBeside, HourlyPulls, NamedRefusals, PullEnforcement, PullLimits,
@@ -25,12 +27,13 @@ use vauban_policy::application::{
 use vauban_policy::infrastructure::AnnouncedProgress;
 use vauban_policy::infrastructure::postgres::PostgresVerdictCache;
 use vauban_public_origin::PublicOrigin;
-use vauban_registry::application::port::FollowedTags;
+use vauban_registry::application::port::{FollowedTags, Repositories, RepositoryReading};
 use vauban_registry::application::{
     FetchedImages, ListedImages, OncePerReader, PulledManifests, TagRefreshes, UpstreamTags,
 };
 use vauban_registry::domain::declarations;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
+use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
 use vauban_registry::infrastructure::followed_tags::JoinedTags;
 use vauban_registry::infrastructure::http as oci;
 use vauban_registry::infrastructure::http::{Oci, Promotions, RemoteFetches, UpstreamDownloads};
@@ -186,6 +189,7 @@ pub async fn protocols(
         enforcement,
         upstream,
     };
+    let bearers = shared.bearers();
     let maven = ecosystem::maven_protocol(&shared, proxies, origin.clone());
     let npm = ecosystem::npm_protocol(&shared, &settings.npm_upstream, origin.clone())?;
     let tag_downloads = downloads.clone();
@@ -219,6 +223,12 @@ pub async fn protocols(
     let unavailable = shared.enforcement.unavailable();
     let attachments = read_attachments(&shared.pool, manifests.clone());
     let enforcement = AttachmentsBeside::new(attachments, shared.enforcement, unavailable);
+    let metrics_reader = Arc::new(MetricsReader {
+        identity: bearers,
+        repositories: PostgresRepositories::new(shared.pool.clone()),
+        reading: AuthorisedReading::new(authorising(&shared.pool)),
+    });
+    let counted_answers = answers.clone();
     let router = vauban_api::protocols(vec![
         vauban_api::ProtocolRoutes {
             prefix: oci::PREFIX,
@@ -235,16 +245,71 @@ pub async fn protocols(
     ])?
     .merge(token_endpoint)
     .merge(promotions)
-    .merge(vauban_api::metrics(move || {
-        [
-            observed.statistics().samples(),
-            judged.samples(),
-            answers.samples(),
-            tag_refreshes.samples(),
-        ]
-        .concat()
-    }));
+    .merge(vauban_api::metrics_by_reader(
+        move || {
+            [
+                observed.statistics().samples(),
+                judged.samples(),
+                counted_answers.samples(),
+                tag_refreshes.samples(),
+            ]
+            .concat()
+        },
+        move |bearer| {
+            let (reader, answers) = (metrics_reader.clone(), answers.clone());
+            async move { answers.samples_of(&reader.readable_by(&bearer).await) }
+        },
+    ));
     Ok((router, signals_of(shared.cache)))
+}
+
+/// How long a scrape waits to learn which repositories its bearer may read, less than Prometheus
+/// waits for the scrape.
+const NAMING_PATIENCE: Duration = Duration::from_secs(2);
+
+/// Who scrapes `/metrics`, and the repositories it may be told the names of.
+struct MetricsReader<I, Z> {
+    identity: I,
+    repositories: PostgresRepositories,
+    reading: AuthorisedReading<Z>,
+}
+
+impl<I: Identity, Z: Authorisation + Reach> MetricsReader<I, Z> {
+    /// The repositories `bearer` may read, by name: none when it names nobody, or when nobody can
+    /// tell, so what names none is scraped all the same.
+    async fn readable_by(&self, bearer: &str) -> Vec<CountedRepository> {
+        match tokio::time::timeout(NAMING_PATIENCE, self.named(bearer)).await {
+            Ok(Ok(named)) => named,
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "the metrics name no repository: who may read them is unknown");
+                Vec::new()
+            }
+            Err(_) => {
+                tracing::warn!("the metrics name no repository: who may read them took too long");
+                Vec::new()
+            }
+        }
+    }
+
+    async fn named(
+        &self,
+        bearer: &str,
+    ) -> Result<Vec<CountedRepository>, Box<dyn std::error::Error>> {
+        let Some(caller) = self.identity.resolve(bearer).await? else {
+            return Ok(Vec::new());
+        };
+        let readable = RepositoryReading::readable(&self.reading, &caller).await?;
+        let listed = self.repositories.listed().await?;
+        let named = listed
+            .iter()
+            .filter(|repository| readable.contains(&repository.id()));
+        Ok(named
+            .map(|repository| CountedRepository {
+                protocol: repository.ecosystem().as_str(),
+                name: repository.name().to_string(),
+            })
+            .collect())
+    }
 }
 
 /// The tags of remotes, followed with what `serve` already pulls through with.

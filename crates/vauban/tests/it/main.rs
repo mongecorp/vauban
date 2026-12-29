@@ -51,6 +51,7 @@ mod maintain_steps;
 mod maven_findings;
 mod maven_findings_register;
 mod maven_judged;
+mod metrics_by_repository;
 mod migration_timings;
 mod migrations_beside_transactions;
 mod migrations_of_a_later_release;

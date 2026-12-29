@@ -19,29 +19,58 @@ pub struct Sample {
     pub labels: Vec<(Label, &'static str)>,
 }
 
-/// What a sample may be labelled by. A label's value is fixed at build time, so nothing a request
-/// carries, such as a principal or a credential, can reach one.
+/// What a sample may be labelled by. A label's value is fixed at build time, or by configuration for
+/// a repository's name, so nothing a request carries, such as a principal or a credential, can reach
+/// one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Label {
+    Operation,
     Outcome,
     Protocol,
+    Repository,
     Status,
     Subscriber,
+    /// The bound of a histogram's bucket.
+    UpTo,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Counter,
     Gauge,
+    Histogram(HistogramPart),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistogramPart {
+    /// Labelled by the bound it counts up to, `+Inf` last.
+    Bucket,
+    Sum,
+    Count,
+}
+
+impl Kind {
+    /// What a series' name adds to its metric's.
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::Counter | Self::Gauge => "",
+            Self::Histogram(HistogramPart::Bucket) => "_bucket",
+            Self::Histogram(HistogramPart::Sum) => "_sum",
+            Self::Histogram(HistogramPart::Count) => "_count",
+        }
+    }
 }
 
 impl Label {
     fn key(self) -> &'static str {
         match self {
+            Self::Operation => "operation",
             Self::Outcome => "outcome",
             Self::Protocol => "protocol",
+            Self::Repository => "repository",
             Self::Status => "status",
             Self::Subscriber => "subscriber",
+            Self::UpTo => "le",
         }
     }
 }
@@ -75,6 +104,7 @@ fn family(sample: &Sample) -> String {
     let kind = match sample.kind {
         Kind::Counter => "counter",
         Kind::Gauge => "gauge",
+        Kind::Histogram(_) => "histogram",
     };
     format!(
         "# HELP {name} {help}\n# TYPE {name} {kind}\n",
@@ -94,7 +124,8 @@ fn series(sample: &Sample) -> String {
     } else {
         format!("{{{}}}", labels.join(","))
     };
-    format!("{}{labels} {}\n", sample.name, sample.value)
+    let suffix = sample.kind.suffix();
+    format!("{}{suffix}{labels} {}\n", sample.name, sample.value)
 }
 
 /// A label value with its backslashes, quotes and line breaks escaped.
@@ -226,6 +257,32 @@ mod tests {
         }]);
         assert!(text.contains("# TYPE vauban_read_cache_disabled gauge\n"));
         assert!(text.ends_with("vauban_read_cache_disabled 1\n"));
+    }
+
+    #[test]
+    fn writes_a_histogram_under_one_help_and_type_with_its_buckets_its_sum_and_its_count() {
+        let part = |part, value, labels| Sample {
+            name: "vauban_request_duration_seconds",
+            help: "Time to answer.",
+            kind: Kind::Histogram(part),
+            value,
+            labels,
+        };
+        let text = prometheus_text(&[
+            part(HistogramPart::Bucket, 1.0, vec![(Label::UpTo, "0.1")]),
+            part(HistogramPart::Bucket, 2.0, vec![(Label::UpTo, "+Inf")]),
+            part(HistogramPart::Sum, 0.75, Vec::new()),
+            part(HistogramPart::Count, 2.0, Vec::new()),
+        ]);
+        assert_eq!(
+            text,
+            "# HELP vauban_request_duration_seconds Time to answer.\n\
+             # TYPE vauban_request_duration_seconds histogram\n\
+             vauban_request_duration_seconds_bucket{le=\"0.1\"} 1\n\
+             vauban_request_duration_seconds_bucket{le=\"+Inf\"} 2\n\
+             vauban_request_duration_seconds_sum 0.75\n\
+             vauban_request_duration_seconds_count 2\n"
+        );
     }
 
     #[test]
