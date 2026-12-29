@@ -51,7 +51,8 @@ merging.
 The justfile holds what a machine of yours can run, `just --list` prints it all, and CI invokes the same
 names for what it shares with you. What only CI runs is a script under `scripts/`. The three
 parts of `just ci` run side by side in CI, each on its own runner, and its `gate` check passes only when all
-three do.
+three do. On a pull request, `gate` also refuses what SonarQube Cloud finds, whatever its severity, until it is
+fixed, or accepted there with its reason and the `analysis` job run again.
 
 | While you work | What it does |
 | --- | --- |
@@ -61,7 +62,7 @@ three do.
 | `test` | `cargo test --workspace`, then the web unit suite, from an emptied `just up` outbox so no test waits behind what an earlier run left |
 | `api-spec` · `check-sql` | regenerate `contract/` from the handlers, and `.sqlx/` against the live schema; the second fails on a diff |
 | `hooks` | the git hooks installed, which `up` does too: before a commit, gitleaks scans what is staged, and what is staged is formatted |
-| `coverage` | the lines the tests reach, Rust's and the SPA's, as LCOV in `target/coverage`; twenty-five minutes on four cores, most of it an instrumented build. It needs `cargo-llvm-cov`. CI sends it to SonarQube Cloud, which reports and refuses nothing |
+| `coverage` | the lines the tests reach, Rust's and the SPA's, as LCOV in `target/coverage`; twenty-five minutes on four cores, most of it an instrumented build. It needs `cargo-llvm-cov`. CI sends it to SonarQube Cloud |
 | `empty-outbox` | the `just up` database's outbox emptied; any other database is refused |
 
 | `ci-static`, on the tree | What it checks |
