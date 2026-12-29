@@ -23,7 +23,6 @@ tokio = { workspace = true, features = ["fs", "io-util"] }
 tracing.workspace = true
 utoipa = { version = "6.0.0", features = ["axum_extras"] }
 vauban-composition.workspace = true
-vauban-ecosystem.workspace = true
 vauban-identity-contract.workspace = true
 vauban-intel-contract.workspace = true
 vauban-long-reads.workspace = true

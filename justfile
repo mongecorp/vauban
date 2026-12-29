@@ -200,6 +200,10 @@ web-licences report exceptions:
     echo "$refused" >&2
     exit 1
 
+# A dependency declared and never used refused, a crate's or the workspace's.
+unused-dependency-check:
+    cargo shear --locked
+
 crate-rules:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -347,7 +351,7 @@ ci: ci-static ci-test
     {{ just_executable() }} up
     {{ just_executable() }} ci-system
 
-ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test empty-outbox-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check newer-than-released images-test soak-test check-sql api-check && (disk "after ci-static")
+ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test empty-outbox-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check unused-dependency-check crate-rules chart-check newer-than-released images-test soak-test check-sql api-check && (disk "after ci-static")
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
