@@ -29,9 +29,9 @@ cat > "$WORK/bin/docker" <<'STUB'
 STUB
 cat > "$WORK/bin/curl" <<'STUB'
 #!/usr/bin/env bash
+[[ $* != *" --data @- "* ]] || cat >>"$MACHINE/sent"
 if [[ $* == *" http://localhost:8280/api/tokens" ]]; then
   [[ ! -e $MACHINE/refusing-tokens ]] || exit 22
-  cat >>"$MACHINE/tokens"
   echo '{"secret":"a-token"}'
 fi
 STUB
@@ -70,7 +70,7 @@ expect "and Grafana beside it" applied '^metadata: \{ name: grafana \}'
 expect "with the dashboard of the chart" asked '^helm .* --values deploy/minikube/telemetry-values.yaml '
 expect "whose metrics name repositories, as a token of the operator's allows" \
   asked ' create secret generic vauban-metrics --from-literal=token=a-token$'
-expect "issued under a name of its own, as no name is given twice" grep -qE '"name": "metrics-[0-9]+"' "$MACHINE/tokens"
+expect "issued under a name of its own, as no name is given twice" grep -qE '"name": "metrics-[0-9]+"' "$MACHINE/sent"
 expect "and where to find it printed" prints ' http://localhost:8280/grafana/'
 expect "no other cluster is touched" names_its_own_cluster_alone
 expect "nor shown the credentials of another" signs_in_as_its_own_cluster
@@ -90,6 +90,10 @@ VAUBAN_TELEMETRY=off expect "a running install is brought up without Grafana" ra
 expect "which is taken away" asked ' delete --ignore-not-found --filename -$'
 expect "with the dashboard" never_asked '^helm .*telemetry-values'
 expect "and named nowhere" eval '! prints grafana'
+
+machine running deployed
+ran soak 0 >/dev/null || true
+expect "a soak's token bears a name of its own, as no name is given twice" grep -qE '"name": "soak-[0-9]+"' "$MACHINE/sent"
 
 machine running deployed
 expect "an install is taken down" ran down

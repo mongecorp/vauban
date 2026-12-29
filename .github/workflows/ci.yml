@@ -37,6 +37,8 @@ jobs:
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with: { tool: cargo-deny, checksum: true }
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with: { tool: cargo-shear@1.14.1, checksum: true }
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with: { tool: sqlx-cli@0.9.0 }
 
       - name: install oasdiff
