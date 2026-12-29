@@ -33,9 +33,11 @@ spec:
         - name: serve
           image: {{ include "vauban.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.stopDelaySeconds | int64 }}
           lifecycle:
             preStop:
-              exec: { command: [sleep, "{{ .Values.stopDelaySeconds | int64 }}"] }
+              sleep: { seconds: {{ . }} }
+          {{- end }}
           args: [serve]
           {{- if and .Values.registry.enabled (not .Values.serve.databaseSecret.name) }}
           {{- fail "registry.enabled requires serve.databaseSecret.name" }}
