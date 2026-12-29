@@ -899,6 +899,10 @@ monitoring:
 followed by `-web`. The panels of the pods read the kubelet's own metrics. How many API servers and workers there
 should be is kube-state-metrics' to say: without it, a pod that never started is not missed.
 
+The folded rows on PostgreSQL and S3 go further when their own metrics are scraped too, and leave those panels
+empty otherwise: postgres_exporter's, with `--collector.stat_statements` for the slowest statements, and the
+store's, which tell what it transfers and the room it has left. They read MinIO's and Garage's.
+
 **The repositories' names** are only told to a scrape that may know them. Without a token, `/metrics` answers
 everything else and names none. With one, it names the repositories its holder may read, and counts each from the
 first scrape that names it. Create a service account under Settings, Service accounts, give it `read` on the
