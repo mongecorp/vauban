@@ -200,9 +200,10 @@ registry:
 web:
   repository: vauban-web
   replicas: 2
+  # The ephemeral storage is the 16Mi of scratch space and 64Mi of logs.
   resources:
-    requests: { cpu: 10m, memory: 16Mi }
-    limits: { memory: 64Mi }
+    requests: { cpu: 10m, memory: 16Mi, ephemeral-storage: 80Mi }
+    limits: { memory: 64Mi, ephemeral-storage: 80Mi }
 
 # Where serve, work, maintain and migrate send their spans, over OTLP/HTTP. Empty, nothing is
 # exported and nothing leaves the pods
@@ -258,9 +259,10 @@ monitoring:
 work:
   # Ignored while autoscaling is enabled: the autoscaler sets them.
   replicas: 2
+  # The ephemeral storage is the 1Gi of scratch space and 64Mi of logs.
   resources:
-    requests: { cpu: 100m, memory: 128Mi }
-    limits: { memory: 512Mi }
+    requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 1088Mi }
+    limits: { memory: 512Mi, ephemeral-storage: 1088Mi }
   # Scales work on its backlog, never on CPU. Both metrics are exported by work at
   # /metrics and must be served by the cluster's external metrics API, e.g. by a
   # prometheus-adapter rule over them. Every work exports the same backlog: the rule takes the
@@ -299,8 +301,9 @@ maintain:
     # run downloads the feeds into scratch space of downloadSize, then imports them as a bundle.
     # Empty: the install has no egress for feeds, and imports mirrorClaim.
     source: ""
-    # Room for every feed named, together: the eight distributions weigh 2.8 GB (this chart's README,
-    # Advisory feeds, gives each).
+    # Room for every feed named, together, which maintain's ephemeral-storage request and limit are
+    # sized from: the eight distributions weigh 2.8 GB (this chart's README, Advisory feeds, gives
+    # each).
     downloadSize: 2Gi
     # How old, in hours, the oldest feed's advisories may be before the Overview says so and
     # VaubanAdvisoryFeedStale pages. Set it past how often you renew the bundle on mirrorClaim: 192

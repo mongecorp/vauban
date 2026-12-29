@@ -118,7 +118,7 @@ where
                 .judged_again_if_read_since(verdict, repository, authority, digest, pushed_at, now)
                 .await;
         }
-        // Judged only for the kinds of the rules refusing it; its verdict is never answered.
+        // Judged for the kinds of the rules refusing it; its verdict is answered only when none does.
         let reached = self
             .judged(
                 key.clone(),
@@ -135,9 +135,10 @@ where
             supply: supply_unread && reached.is_supply_asked,
             components: supply_unread,
         };
-        if reached.refusing.is_empty()
-            || !reached.refusing.iter().all(|kind| unread.may_meet(*kind))
-        {
+        if reached.refusing.is_empty() {
+            return Ok(reached.verdict);
+        }
+        if !reached.refusing.iter().all(|kind| unread.may_meet(*kind)) {
             return Ok(verdict);
         }
         Ok(Verdict::Unevaluable {

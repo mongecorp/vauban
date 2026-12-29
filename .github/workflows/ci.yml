@@ -17,7 +17,7 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     strategy:
       fail-fast: false
-      matrix: { part: [static, test, system] }
+      matrix: { part: [static, test, budget, system] }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -221,11 +221,14 @@ jobs:
         env: { RESULT: "${{ needs.analysis.result }}" }
         run: '[[ "$RESULT" == success || "$RESULT" == skipped ]]'
 
-  candidates:
+  images:
     if: >-
       github.event_name == 'merge_group'
       || (github.event_name == 'pull_request' && !github.event.pull_request.draft
           && github.event.pull_request.head.repo.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1/2, 2/2] }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -250,7 +253,19 @@ jobs:
 
       # The Actions cache main wrote, for the image build.
       - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
-      - run: just candidates
+      - run: just candidates "$SHARD"
+        env: { SHARD: "${{ matrix.shard }}" }
+
+  # The one check main requires for both halves: always(), as a check skipped by a failure would pass.
+  candidates:
+    if: always() && needs.images.result != 'skipped'
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env: { RESULT: "${{ needs.images.result }}" }
+        run: '[[ "$RESULT" == success ]]'
 
   publish:
     needs: gate
