@@ -14,6 +14,7 @@ Container images, npm and Maven, on your own servers.
 [![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=mongecorp_vauban&metric=alert_status)](https://sonarcloud.io/summary/overall?id=mongecorp_vauban)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=mongecorp_vauban&metric=coverage)](https://sonarcloud.io/component_measures?id=mongecorp_vauban&metric=coverage)
 [![Security rating](https://sonarcloud.io/api/project_badges/measure?project=mongecorp_vauban&metric=security_rating)](https://sonarcloud.io/component_measures?id=mongecorp_vauban&metric=security_rating)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/mongecorp/vauban/badge)](https://scorecard.dev/viewer/?uri=github.com/mongecorp/vauban)
 [![CodeQL](https://github.com/mongecorp/vauban/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/mongecorp/vauban/actions/workflows/codeql.yml?query=branch%3Amain)
 [![Licence: EUPL-1.2](https://img.shields.io/badge/licence-EUPL--1.2-blue)](./LICENSE)
 
