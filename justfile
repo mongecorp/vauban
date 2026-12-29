@@ -51,6 +51,21 @@ test:
     cargo test --workspace --locked
     cd web && pnpm test --no-watch
 
+# The lines the tests reach, Rust's and the SPA's, as LCOV in target/coverage. The latency budgets are left out: an
+# instrumented build is no clock.
+coverage: coverage-rust coverage-web
+
+coverage-rust:
+    mkdir -p target/coverage
+    {{ just_executable() }} empty-outbox
+    cargo llvm-cov --workspace --locked --lcov --output-path target/coverage/rust.lcov
+    sed -i "s|^SF:$PWD/|SF:|" target/coverage/rust.lcov
+
+coverage-web:
+    mkdir -p target/coverage
+    cd web && pnpm test --no-watch --coverage --coverage-include 'src/app/**/*.ts' --coverage-exclude '**/*.{spec,testing}.ts' --coverage-reporters lcovonly
+    sed 's|^SF:|SF:web/|' web/coverage/vauban-web/lcov.info > target/coverage/web.lcov
+
 # The latency budgets alone, one test at a time, from an empty outbox, so nothing else competes for the clock they measure.
 budget:
     {{ just_executable() }} empty-outbox

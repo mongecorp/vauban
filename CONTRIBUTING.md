@@ -61,6 +61,7 @@ three do.
 | `test` | `cargo test --workspace`, then the web unit suite, from an emptied `just up` outbox so no test waits behind what an earlier run left |
 | `api-spec` · `check-sql` | regenerate `contract/` from the handlers, and `.sqlx/` against the live schema; the second fails on a diff |
 | `hooks` | the git hooks installed, which `up` does too: before a commit, gitleaks scans what is staged, and what is staged is formatted |
+| `coverage` | the lines the tests reach, Rust's and the SPA's, as LCOV in `target/coverage`; twenty-five minutes on four cores, most of it an instrumented build. It needs `cargo-llvm-cov`. CI sends it to SonarQube Cloud, which reports and refuses nothing |
 | `empty-outbox` | the `just up` database's outbox emptied; any other database is refused |
 
 | `ci-static`, on the tree | What it checks |
@@ -163,6 +164,7 @@ scripts/                 what only CI runs, called by its workflows: ci/ for its
 releases/                the notes of each release, written before its tag
 deny.toml                the licence boundary, as cargo-deny reads it
 osv-scanner.toml         the advisories deny.toml accepts, as OSV scanners read them; web/ has its own
+sonar-project.properties what SonarQube Cloud reads as code, reads as tests, and leaves out
 .sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
 rust-toolchain.toml      the pinned toolchain — one version, local and CI
 .claude/cloud-setup.sh   the tools a Claude Code cloud session needs, as its environment's setup script
