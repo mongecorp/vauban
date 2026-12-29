@@ -412,6 +412,48 @@ async fn stops_without_waiting_out_the_limit_on_an_idle_connection() {
     client.abort();
 }
 
+#[tokio::test]
+async fn refuses_a_new_connection_while_a_request_under_way_is_answered_after_the_stop() {
+    let app = axum::Router::new().route(
+        "/slow",
+        axum::routing::get(|| async {
+            tokio::time::sleep(LIMIT * 3).await;
+            "worked out"
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a local port is free");
+    let address = listener
+        .local_addr()
+        .expect("the port is bound")
+        .to_string();
+    let server = tokio::spawn(stalled_connections::serve_until(
+        listener,
+        app,
+        LIMIT * 10,
+        tokio::time::sleep(LIMIT / 4),
+    ));
+    let under_way = tokio::spawn({
+        let address = address.clone();
+        async move { fetched(&address, "/slow").await }
+    });
+    tokio::time::sleep(LIMIT).await;
+
+    let refused = tokio::net::TcpStream::connect(&address).await;
+
+    assert_eq!(
+        refused.map(drop).map_err(|error| error.kind()),
+        Err(ErrorKind::ConnectionRefused)
+    );
+    let answered = under_way
+        .await
+        .expect("the client ends")
+        .expect("the request is answered");
+    assert!(answered.ends_with("worked out"), "{answered}");
+    server.await.expect("the server stops");
+}
+
 /// How many bytes arrive when `piece` bytes are read after each `pause`, until `enough` have; the
 /// stream stays open after.
 async fn received_without_closing(
