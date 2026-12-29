@@ -38,7 +38,7 @@ spec:
           securityContext:
             {{- include "vauban.containerSecurityContext" . | nindent 12 }}
           resources:
-            {{- include "vauban.resourcesWithStorage" (list .Values.web.resources (include "vauban.bytes" "16Mi")) | nindent 12 }}
+            {{- toYaml .Values.web.resources | nindent 12 }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp
