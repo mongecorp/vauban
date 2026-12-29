@@ -245,12 +245,6 @@ monitoring:
     tokenSecret:
       name: ""
       key: token
-  # The Grafana dashboard, in a ConfigMap Grafana's sidecar loads by its label; without the sidecar,
-  # import dashboards/vauban.json. It needs podMonitor or a scrape labelled as the PodMonitor's is.
-  dashboard:
-    enabled: false
-    labels:
-      grafana_dashboard: "1"
   # The recommended alert rules. Nothing alerts on a full read cache: that is a healthy one.
   alerts:
     enabled: false
