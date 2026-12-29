@@ -75,6 +75,7 @@ spec:
     metadata: { labels: { app: victoria-metrics } }
     spec:
       serviceAccountName: victoria-metrics
+      automountServiceAccountToken: false
       containers:
         - name: victoria-metrics
           image: VICTORIA_METRICS_IMAGE
@@ -85,15 +86,22 @@ spec:
             - -promscrape.config=/etc/victoria-metrics/scrape.yaml
             # A scrape is shown as soon as it is stored, not half a minute later.
             - -search.latencyOffset=5s
-          resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 256Mi } }
+          resources: { requests: { cpu: 20m, memory: 64Mi, ephemeral-storage: 128Mi }, limits: { memory: 256Mi, ephemeral-storage: 3Gi } }
           readinessProbe: { httpGet: { port: 8428, path: /health }, periodSeconds: 2 }
           volumeMounts:
             - { name: configuration, mountPath: /etc/victoria-metrics }
             - { name: token, mountPath: /var/run/vauban }
+            - { name: kubernetes, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
             - { name: data, mountPath: /data }
       volumes:
         - { name: configuration, configMap: { name: victoria-metrics } }
         - { name: token, secret: { secretName: vauban-metrics } }
+        - name: kubernetes
+          projected:
+            sources:
+              - serviceAccountToken: { path: token }
+              - configMap: { name: kube-root-ca.crt }
+              - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
         - { name: data, emptyDir: { sizeLimit: 2Gi } }
 ---
 apiVersion: v1
@@ -133,6 +141,7 @@ spec:
   template:
     metadata: { labels: { app: collector } }
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: collector
           image: COLLECTOR_IMAGE
@@ -140,7 +149,7 @@ spec:
           env: [{ name: GOMEMLIMIT, value: 128MiB }]
           # The node's logs are root's.
           securityContext: { runAsUser: 0 }
-          resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 192Mi } }
+          resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 192Mi, ephemeral-storage: 1Gi } }
           volumeMounts:
             - { name: configuration, mountPath: /etc/collector }
             - { name: logs, mountPath: /var/log, readOnly: true }
@@ -183,13 +192,14 @@ spec:
   template:
     metadata: { labels: { app: loki } }
     spec:
+      automountServiceAccountToken: false
       securityContext: { fsGroup: 10001 }
       containers:
         - name: loki
           image: LOKI_IMAGE
           args: [-config.file=/etc/loki/loki.yaml]
           env: [{ name: GOMEMLIMIT, value: 192MiB }]
-          resources: { requests: { cpu: 20m, memory: 96Mi }, limits: { memory: 256Mi } }
+          resources: { requests: { cpu: 20m, memory: 96Mi, ephemeral-storage: 128Mi }, limits: { memory: 256Mi, ephemeral-storage: 3Gi } }
           readinessProbe: { httpGet: { port: 3100, path: /ready }, periodSeconds: 5 }
           volumeMounts:
             - { name: configuration, mountPath: /etc/loki }
@@ -222,13 +232,14 @@ spec:
   template:
     metadata: { labels: { app: tempo } }
     spec:
+      automountServiceAccountToken: false
       securityContext: { fsGroup: 10001 }
       containers:
         - name: tempo
           image: TEMPO_IMAGE
           args: [-config.file=/etc/tempo/tempo.yaml, -target=all]
           env: [{ name: GOMEMLIMIT, value: 192MiB }]
-          resources: { requests: { cpu: 20m, memory: 96Mi }, limits: { memory: 256Mi } }
+          resources: { requests: { cpu: 20m, memory: 96Mi, ephemeral-storage: 128Mi }, limits: { memory: 256Mi, ephemeral-storage: 3Gi } }
           readinessProbe: { httpGet: { port: 3200, path: /ready }, periodSeconds: 5 }
           volumeMounts:
             - { name: configuration, mountPath: /etc/tempo }
@@ -268,6 +279,7 @@ spec:
       # Grafana may miss a change of the file it is given: it starts again with the new one.
       annotations: { dashboard: DASHBOARD_CHECKSUM }
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: grafana
           image: GRAFANA_IMAGE
@@ -285,7 +297,7 @@ spec:
             - { name: GF_ANALYTICS_REPORTING_ENABLED, value: "false" }
             - { name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false" }
             - { name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false" }
-          resources: { requests: { cpu: 50m, memory: 192Mi }, limits: { memory: 512Mi } }
+          resources: { requests: { cpu: 50m, memory: 192Mi }, limits: { memory: 512Mi, ephemeral-storage: 1Gi } }
           readinessProbe: { httpGet: { port: 3000, path: /api/health }, periodSeconds: 2 }
           volumeMounts:
             - { name: configuration, mountPath: /etc/grafana/provisioning/datasources/datasources.yaml, subPath: datasources.yaml }
