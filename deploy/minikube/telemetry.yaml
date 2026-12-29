@@ -1,0 +1,381 @@
+# What this machine's install is watched with: VictoriaMetrics scrapes serve and work, the collector
+# hands their spans to Tempo and their logs to Loki, and Grafana shows all three at /grafana.
+# Each keeps what it holds for as long as its pod lives, a week at most.
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: victoria-metrics }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: vauban-victoria-metrics }
+rules:
+  - { apiGroups: [""], resources: [nodes, pods], verbs: [get, list, watch] }
+  - { apiGroups: [""], resources: [nodes/metrics], verbs: [get] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: vauban-victoria-metrics }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: vauban-victoria-metrics }
+subjects: [{ kind: ServiceAccount, name: victoria-metrics, namespace: vauban }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: victoria-metrics }
+data:
+  scrape.yaml: |
+    global: { scrape_interval: 15s }
+    scrape_configs:
+      # Labelled as the chart's PodMonitor labels them, so its alerts and its dashboard read the same.
+      - job_name: vauban
+        kubernetes_sd_configs: [{ role: pod, namespaces: { names: [vauban] } }]
+        bearer_token_file: /var/run/vauban/token
+        relabel_configs:
+          - { source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component], regex: serve, action: keep }
+          - { source_labels: [__meta_kubernetes_pod_container_port_name], regex: http|metrics, action: keep }
+          - { target_label: job, replacement: vauban/vauban }
+          - { source_labels: [__meta_kubernetes_namespace], target_label: namespace }
+          - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+          - { source_labels: [__meta_kubernetes_pod_container_name], target_label: container }
+      # work names no repository, and is handed no token.
+      - job_name: vauban-work
+        kubernetes_sd_configs: [{ role: pod, namespaces: { names: [vauban] } }]
+        relabel_configs:
+          - { source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component], regex: work, action: keep }
+          - { source_labels: [__meta_kubernetes_pod_container_port_name], regex: http|metrics, action: keep }
+          - { target_label: job, replacement: vauban/vauban }
+          - { source_labels: [__meta_kubernetes_namespace], target_label: namespace }
+          - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+          - { source_labels: [__meta_kubernetes_pod_container_name], target_label: container }
+      # The web server has nothing to say but that it is up.
+      - job_name: vauban-web
+        kubernetes_sd_configs: [{ role: pod, namespaces: { names: [vauban] } }]
+        relabel_configs:
+          - { source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component], regex: web, action: keep }
+          - { source_labels: [__meta_kubernetes_pod_container_port_name], regex: http, action: keep }
+          - { target_label: job, replacement: vauban/vauban-web }
+          - { source_labels: [__meta_kubernetes_namespace], target_label: namespace }
+          - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+      - job_name: postgres
+        static_configs: [{ targets: [postgres-exporter:9187] }]
+      - job_name: garage
+        static_configs: [{ targets: [garage:3903] }]
+      - job_name: kubelet
+        scheme: https
+        metrics_path: /metrics/cadvisor
+        kubernetes_sd_configs: [{ role: node }]
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        # minikube's kubelet signs its own certificate.
+        tls_config: { insecure_skip_verify: true }
+        metric_relabel_configs:
+          - { source_labels: [namespace], regex: vauban, action: keep }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: victoria-metrics }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: victoria-metrics } }
+  template:
+    metadata: { labels: { app: victoria-metrics } }
+    spec:
+      serviceAccountName: victoria-metrics
+      automountServiceAccountToken: false
+      containers:
+        - name: victoria-metrics
+          image: VICTORIA_METRICS_IMAGE
+          args:
+            - -storageDataPath=/data
+            - -retentionPeriod=7d
+            - -memory.allowedBytes=128MiB
+            - -promscrape.config=/etc/victoria-metrics/scrape.yaml
+            - -promscrape.configCheckInterval=15s
+            # A scrape is shown as soon as it is stored, not half a minute later.
+            - -search.latencyOffset=5s
+          resources: { requests: { cpu: 20m, memory: 64Mi, ephemeral-storage: 128Mi }, limits: { memory: 256Mi, ephemeral-storage: 3Gi } }
+          readinessProbe: { httpGet: { port: 8428, path: /health }, periodSeconds: 2 }
+          volumeMounts:
+            - { name: configuration, mountPath: /etc/victoria-metrics }
+            - { name: token, mountPath: /var/run/vauban }
+            - { name: kubernetes, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+            - { name: data, mountPath: /data }
+      volumes:
+        - { name: configuration, configMap: { name: victoria-metrics } }
+        - { name: token, secret: { secretName: vauban-metrics } }
+        - name: kubernetes
+          projected:
+            sources:
+              - serviceAccountToken: { path: token }
+              - configMap: { name: kube-root-ca.crt }
+              - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
+        - { name: data, emptyDir: { sizeLimit: 2Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: victoria-metrics }
+spec: { selector: { app: victoria-metrics }, ports: [{ port: 8428 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres-exporter }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: postgres-exporter } }
+  template:
+    metadata: { labels: { app: postgres-exporter } }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres-exporter
+          image: POSTGRES_EXPORTER_IMAGE
+          args: [--collector.stat_statements, --collector.stat_statements.include_query]
+          env:
+            - { name: DATA_SOURCE_URI, value: "postgres:5432/vauban?sslmode=disable" }
+            - { name: DATA_SOURCE_USER, value: postgres }
+            - { name: DATA_SOURCE_PASS, value: postgres }
+          resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 64Mi, ephemeral-storage: 64Mi } }
+          readinessProbe: { httpGet: { port: 9187, path: / }, periodSeconds: 2 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres-exporter }
+spec: { selector: { app: postgres-exporter }, ports: [{ port: 9187 }] }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: collector }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: collector }
+rules:
+  - { apiGroups: [""], resources: [pods, replicationcontrollers, resourcequotas, services], verbs: [get, list, watch] }
+  - { apiGroups: [apps], resources: [daemonsets, deployments, replicasets, statefulsets], verbs: [get, list, watch] }
+  - { apiGroups: [batch], resources: [cronjobs, jobs], verbs: [get, list, watch] }
+  - { apiGroups: [autoscaling], resources: [horizontalpodautoscalers], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: collector }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: collector }
+subjects: [{ kind: ServiceAccount, name: collector, namespace: vauban }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: collector }
+data:
+  collector.yaml: |
+    receivers:
+      otlp: { protocols: { http: { endpoint: 0.0.0.0:4318 } } }
+      file_log:
+        include: [/var/log/pods/vauban_vauban-*/*/*.log]
+        include_file_path: true
+        operators: [{ type: container }]
+      k8s_cluster: { collection_interval: 15s, namespaces: [vauban] }
+    processors:
+      memory_limiter: { check_interval: 1s, limit_mib: 128 }
+      batch: {}
+      filter: { metrics: { metric: ['name != "k8s.deployment.desired"'] } }
+      # Named as kube-state-metrics names it, which most clusters have.
+      transform:
+        metric_statements:
+          - set(metric.name, "kube_deployment_spec_replicas")
+          - set(resource.attributes["namespace"], resource.attributes["k8s.namespace.name"])
+          - set(resource.attributes["deployment"], resource.attributes["k8s.deployment.name"])
+    exporters:
+      otlp_http/tempo: { endpoint: http://tempo:4318 }
+      otlp_http/loki: { endpoint: http://loki:3100/otlp }
+      otlp_http/victoria-metrics: { endpoint: http://victoria-metrics:8428/opentelemetry }
+    service:
+      telemetry: { metrics: { level: none } }
+      pipelines:
+        traces: { receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlp_http/tempo] }
+        logs: { receivers: [file_log], processors: [memory_limiter, batch], exporters: [otlp_http/loki] }
+        metrics: { receivers: [k8s_cluster], processors: [memory_limiter, filter, transform, batch], exporters: [otlp_http/victoria-metrics] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: collector }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: collector } }
+  template:
+    metadata: { labels: { app: collector } }
+    spec:
+      serviceAccountName: collector
+      automountServiceAccountToken: false
+      containers:
+        - name: collector
+          image: COLLECTOR_IMAGE
+          args: [--config=/etc/collector/collector.yaml]
+          env: [{ name: GOMEMLIMIT, value: 128MiB }]
+          # The node's logs are root's.
+          securityContext: { runAsUser: 0 }
+          resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 192Mi, ephemeral-storage: 1Gi } }
+          volumeMounts:
+            - { name: configuration, mountPath: /etc/collector }
+            - { name: kubernetes, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+            - { name: logs, mountPath: /var/log, readOnly: true }
+            - { name: containers, mountPath: /var/lib/docker/containers, readOnly: true }
+      volumes:
+        - { name: configuration, configMap: { name: collector } }
+        - name: kubernetes
+          projected:
+            sources:
+              - serviceAccountToken: { path: token }
+              - configMap: { name: kube-root-ca.crt }
+              - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
+        - { name: logs, hostPath: { path: /var/log } }
+        - { name: containers, hostPath: { path: /var/lib/docker/containers, type: DirectoryOrCreate } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: collector }
+spec: { selector: { app: collector }, ports: [{ port: 4318 }] }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: loki }
+data:
+  loki.yaml: |
+    auth_enabled: false
+    server: { http_listen_port: 3100, log_level: warn }
+    common:
+      path_prefix: /data
+      replication_factor: 1
+      ring: { kvstore: { store: inmemory } }
+      storage: { filesystem: { chunks_directory: /data/chunks, rules_directory: /data/rules } }
+    schema_config:
+      configs:
+        - { from: "2026-01-01", store: tsdb, object_store: filesystem, schema: v13, index: { prefix: index_, period: 24h } }
+    compactor: { retention_enabled: true, delete_request_store: filesystem }
+    limits_config: { retention_period: 168h }
+    analytics: { reporting_enabled: false }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: loki }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: loki } }
+  template:
+    metadata: { labels: { app: loki } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { fsGroup: 10001 }
+      containers:
+        - name: loki
+          image: LOKI_IMAGE
+          args: [-config.file=/etc/loki/loki.yaml]
+          env: [{ name: GOMEMLIMIT, value: 192MiB }]
+          resources: { requests: { cpu: 20m, memory: 96Mi, ephemeral-storage: 128Mi }, limits: { memory: 256Mi, ephemeral-storage: 3Gi } }
+          readinessProbe: { httpGet: { port: 3100, path: /ready }, periodSeconds: 5 }
+          volumeMounts:
+            - { name: configuration, mountPath: /etc/loki }
+            - { name: data, mountPath: /data }
+      volumes:
+        - { name: configuration, configMap: { name: loki } }
+        - { name: data, emptyDir: { sizeLimit: 2Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: loki }
+spec: { selector: { app: loki }, ports: [{ port: 3100 }] }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: tempo }
+data:
+  tempo.yaml: |
+    server: { http_listen_port: 3200, log_level: warn }
+    distributor: { receivers: { otlp: { protocols: { http: { endpoint: 0.0.0.0:4318 } } } } }
+    storage: { trace: { backend: local, local: { path: /data/blocks }, wal: { path: /data/wal } } }
+    usage_report: { reporting_enabled: false }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: tempo }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: tempo } }
+  template:
+    metadata: { labels: { app: tempo } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { fsGroup: 10001 }
+      containers:
+        - name: tempo
+          image: TEMPO_IMAGE
+          args: [-config.file=/etc/tempo/tempo.yaml, -target=all]
+          env: [{ name: GOMEMLIMIT, value: 192MiB }]
+          resources: { requests: { cpu: 20m, memory: 96Mi, ephemeral-storage: 128Mi }, limits: { memory: 256Mi, ephemeral-storage: 3Gi } }
+          readinessProbe: { httpGet: { port: 3200, path: /ready }, periodSeconds: 5 }
+          volumeMounts:
+            - { name: configuration, mountPath: /etc/tempo }
+            - { name: data, mountPath: /data }
+      volumes:
+        - { name: configuration, configMap: { name: tempo } }
+        - { name: data, emptyDir: { sizeLimit: 2Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: tempo }
+spec: { selector: { app: tempo }, ports: [{ name: query, port: 3200 }, { name: otlp, port: 4318 }] }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: grafana }
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - { name: VictoriaMetrics, uid: metrics, type: prometheus, url: "http://victoria-metrics:8428", isDefault: true, jsonData: { timeInterval: 15s } }
+      - { name: Loki, uid: logs, type: loki, url: "http://loki:3100" }
+      - { name: Tempo, uid: traces, type: tempo, url: "http://tempo:3200" }
+  dashboards.yaml: |
+    apiVersion: 1
+    providers: [{ name: vauban, type: file, options: { path: /var/lib/grafana/dashboards } }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: grafana }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: grafana } }
+  template:
+    metadata:
+      labels: { app: grafana }
+      # Grafana may miss a change of the file it is given: it starts again with the new one.
+      annotations: { dashboard: DASHBOARD_CHECKSUM }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: grafana
+          image: GRAFANA_IMAGE
+          env:
+            - { name: GOMEMLIMIT, value: 320MiB }
+            - { name: GF_SERVER_ROOT_URL, value: "%(protocol)s://%(domain)s/grafana/" }
+            - { name: GF_SERVER_SERVE_FROM_SUB_PATH, value: "true" }
+            # Whoever reaches it is on this machine: no sign-in, and Explore open.
+            - { name: GF_AUTH_ANONYMOUS_ENABLED, value: "true" }
+            - { name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: Editor }
+            - { name: GF_AUTH_DISABLE_LOGIN_FORM, value: "true" }
+            - { name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /var/lib/grafana/dashboards/vauban.json }
+            # Nothing is downloaded or reported at start.
+            - { name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true" }
+            - { name: GF_ANALYTICS_REPORTING_ENABLED, value: "false" }
+            - { name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false" }
+            - { name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false" }
+          resources: { requests: { cpu: 50m, memory: 192Mi }, limits: { memory: 512Mi, ephemeral-storage: 1Gi } }
+          readinessProbe: { httpGet: { port: 3000, path: /api/health }, periodSeconds: 2 }
+          volumeMounts:
+            - { name: configuration, mountPath: /etc/grafana/provisioning/datasources/datasources.yaml, subPath: datasources.yaml }
+            - { name: configuration, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml }
+            - { name: dashboard, mountPath: /var/lib/grafana/dashboards }
+      volumes:
+        - { name: configuration, configMap: { name: grafana } }
+        - { name: dashboard, configMap: { name: vauban-dashboard } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: grafana }
+spec: { selector: { app: grafana }, ports: [{ port: 3000 }] }
