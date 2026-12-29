@@ -49,9 +49,9 @@ merging.
 ## Recipes
 
 The justfile holds what a machine of yours can run, `just --list` prints it all, and CI invokes the same
-names for what it shares with you. What only CI runs is a script under `scripts/`. The three
+names for what it shares with you. What only CI runs is a script under `scripts/`. The four
 parts of `just ci` run side by side in CI, each on its own runner, and its `gate` check passes only when all
-three do. On a pull request, `gate` also refuses what SonarQube Cloud finds, whatever its severity, until it is
+four do. On a pull request, `gate` also refuses what SonarQube Cloud finds, whatever its severity, until it is
 fixed, or accepted there with its reason and the `analysis` job run again.
 
 | While you work | What it does |
@@ -80,6 +80,9 @@ fixed, or accepted there with its reason and the `analysis` job run again.
 | `ci-test`, on the code | What it checks |
 | --- | --- |
 | `coverage` | what `test` runs, on a build that records the lines it reaches, as LCOV in `target/coverage`; it needs `cargo-llvm-cov`. CI sends it to SonarQube Cloud |
+
+| `ci-budget`, on the clock | What it checks |
+| --- | --- |
 | `budget` | the latency budgets alone, one test at a time. Among them, an image of a thousand Debian packages, pushed, matched against some 10,000 advisories and judged within a minute at the 95th percentile |
 
 | `ci-system`, on Vauban running | What it checks |
@@ -94,7 +97,7 @@ fixed, or accepted there with its reason and the `analysis` job run again.
 
 | On images, which `ci` leaves out | What it does |
 | --- | --- |
-| `candidates` | CI on a pull request: build the two images and their debug ones from this tree, from the cache `main` wrote, then run the next four on them. None is pushed |
+| `candidates [shard]` | CI on a pull request, on two runners that each take half the scenarios: build the two images and their debug ones from this tree, from the cache `main` wrote, then run the next four on them. None is pushed |
 | `bare-check <image>` | a production image holds nothing to run but its own process: no shell, no package manager |
 | `web-check <image>` | a `vauban-web` image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin |
 | `scenarios <web-image> <backend-image> [playwright args]` | what a person does, on a fresh install behind an edge, signed in for real. After the run it prints what `serve` and `work` logged during each attempt that failed, with every setting's value masked |

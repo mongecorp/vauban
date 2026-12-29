@@ -5,6 +5,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use sqlx::{AssertSqlSafe, Connection, PgConnection, PgPool};
+use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 /// The cluster's superuser, as `just up` and CI start it: no role of Vauban's may create a database.
@@ -13,6 +14,10 @@ const ROLES: &str = include_str!("../../../../deploy/local/initdb/01-roles.sql")
 
 /// Migrating asks for everything held to be judged again, which would answer for a spec's own event.
 const FORGET_WHAT_MIGRATING_ASKED_FOR: &str = "DELETE FROM vauban.outbox";
+
+/// What every spec's database is a copy of, migrated afresh by each run and left for the next to replace.
+const TEMPLATE: &str = "spec_template";
+static TEMPLATE_READY: OnceCell<()> = OnceCell::const_new();
 
 const DELIVERED_WITHIN: Duration = Duration::from_secs(60);
 
@@ -29,16 +34,15 @@ impl OwnDatabase {
 
     /// The same, still holding what migrating asks `work` for.
     pub async fn just_installed() -> Self {
+        TEMPLATE_READY.get_or_init(replace_the_template).await;
+        Self::copied_from(TEMPLATE).await
+    }
+
+    async fn copied_from(template: &str) -> Self {
         let name = format!("spec_{}", Uuid::now_v7().simple());
-        execute("postgres", format!("CREATE DATABASE {name}")).await;
-        let database = Self { name };
-        execute(&database.name, schema()).await;
-        let migrated = database
-            .vauban("migrate")
-            .output()
-            .expect("vauban migrate runs");
-        assert!(migrated.status.success(), "{migrated:?}");
-        database
+        let copy = format!("CREATE DATABASE {name} TEMPLATE {template}");
+        execute("postgres", copy).await;
+        Self { name }
     }
 
     /// The `vauban` command `name`, on this database alone.
@@ -129,6 +133,21 @@ impl Drop for OwnDatabase {
             eprintln!("the database {} was left behind", self.name);
         }
     }
+}
+
+/// Migrated under another name first, so a run beside this one never copies a half-migrated template.
+async fn replace_the_template() {
+    let database = OwnDatabase::copied_from("template1").await;
+    execute(&database.name, schema()).await;
+    let migrated = database
+        .vauban("migrate")
+        .output()
+        .expect("vauban migrate runs");
+    assert!(migrated.status.success(), "{migrated:?}");
+    let drop_the_last = format!("DROP DATABASE IF EXISTS {TEMPLATE} WITH (FORCE)");
+    execute("postgres", drop_the_last).await;
+    let keep_a_copy = format!("CREATE DATABASE {TEMPLATE} TEMPLATE {}", database.name);
+    execute("postgres", keep_a_copy).await;
 }
 
 /// The schema and its grants; the roles are the cluster's, and already there.
