@@ -148,7 +148,7 @@
       "id": 2,
       "type": "stat",
       "title": "API servers",
-      "description": "serve pods that answered the last scrape, of those Kubernetes is asked to run. Without kube-state-metrics, of those the scrape found: one that never started is then missed. They answer the API and the registry.",
+      "description": "serve pods that answered the last scrape: green when all those Kubernetes is asked to run do, yellow when some do not, red when none does. Without kube-state-metrics, a pod that never started is not missed. They answer the API and the registry.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -166,7 +166,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "count_values(\"answering\", (sum(up{job=\"$job\", container=\"serve\"}) or vector(0))) * on () group_left (expected) count_values(\"expected\", (max(label_join(label_replace(kube_deployment_spec_replicas{deployment=~\".+-serve\"}, \"release\", \"$1\", \"deployment\", \"(.+)-serve\"), \"job\", \"/\", \"namespace\", \"release\") and on (job) label_replace(vector(1), \"job\", \"$job\", \"\", \"\")) or count(up{job=\"$job\", container=\"serve\"}) or vector(0))) * on () group_left () ((sum(up{job=\"$job\", container=\"serve\"}) or vector(0)) / clamp_min((max(label_join(label_replace(kube_deployment_spec_replicas{deployment=~\".+-serve\"}, \"release\", \"$1\", \"deployment\", \"(.+)-serve\"), \"job\", \"/\", \"namespace\", \"release\") and on (job) label_replace(vector(1), \"job\", \"$job\", \"\", \"\")) or count(up{job=\"$job\", container=\"serve\"}) or vector(0)), 1))",
+          "expr": "count_values(\"answering\", (sum(up{job=\"$job\", container=\"serve\"}) or vector(0))) * on () group_left () ((sum(up{job=\"$job\", container=\"serve\"}) or vector(0)) / clamp_min((max(label_join(label_replace(kube_deployment_spec_replicas{deployment=~\".+-serve\"}, \"release\", \"$1\", \"deployment\", \"(.+)-serve\"), \"job\", \"/\", \"namespace\", \"release\") and on (job) label_replace(vector(1), \"job\", \"$job\", \"\", \"\")) or count(up{job=\"$job\", container=\"serve\"}) or vector(0)), 1))",
           "instant": true,
           "range": false,
           "legendFormat": "__auto"
@@ -182,22 +182,22 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red",
+                "color": "dark-red",
                 "value": null
               },
               {
-                "color": "orange",
+                "color": "#B88A00",
                 "value": 0.001
               },
               {
-                "color": "green",
+                "color": "dark-green",
                 "value": 1
               }
             ]
           },
           "mappings": [],
           "noValue": "no data",
-          "displayName": "${__field.labels.answering} / ${__field.labels.expected}"
+          "displayName": "${__field.labels.answering}"
         },
         "overrides": []
       },
@@ -209,7 +209,7 @@
           "fields": "",
           "values": false
         },
-        "colorMode": "value",
+        "colorMode": "background_solid",
         "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
@@ -221,7 +221,7 @@
       "id": 3,
       "type": "stat",
       "title": "Workers",
-      "description": "work pods that answered the last scrape, of those Kubernetes is asked to run. Without kube-state-metrics, of those the scrape found: one that never started is then missed. They deliver events.",
+      "description": "work pods that answered the last scrape: green when all those Kubernetes is asked to run do, yellow when some do not, red when none does. Without kube-state-metrics, a pod that never started is not missed. They deliver events.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -239,7 +239,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "count_values(\"answering\", (sum(up{job=\"$job\", container=\"work\"}) or vector(0))) * on () group_left (expected) count_values(\"expected\", (max(label_join(label_replace(kube_deployment_spec_replicas{deployment=~\".+-work\"}, \"release\", \"$1\", \"deployment\", \"(.+)-work\"), \"job\", \"/\", \"namespace\", \"release\") and on (job) label_replace(vector(1), \"job\", \"$job\", \"\", \"\")) or count(up{job=\"$job\", container=\"work\"}) or vector(0))) * on () group_left () ((sum(up{job=\"$job\", container=\"work\"}) or vector(0)) / clamp_min((max(label_join(label_replace(kube_deployment_spec_replicas{deployment=~\".+-work\"}, \"release\", \"$1\", \"deployment\", \"(.+)-work\"), \"job\", \"/\", \"namespace\", \"release\") and on (job) label_replace(vector(1), \"job\", \"$job\", \"\", \"\")) or count(up{job=\"$job\", container=\"work\"}) or vector(0)), 1))",
+          "expr": "count_values(\"answering\", (sum(up{job=\"$job\", container=\"work\"}) or vector(0))) * on () group_left () ((sum(up{job=\"$job\", container=\"work\"}) or vector(0)) / clamp_min((max(label_join(label_replace(kube_deployment_spec_replicas{deployment=~\".+-work\"}, \"release\", \"$1\", \"deployment\", \"(.+)-work\"), \"job\", \"/\", \"namespace\", \"release\") and on (job) label_replace(vector(1), \"job\", \"$job\", \"\", \"\")) or count(up{job=\"$job\", container=\"work\"}) or vector(0)), 1))",
           "instant": true,
           "range": false,
           "legendFormat": "__auto"
@@ -255,22 +255,22 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red",
+                "color": "dark-red",
                 "value": null
               },
               {
-                "color": "orange",
+                "color": "#B88A00",
                 "value": 0.001
               },
               {
-                "color": "green",
+                "color": "dark-green",
                 "value": 1
               }
             ]
           },
           "mappings": [],
           "noValue": "no data",
-          "displayName": "${__field.labels.answering} / ${__field.labels.expected}"
+          "displayName": "${__field.labels.answering}"
         },
         "overrides": []
       },
@@ -282,7 +282,7 @@
           "fields": "",
           "values": false
         },
-        "colorMode": "value",
+        "colorMode": "background_solid",
         "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
@@ -328,11 +328,11 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red",
+                "color": "dark-red",
                 "value": null
               },
               {
-                "color": "green",
+                "color": "dark-green",
                 "value": 1
               }
             ]
@@ -364,7 +364,7 @@
           "fields": "",
           "values": false
         },
-        "colorMode": "value",
+        "colorMode": "background_solid",
         "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
@@ -410,11 +410,11 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red",
+                "color": "dark-red",
                 "value": null
               },
               {
-                "color": "green",
+                "color": "dark-green",
                 "value": 1
               }
             ]
@@ -446,7 +446,7 @@
           "fields": "",
           "values": false
         },
-        "colorMode": "value",
+        "colorMode": "background_solid",
         "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
@@ -492,11 +492,11 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red",
+                "color": "dark-red",
                 "value": null
               },
               {
-                "color": "green",
+                "color": "dark-green",
                 "value": 1
               }
             ]
@@ -528,7 +528,7 @@
           "fields": "",
           "values": false
         },
-        "colorMode": "value",
+        "colorMode": "background_solid",
         "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
