@@ -34,7 +34,7 @@ trap 'kill "${UPSTREAM_PID:-}" 2>/dev/null || true; stop_vauban; rm -rf "${WORK}
 java -version 2>&1 | grep -m1 version
 
 # The pinned Maven, fetched once and checked against its digest before it is unpacked.
-if [ ! -x "${MAVEN_HOME_DIRECTORY}/bin/mvn" ]; then
+if [[ ! -x "${MAVEN_HOME_DIRECTORY}/bin/mvn" ]]; then
   archive="${WORK}/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
   curl -sSfL --retry 5 --retry-all-errors -o "${archive}" \
     "https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
@@ -42,7 +42,7 @@ if [ ! -x "${MAVEN_HOME_DIRECTORY}/bin/mvn" ]; then
   mkdir -p "${CACHE}"
   tar -xzf "${archive}" -C "${CACHE}"
 fi
-if [ ! -x "${GRADLE_HOME_DIRECTORY}/bin/gradle" ]; then
+if [[ ! -x "${GRADLE_HOME_DIRECTORY}/bin/gradle" ]]; then
   echo "Gradle ${GRADLE_VERSION} is fetched by \`just gradle-clients\`, which runs before this" >&2
   exit 1
 fi
@@ -52,7 +52,7 @@ fi
 # asks too often, so a failure names what each host answered.
 fetched_once() {
   local path="$1" digest="$2" kept="${CACHE}/central/$1" answered=""
-  [ -f "${kept}" ] && return
+  [[ -f "${kept}" ]] && return
   mkdir -p "$(dirname "${kept}")"
   for attempt in 1 2 3; do
     for host in repo.maven.apache.org repo1.maven.org; do
@@ -60,7 +60,7 @@ fetched_once() {
       headers="$(curl -sSL -o "${kept}.part" -D - -w '%{http_code}' \
         "https://${host}/maven2/${path}" || true)"
       status="${headers##*$'\n'}"
-      if [ "${status}" = "200" ] && echo "${digest}  ${kept}.part" | sha256sum -c --quiet 2>/dev/null; then
+      if [[ "${status}" = "200" ]] && echo "${digest}  ${kept}.part" | sha256sum -c --quiet 2>/dev/null; then
         mv "${kept}.part" "${kept}"
         return
       fi
@@ -86,7 +86,7 @@ awk '{print $1, $2}' tests/maven-clients/central.sha256 \
 # What the cache holds, for CI to key the cache it saves by, a run that fetched only part included.
 mkdir -p target/maven-clients
 (cd "${CACHE}" && find . -type f | sort) >target/maven-clients/cached
-[ "${fetched}" -eq 0 ]
+[[ "${fetched}" -eq 0 ]]
 upstream="${WORK}/upstream"
 while read -r digest path; do
   kept="${CACHE}/central/${path}"
@@ -228,7 +228,7 @@ version="$(mvn "${consumer}" help:evaluate -Dexpression=project.version -DforceS
   echo "${version}" >&2
   exit 1
 }
-if [ "${version}" != "1.0" ]; then
+if [[ "${version}" != "1.0" ]]; then
   echo "mvn help:evaluate answered '${version}', not the project's version" >&2
   exit 1
 fi
@@ -263,12 +263,12 @@ printf 'vaubanUsername=%s\nvaubanPassword=%s\n' "${PRINCIPAL}" "${VAUBAN_TOKEN}"
 resolved="$(GRADLE_USER_HOME="${WORK}/gradle-home" "${GRADLE_HOME_DIRECTORY}/bin/gradle" \
   --no-daemon --quiet --project-dir "${gradle_consumer}" resolved)"
 echo "${resolved}"
-if [ "${resolved}" != "resolved lib-1.0.jar" ]; then
+if [[ "${resolved}" != "resolved lib-1.0.jar" ]]; then
   echo "Gradle did not resolve com.acme:lib:1.0 through ${VIRTUAL}" >&2
   exit 1
 fi
 
-if [ "$(grep -c '^limited ' "${WORK}/upstream.log")" -ne 2 ]; then
+if [[ "$(grep -c '^limited ' "${WORK}/upstream.log")" -ne 2 ]]; then
   echo "the upstream did not limit the resources plugin's pom and jar once each" >&2
   exit 1
 fi
