@@ -1,0 +1,78 @@
+# The PostgreSQL and the Garage an install brings, one copy of each, for this machine alone.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: postgres }
+spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 10Gi } } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      containers:
+        - name: postgres
+          image: POSTGRES_IMAGE
+          args: [postgres, -c, max_connections=500]
+          env:
+            - { name: POSTGRES_PASSWORD, value: postgres }
+            - { name: POSTGRES_DB, value: vauban }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          readinessProbe:
+            exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, vauban] }
+            periodSeconds: 2
+          volumeMounts:
+            - { name: database, mountPath: /var/lib/postgresql/data }
+            - { name: roles, mountPath: /docker-entrypoint-initdb.d }
+            - { name: shared-memory, mountPath: /dev/shm }
+      volumes:
+        - { name: database, persistentVolumeClaim: { claimName: postgres } }
+        - { name: roles, configMap: { name: postgres-roles } }
+        - { name: shared-memory, emptyDir: { medium: Memory, sizeLimit: 256Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres }
+spec: { selector: { app: postgres }, ports: [{ port: 5432 }] }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: garage }
+spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 20Gi } } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: garage }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: garage } }
+  template:
+    metadata: { labels: { app: garage } }
+    spec:
+      containers:
+        - name: garage
+          image: GARAGE_IMAGE
+          command: [/garage, server, --single-node, --default-bucket]
+          env:
+            - { name: GARAGE_DEFAULT_BUCKET, value: vauban }
+            - name: GARAGE_DEFAULT_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: vauban-s3, key: access-key-id } }
+            - name: GARAGE_DEFAULT_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: vauban-s3, key: secret-access-key } }
+          readinessProbe:
+            exec: { command: [/garage, status] }
+            periodSeconds: 2
+          volumeMounts:
+            - { name: configuration, mountPath: /etc/garage.toml, subPath: garage.toml }
+            - { name: files, mountPath: /var/lib/garage }
+      volumes:
+        - { name: configuration, configMap: { name: garage } }
+        - { name: files, persistentVolumeClaim: { claimName: garage } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: garage }
+spec: { selector: { app: garage }, ports: [{ port: 3900 }] }
