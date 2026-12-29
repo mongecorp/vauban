@@ -2,7 +2,7 @@ use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{MatchedPath, Request, State};
-use axum::http::header;
+use axum::http::{HeaderMap, header};
 use axum::middleware;
 use axum::response::IntoResponse;
 use serde::Serialize;
@@ -19,6 +19,7 @@ mod home;
 mod malformed;
 mod overview;
 mod protocols;
+mod repository_answers;
 mod unreadable;
 
 pub use answers::{Answers, counting_answers};
@@ -33,6 +34,7 @@ pub use overview::{
     PlatformChanges, PlatformHealth, overview_router,
 };
 pub use protocols::{ProtocolRoutes, SharedPrefix, protocols};
+pub use repository_answers::CountedRepository;
 
 pub use administration::{
     AdministrationUndecidable, AuthorisedAdministration, InstallAdministration,
@@ -316,10 +318,37 @@ where
     F: Fn() -> Vec<Sample> + Clone + Send + Sync + 'static,
 {
     let scrape = move || {
-        let text = vauban_telemetry::prometheus_text(&read());
-        async move { ([(header::CONTENT_TYPE, "text/plain; version=0.0.4")], text) }
+        let answer = exposed(&read());
+        async move { answer }
     };
     Router::new().route("/metrics", axum::routing::get(scrape))
+}
+
+/// The same, adding to what `read` returns what `read_as` does for the bearer a scrape presents.
+pub fn metrics_by_reader<F, A, S>(read: F, read_as: A) -> Router
+where
+    F: Fn() -> Vec<Sample> + Clone + Send + Sync + 'static,
+    A: Fn(String) -> S + Clone + Send + Sync + 'static,
+    S: Future<Output = Vec<Sample>> + Send + 'static,
+{
+    let scrape = move |headers: HeaderMap| async move {
+        let mut samples = read();
+        if let Some(bearer) = bearer(&headers) {
+            samples.extend(read_as(bearer).await);
+        }
+        exposed(&samples)
+    };
+    Router::new().route("/metrics", axum::routing::get(scrape))
+}
+
+fn exposed(samples: &[Sample]) -> impl IntoResponse + use<> {
+    let text = vauban_telemetry::prometheus_text(samples);
+    ([(header::CONTENT_TYPE, "text/plain; version=0.0.4")], text)
+}
+
+fn bearer(headers: &HeaderMap) -> Option<String> {
+    let presented = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    presented.strip_prefix("Bearer ").map(str::to_owned)
 }
 
 pub fn openapi(contexts: utoipa::openapi::OpenApi) -> utoipa::openapi::OpenApi {

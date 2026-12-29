@@ -1,0 +1,17 @@
+{{- with .Values.monitoring.dashboard }}
+{{- if .enabled }}
+{{- $staleAfter := mul (include "vauban.advisoriesStaleAfterHours" $) 3600 }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $.Release.Name }}-dashboard
+  labels:
+    {{- include "vauban.labels" $ | nindent 4 }}
+    {{- with .labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+data:
+  vauban.json: |-
+    {{- $.Files.Get "dashboards/vauban.json" | replace "\"value\": 86400" (printf "\"value\": %d" $staleAfter) | nindent 4 }}
+{{- end }}
+{{- end }}

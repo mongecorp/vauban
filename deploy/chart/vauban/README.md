@@ -886,6 +886,47 @@ account, which ends it at once; then change the Secret and upgrade.
 **When the Job fails over a Secret,** its log names the Secret and says why. The rest of the declaration is
 applied, and the account's tokens are left as they are. Mend the Secret, then upgrade or sync again.
 
+## Watching it in Grafana
+
+`serve` and `work` expose Prometheus metrics at `/metrics` on their own port. The chart routes neither path to
+the outside, and brings a Grafana dashboard of what they say: whether the API servers, the workers, the web
+interface, PostgreSQL and S3 answer, requests, failures and latency by protocol, the repositories most read and
+written, what policy stops, what `work` has left to deliver, the read cache and the pods. How PostgreSQL and S3
+hold up is in two folded rows.
+
+```yaml
+monitoring:
+  podMonitor:
+    enabled: true
+    tokenSecret:
+      name: vauban-metrics
+  dashboard:
+    enabled: true
+```
+
+`podMonitor` needs the Prometheus Operator's CRDs. `dashboard` writes a ConfigMap labelled
+`grafana_dashboard: "1"`, which the sidecar of Grafana's chart loads. Without that sidecar, import
+`dashboards/vauban.json`; without the Prometheus Operator, scrape `serve` and `work` under one `job`, with
+`namespace`, `pod` and `container` as labels, and the web pods, whose `/metrics` is empty, under that job's name
+followed by `-web`. The panels of the pods read the kubelet's own metrics. How many API servers and workers there
+should be is kube-state-metrics' to say: without it, a pod that never started is not missed.
+
+The folded rows on PostgreSQL and S3 go further when their own metrics are scraped too, and leave those panels
+empty otherwise: postgres_exporter's, with `--collector.stat_statements` for the slowest statements, and the
+store's, which tell what it transfers and the room it has left. They read MinIO's and Garage's.
+
+**The repositories' names** are only told to a scrape that may know them. Without a token, `/metrics` answers
+everything else and names none. With one, it names the repositories its holder may read, and counts each from the
+first scrape that names it. Create a service account under Settings, Service accounts, give it `read` on the
+repositories to follow, issue it a token, and keep that in the Secret `tokenSecret` names:
+
+```sh
+kubectl -n vauban create secret generic vauban-metrics --from-literal=token=…
+```
+
+That token can also pull from those repositories: keep it as you would any other. When it expires or is revoked,
+the scrape goes on, and the names stop.
+
 ## Configuring
 
 Every value is described where it is set, in `values.yaml` (`helm show values
