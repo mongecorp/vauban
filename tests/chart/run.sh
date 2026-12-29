@@ -206,9 +206,9 @@ expect "even when nothing else is mounted" \
   --set registry.trustedRootConfigMap.name= --set outbound.certificateAuthorityConfigMap.name=
 
 expect "work requests the storage of the copies it reads and its logs" \
-  "$work_pod | .containers[0].resources.requests[\"ephemeral-storage\"]" 1140850688
+  "$work_pod | .containers[0].resources.requests[\"ephemeral-storage\"]" 1088Mi
 expect "and is limited to it" \
-  "$work_pod | .containers[0].resources.limits[\"ephemeral-storage\"]" 1140850688
+  "$work_pod | .containers[0].resources.limits[\"ephemeral-storage\"]" 1088Mi
 expect "maintain requests the storage of its logs alone when it reads a mirror" \
   "$maintain | .containers[0].resources.requests[\"ephemeral-storage\"]" 67108864
 expect "and the room for the feeds it downloads besides" \
@@ -217,17 +217,17 @@ expect "and the room for the feeds it downloads besides" \
 expect "however that room is written" \
   "$maintain | .containers[0].resources.limits[\"ephemeral-storage\"]" 1677721600 \
   --set maintain.advisories.source=https://osv.example --set maintain.advisories.downloadSize=1.5Gi
+expect "and keeps the memory it is given" \
+  "$maintain | .containers[0].resources.limits.memory" 256Mi
 refuses "a room for the feeds that is no size" "'plenty' is not a size such as 2Gi" \
   --set maintain.advisories.source=https://osv.example --set maintain.advisories.downloadSize=plenty
 
 serve_pod='select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.template.spec'
 web_pod='select(.kind == "Deployment" and .metadata.name == "vauban-web") | .spec.template.spec'
 expect "web requests the storage of its scratch space and its logs" \
-  "$web_pod | .containers[0].resources.requests[\"ephemeral-storage\"]" 83886080
+  "$web_pod | .containers[0].resources.requests[\"ephemeral-storage\"]" 80Mi
 expect "and is limited to it" \
-  "$web_pod | .containers[0].resources.limits[\"ephemeral-storage\"]" 83886080
-expect "and keeps the memory it is given" \
-  "$web_pod | .containers[0].resources.limits.memory" 64Mi
+  "$web_pod | .containers[0].resources.limits[\"ephemeral-storage\"]" 80Mi
 expect "a stopping serve keeps answering while the ingress stops sending to it" \
   "$serve_pod | .containers[0].lifecycle.preStop.sleep.seconds" 5
 expect "a stopping web keeps answering while the ingress stops sending to it" \
