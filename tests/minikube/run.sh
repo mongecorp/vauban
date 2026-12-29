@@ -71,7 +71,7 @@ expect "with every image named" leaves_nothing_to_fill
 expect "and no pod given a token for the cluster" gives_no_pod_a_token
 expect "and the password to sign in with printed" prints 'as operator, with the password a password$'
 expect "and Grafana beside it" applied '^metadata: \{ name: grafana \}'
-expect "with the dashboard of the chart" asked '^helm .* --values deploy/minikube/telemetry-values.yaml '
+expect "with Vauban's dashboard" asked ' create configmap grafana-dashboard --from-file=observability/grafana-dashboard.json '
 expect "which is told how many pods there should be" applied 'kube_deployment_spec_replicas'
 expect "and how PostgreSQL is doing" applied '^metadata: \{ name: postgres-exporter \}'
 expect "with the statements it finds slow" asked ' exec deployment/postgres -- psql .*CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
@@ -95,7 +95,8 @@ expect "and keeps no empty one" never_asked 'create secret generic vauban-metric
 machine running deployed
 VAUBAN_TELEMETRY=off expect "a running install is brought up without Grafana" ran up
 expect "which is taken away" asked ' delete --ignore-not-found --filename -$'
-expect "with the dashboard" never_asked '^helm .*telemetry-values'
+expect "with the dashboard" asked ' delete configmap grafana-dashboard --ignore-not-found$'
+expect "and its collector" never_asked '^helm .*telemetry-values'
 expect "and named nowhere" eval '! prints grafana'
 
 machine running deployed

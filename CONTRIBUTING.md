@@ -214,7 +214,7 @@ beside it, for QA by hand or a load test. It needs Docker, minikube, Helm and jq
 `vauban-local`, apart from any other you have. It prints the address and `operator`'s password. Run it again after a
 change: what the install holds and its passwords stay.
 
-It is watched too, at `/grafana/`: the chart's dashboard, over VictoriaMetrics, with the logs in Loki and the traces
+It is watched too, at `/grafana/`: the dashboard of `observability/`, over VictoriaMetrics, with the logs in Loki and the traces
 in Tempo under Explore. Look there during a load test. It keeps nothing once its pods are gone, and takes about
 0.7 GB of memory; `VAUBAN_TELEMETRY=off` leaves it out, or takes it away.
 

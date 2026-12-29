@@ -889,10 +889,10 @@ applied, and the account's tokens are left as they are. Mend the Secret, then up
 ## Watching it in Grafana
 
 `serve` and `work` expose Prometheus metrics at `/metrics` on their own port. The chart routes neither path to
-the outside, and brings a Grafana dashboard of what they say: whether the API servers, the workers, the web
-interface, PostgreSQL and S3 answer, requests, failures and latency by protocol, the repositories most read and
-written, what policy stops, what `work` has left to deliver, the read cache and the pods. How PostgreSQL and S3
-hold up is in two folded rows.
+the outside. Each release has a Grafana dashboard of what they say, apart from the chart: whether the API servers,
+the workers, the web interface, PostgreSQL and S3 answer, requests, failures and latency by protocol, the
+repositories most read and written, what policy stops, what `work` has left to deliver, the read cache and the
+pods. How PostgreSQL and S3 hold up is in two folded rows.
 
 ```yaml
 monitoring:
@@ -900,13 +900,24 @@ monitoring:
     enabled: true
     tokenSecret:
       name: vauban-metrics
-  dashboard:
-    enabled: true
 ```
 
-`podMonitor` needs the Prometheus Operator's CRDs. `dashboard` writes a ConfigMap labelled
-`grafana_dashboard: "1"`, which the sidecar of Grafana's chart loads. Without that sidecar, import
-`dashboards/vauban.json`; without the Prometheus Operator, scrape `serve` and `work` under one `job`, with
+```sh
+curl -fsSO https://raw.githubusercontent.com/mongecorp/vauban/v<version>/observability/grafana-dashboard.json
+```
+
+Import that file in Grafana, or let the sidecar of Grafana's chart load it from a ConfigMap, in a namespace the
+sidecar watches:
+
+```sh
+kubectl create configmap vauban-dashboard --from-file=grafana-dashboard.json
+kubectl label configmap vauban-dashboard grafana_dashboard=1
+```
+
+Its advisories turn red after a day: change that panel's threshold if you change
+`maintain.advisories.staleAfterHours`.
+
+`podMonitor` needs the Prometheus Operator's CRDs. Without them, scrape `serve` and `work` under one `job`, with
 `namespace`, `pod` and `container` as labels, and the web pods, whose `/metrics` is empty, under that job's name
 followed by `-web`. The panels of the pods read the kubelet's own metrics. How many API servers and workers there
 should be is kube-state-metrics' to say: without it, a pod that never started is not missed.

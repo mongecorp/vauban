@@ -80,7 +80,7 @@ filled() {
     -e "s|VICTORIA_METRICS_IMAGE|$(just image victoria-metrics)|" -e "s|COLLECTOR_IMAGE|$(just image collector)|" \
     -e "s|LOKI_IMAGE|$(just image loki)|" -e "s|TEMPO_IMAGE|$(just image tempo)|" \
     -e "s|POSTGRES_EXPORTER_IMAGE|$(just image postgres-exporter)|" -e "s|GRAFANA_IMAGE|$(just image grafana)|" \
-    -e "s|DASHBOARD_CHECKSUM|sha-$(sha256sum <deploy/chart/vauban/dashboards/vauban.json | cut -c1-12)|" "deploy/minikube/$1"
+    -e "s|DASHBOARD_CHECKSUM|sha-$(sha256sum <observability/grafana-dashboard.json | cut -c1-12)|" "deploy/minikube/$1"
 }
 apply() { filled "$1" | k apply --filename -; }
 
@@ -102,6 +102,7 @@ token() {
 watch_install() {
   if [[ $telemetry == off ]]; then
     filled telemetry.yaml | k delete --ignore-not-found --filename - >/dev/null
+    k delete configmap grafana-dashboard --ignore-not-found >/dev/null
     return
   fi
   echo "→ Grafana, and what feeds it"
@@ -113,6 +114,7 @@ watch_install() {
   fi
   k exec deployment/postgres -- psql --username postgres --dbname vauban --quiet \
     --command 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
+  configmap grafana-dashboard observability/grafana-dashboard.json
   apply telemetry.yaml
   local name
   for name in postgres-exporter victoria-metrics collector loki tempo grafana; do

@@ -264,12 +264,6 @@ web_scrape='select(.kind == "PodMonitor" and .metadata.name == "vauban-web") | .
 expect "Prometheus asks the web pods whether they are up" \
   "$web_scrape | .selector.matchLabels[\"app.kubernetes.io/component\"]" web
 expect "the web pods are handed no token" "$web_scrape | .podMetricsEndpoints[0].authorization" null
-dashboard='select(.kind == "ConfigMap" and .metadata.name == "vauban-dashboard")'
-expect "Grafana's sidecar finds the dashboard by its label" "$dashboard | .metadata.labels.grafana_dashboard" 1
-expect "the dashboard's advisories turn red as old as the alert waits for" \
-  "$dashboard | .data[\"vauban.json\"] | test(\"\\\"value\\\": 691200\")" true \
-  --set maintain.advisories.staleAfterHours=192
-expect "no dashboard is installed unless asked" "$dashboard | .kind" "" --set monitoring.dashboard.enabled=false
 rule() { echo "select(.kind == \"PrometheusRule\") | .spec.groups[].rules[] | select(.alert == \"$1\")"; }
 expect "an outbox falling behind pages" "$(rule VaubanOutboxFallingBehind) | .labels.severity" page
 expect "a parked event asks for a person" "$(rule VaubanOutboxParked) | .labels.severity" ticket
