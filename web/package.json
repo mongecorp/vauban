@@ -46,6 +46,7 @@
     "@typescript-eslint/parser": "8.77.0",
     "@typescript-eslint/types": "8.77.0",
     "@typescript-eslint/utils": "8.77.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "10.17.0",
     "jsdom": "^31.3.0",
     "openapi-typescript": "^7.13.0",

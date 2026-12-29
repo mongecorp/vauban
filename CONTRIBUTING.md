@@ -26,7 +26,7 @@ names the image CI uses.
 Three database roles, not one: `deploy/local/initdb/` creates them, and only `vauban_migration` holds DDL.
 
 Without the devcontainer, `.claude/cloud-setup.sh` shows how to install most of them on a bare Linux:
-`cargo-watch` for `just serve`, `gitleaks` for the commit hook, `sqlx-cli`, `cargo-deny`, `cargo-shear`, `oasdiff`, `helm` …
+`cargo-watch` for `just serve`, `gitleaks` for the commit hook, `sqlx-cli`, `cargo-deny`, `cargo-shear`, `cargo-llvm-cov`, `oasdiff`, `helm` …
 `just` also calls psql, and `just ci` shellcheck, yq, strace, zip and a JDK.
 
 ## The rules
@@ -51,7 +51,8 @@ merging.
 The justfile holds what a machine of yours can run, `just --list` prints it all, and CI invokes the same
 names for what it shares with you. What only CI runs is a script under `scripts/`. The three
 parts of `just ci` run side by side in CI, each on its own runner, and its `gate` check passes only when all
-three do.
+three do. On a pull request, `gate` also refuses what SonarQube Cloud finds, whatever its severity, until it is
+fixed, or accepted there with its reason and the `analysis` job run again.
 
 | While you work | What it does |
 | --- | --- |
@@ -78,7 +79,7 @@ three do.
 
 | `ci-test`, on the code | What it checks |
 | --- | --- |
-| `test` | as above |
+| `coverage` | what `test` runs, on a build that records the lines it reaches, as LCOV in `target/coverage`; it needs `cargo-llvm-cov`. CI sends it to SonarQube Cloud |
 | `budget` | the latency budgets alone, one test at a time. Among them, an image of a thousand Debian packages, pushed, matched against some 10,000 advisories and judged within a minute at the 95th percentile |
 
 | `ci-system`, on Vauban running | What it checks |
@@ -163,7 +164,7 @@ scripts/                 what only CI runs, called by its workflows: ci/ for its
 releases/                the notes of each release, written before its tag
 deny.toml                the licence boundary, as cargo-deny reads it
 osv-scanner.toml         the advisories deny.toml accepts, as OSV scanners read them; web/ has its own
-.sonarcloud.properties   what SonarQube Cloud reads as code, reads as tests, and leaves out
+sonar-project.properties what SonarQube Cloud reads as code, reads as tests, and leaves out
 .sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
 rust-toolchain.toml      the pinned toolchain — one version, local and CI
 .claude/cloud-setup.sh   the tools a Claude Code cloud session needs, as its environment's setup script
