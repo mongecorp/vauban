@@ -40,6 +40,8 @@ jobs:
         with: { tool: cargo-shear@1.14.1, checksum: true }
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with: { tool: sqlx-cli@0.9.0 }
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with: { tool: cargo-llvm-cov@0.9.4, checksum: true }
 
       - name: install oasdiff
         env: { OASDIFF_VERSION: 1.29.1, OASDIFF_SHA256: 541f7c66c933495fceef24eaf5c48aa66c19069f366f7bd0a60a6a4820c5e533 }
@@ -108,7 +110,7 @@ jobs:
           ./deploy/local/garage-bootstrap.sh
 
       - name: install the toolchain rust-toolchain.toml names
-        run: rustup toolchain install
+        run: rustup toolchain install && rustup component add llvm-tools
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3 # zizmor: ignore[cache-poisoning]
         with: { prefix-key: v1-rust, shared-key: gate, save-if: "${{ github.ref == 'refs/heads/main' && matrix.part == 'test' }}" }
 
@@ -139,6 +141,12 @@ jobs:
       - run: just "ci-$PART"
         env: { PART: "${{ matrix.part }}" }
 
+      - run: ./scripts/ci/coverage-summary.sh target/coverage/*.lcov >> "$GITHUB_STEP_SUMMARY"
+        if: matrix.part == 'test'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.part == 'test'
+        with: { name: coverage, path: target/coverage/, retention-days: 7 }
+
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.ref == 'refs/heads/main' && matrix.part == 'system'
         with:
@@ -168,42 +176,13 @@ jobs:
         with: { name: "playwright-report-${{ matrix.part }}", path: web/playwright-report/, retention-days: 7 }
 
   # A fork's pull request and Dependabot's are given no secret, so nothing could be sent.
-  coverage:
+  analysis:
+    needs: checks
     if: >-
       github.event_name == 'push'
       || (github.event_name == 'pull_request' && !github.event.pull_request.draft
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with: { package_json_file: web/package.json }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 # zizmor: ignore[cache-poisoning]
-        with: { node-version: 22, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-        with: { just-version: 1.59.0 }
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
-        with: { tool: cargo-llvm-cov@0.9.4, checksum: true }
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
-      - run: rustup toolchain install && rustup component add llvm-tools
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3 # zizmor: ignore[cache-poisoning]
-        with: { prefix-key: v1-rust, shared-key: gate, save-if: false }
-      - run: cd web && pnpm install --frozen-lockfile
-      - run: just up
-      - run: just coverage
-      - run: ./scripts/ci/coverage-summary.sh target/coverage/*.lcov >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: coverage, path: target/coverage/, retention-days: 7 }
-
-  analysis:
-    needs: coverage
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -228,7 +207,7 @@ jobs:
 
   gate:
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    needs: [checks, coverage, analysis]
+    needs: [checks, analysis]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -239,8 +218,8 @@ jobs:
       # Read on main, refused on a pull request alone: an outage of SonarQube Cloud holds back no build.
       - name: nothing SonarQube Cloud found is left unresolved
         if: github.event_name == 'pull_request'
-        env: { COVERAGE: "${{ needs.coverage.result }}", ANALYSIS: "${{ needs.analysis.result }}" }
-        run: '[[ "$COVERAGE $ANALYSIS" == "success success" || "$COVERAGE $ANALYSIS" == "skipped skipped" ]]'
+        env: { RESULT: "${{ needs.analysis.result }}" }
+        run: '[[ "$RESULT" == success || "$RESULT" == skipped ]]'
 
   candidates:
     if: >-

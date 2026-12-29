@@ -26,7 +26,7 @@ names the image CI uses.
 Three database roles, not one: `deploy/local/initdb/` creates them, and only `vauban_migration` holds DDL.
 
 Without the devcontainer, `.claude/cloud-setup.sh` shows how to install most of them on a bare Linux:
-`cargo-watch` for `just serve`, `gitleaks` for the commit hook, `sqlx-cli`, `cargo-deny`, `cargo-shear`, `oasdiff`, `helm` …
+`cargo-watch` for `just serve`, `gitleaks` for the commit hook, `sqlx-cli`, `cargo-deny`, `cargo-shear`, `cargo-llvm-cov`, `oasdiff`, `helm` …
 `just` also calls psql, and `just ci` shellcheck, yq, strace, zip and a JDK.
 
 ## The rules
@@ -62,7 +62,6 @@ fixed, or accepted there with its reason and the `analysis` job run again.
 | `test` | `cargo test --workspace`, then the web unit suite, from an emptied `just up` outbox so no test waits behind what an earlier run left |
 | `api-spec` · `check-sql` | regenerate `contract/` from the handlers, and `.sqlx/` against the live schema; the second fails on a diff |
 | `hooks` | the git hooks installed, which `up` does too: before a commit, gitleaks scans what is staged, and what is staged is formatted |
-| `coverage` | the lines the tests reach, Rust's and the SPA's, as LCOV in `target/coverage`; twenty-five minutes on four cores, most of it an instrumented build. It needs `cargo-llvm-cov`. CI sends it to SonarQube Cloud |
 | `empty-outbox` | the `just up` database's outbox emptied; any other database is refused |
 
 | `ci-static`, on the tree | What it checks |
@@ -80,7 +79,7 @@ fixed, or accepted there with its reason and the `analysis` job run again.
 
 | `ci-test`, on the code | What it checks |
 | --- | --- |
-| `test` | as above |
+| `coverage` | what `test` runs, on a build that records the lines it reaches, as LCOV in `target/coverage`; it needs `cargo-llvm-cov`. CI sends it to SonarQube Cloud |
 | `budget` | the latency budgets alone, one test at a time. Among them, an image of a thousand Debian packages, pushed, matched against some 10,000 advisories and judged within a minute at the 95th percentile |
 
 | `ci-system`, on Vauban running | What it checks |

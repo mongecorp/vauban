@@ -51,14 +51,15 @@ test:
     cargo test --workspace --locked
     cd web && pnpm test --no-watch
 
-# The lines the tests reach, Rust's and the SPA's, as LCOV in target/coverage. The latency budgets are left out: an
-# instrumented build is no clock.
+# What `test` runs, and the lines it reaches as LCOV in target/coverage. The latency budgets are left out: an instrumented
+# build is no clock.
 coverage: coverage-rust coverage-web
 
 coverage-rust:
     mkdir -p target/coverage
     {{ just_executable() }} empty-outbox
     cargo llvm-cov --workspace --locked --lcov --output-path target/coverage/rust.lcov
+    cargo test --workspace --locked --doc
     sed -i "s|^SF:$PWD/|SF:|" target/coverage/rust.lcov
 
 coverage-web:
@@ -377,7 +378,7 @@ ci: ci-static ci-test
 
 ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test empty-outbox-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check unused-dependency-check crate-rules chart-check newer-than-released images-test soak-test minikube-test check-sql api-check && (disk "after ci-static")
 
-ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
+ci-test: (disk "before ci-test") coverage budget && (disk "after ci-test")
 
 ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance oci-clients npm-clients gradle-clients maven-clients enforcement acceptance airgap-test screen-reader && (disk "after ci-system")
 
