@@ -18,9 +18,9 @@ x-shell: &shell
 # sources. Each reads its passwords and keys from the `secrets` volume before it starts.
 x-vauban: &vauban
   image: ${VAUBAN_IMAGE:-vauban:try}
-  build: { context: ../.. }
+  build: { context: ../.., target: debug }
   entrypoint:
-    - bash
+    - sh
     - -euc
     - |
       secret() { cat "/secrets/$$1"; }
@@ -143,7 +143,7 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
     healthcheck:
-      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8080"]
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
       interval: 2s
       retries: 30
 
@@ -175,6 +175,7 @@ services:
     image: ${VAUBAN_WEB_IMAGE:-vauban-web:try}
     build:
       context: ../../web
+      target: debug
       additional_contexts: { contract: ../../contract/ts }
     ports: ["127.0.0.1:${VAUBAN_PORT:-8080}:8000"]
     configs:

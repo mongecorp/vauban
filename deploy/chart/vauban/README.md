@@ -13,9 +13,8 @@ path. This chart installs one release of it:
 
 The chart ships no database and no object store. It needs:
 
-- Kubernetes serving `apps/v1`, `batch/v1`, `autoscaling/v2`, `policy/v1` and `networking.k8s.io/v1`
-  (1.23 or later); with `gateway.enabled`, the Gateway API (`gateway.networking.k8s.io/v1`), on 1.25 or
-  later, or on what its release and your controller ask for if that is more recent; the
+- Kubernetes 1.30 or later; with `gateway.enabled`, the Gateway API (`gateway.networking.k8s.io/v1`), on
+  what its release and your controller ask for if that is more recent; the
   Prometheus Operator's CRDs only with `monitoring.*`.
 - PostgreSQL 14 or later, prepared once with three roles and a schema.
 - An S3-compatible store and its bucket, for the registry. It must be read-after-write consistent,
@@ -41,6 +40,18 @@ What runs says its version and the commit it was built from:
 ```sh
 kubectl -n vauban exec deployment/vauban-serve -- vauban --version
 ```
+
+The images hold what they run and nothing else: no shell, no package manager. To look into a pod, attach the
+`-debug` image of the same tag, which adds a shell, `curl`, `dig` and `openssl`; the pod isn't restarted:
+
+```sh
+pod=$(kubectl -n vauban get pod -l app.kubernetes.io/component=serve -o name | head -1)
+image=$(kubectl -n vauban get "$pod" -o jsonpath='{.spec.containers[0].image}')
+kubectl -n vauban debug "$pod" -it --image="$image-debug" --target=serve --profile=restricted -- sh
+```
+
+A pod that doesn't stay up long enough can run its debug image instead: add `-debug` to
+`image.tag`.
 
 ## Installing
 
@@ -202,12 +213,13 @@ Carry in four things, from a machine that reaches the internet, then install by 
 [steps above](#installing) from what you carried. With
 [oras](https://oras.land) 1.5 or later, [cosign](https://github.com/sigstore/cosign) 3.1.7 or later and curl:
 
-**1. Gather,** signed in to the registry if it asks you to. The two images and the chart with their
-signatures, SBOMs and provenances, the root those signatures are checked against, and the advisories:
+**1. Gather,** signed in to the registry if it asks you to. The two images, the `-debug` one that fills a
+volume in step 3, and the chart, with their signatures, SBOMs and provenances, the root those signatures are
+checked against, and the advisories:
 
 ```sh
 VERSION=1.0.0-rc.1
-for artefact in vauban:$VERSION vauban-web:$VERSION charts/vauban:$VERSION; do
+for artefact in vauban:$VERSION vauban:$VERSION-debug vauban-web:$VERSION charts/vauban:$VERSION; do
   oras copy --include-referrers "ghcr.io/mongecorp/$artefact" --to-oci-layout "$artefact"
 done
 curl -fsSO "https://raw.githubusercontent.com/mongecorp/vauban/v$VERSION/scripts/release/trusted_root.json"
@@ -227,7 +239,7 @@ enforcement preview, then turn enforcement on:
 ```sh
 VERSION=1.0.0-rc.1
 REGISTRY=registry.example.com/mongecorp
-for artefact in vauban:$VERSION vauban-web:$VERSION charts/vauban:$VERSION; do
+for artefact in vauban:$VERSION vauban:$VERSION-debug vauban-web:$VERSION charts/vauban:$VERSION; do
   oras copy --include-referrers --from-oci-layout "$artefact" "$REGISTRY/$artefact"
   cosign verify --trusted-root trusted_root.json \
     --certificate-identity "https://github.com/mongecorp/vauban/.github/workflows/ci.yml@refs/tags/v$VERSION" \
@@ -243,8 +255,8 @@ kubectl -n vauban create secret docker-registry vauban-pull \
   --docker-server=registry.example.com --docker-username=… --docker-password=…
 ```
 
-Then give the advisories a volume, larger if you name more feeds than these four. A pod of Vauban's own image
-copies them. As `feeds.yaml`:
+Then give the advisories a volume, larger if you name more feeds than these four. A pod of Vauban's own image,
+in its `-debug` variant, copies them. As `feeds.yaml`:
 
 ```yaml
 apiVersion: v1
@@ -262,7 +274,7 @@ spec:
   imagePullSecrets: [{ name: vauban-pull }]
   containers:
     - name: feeds
-      image: registry.example.com/mongecorp/vauban:1.0.0-rc.1
+      image: registry.example.com/mongecorp/vauban:1.0.0-rc.1-debug
       command: [sleep, infinity]
       volumeMounts: [{ name: feeds, mountPath: /feeds }]
   volumes: [{ name: feeds, persistentVolumeClaim: { claimName: vauban-feeds } }]

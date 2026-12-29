@@ -59,8 +59,9 @@ spec:
             {{- include "vauban.containerSecurityContext" $ | nindent 12 }}
           resources:
             {{- toYaml $.Values.work.resources | nindent 12 }}
-          {{- if or $.Values.registry.upstreamCredentialsSecret.name $.Values.registry.npmUpstreamCredentialsSecret.name $.Values.registry.trustedRootConfigMap.name $.Values.outbound.certificateAuthorityConfigMap.name }}
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
             {{- if $.Values.registry.upstreamCredentialsSecret.name }}
             - name: upstream-credentials
               mountPath: /var/run/vauban/upstream
@@ -74,6 +75,8 @@ spec:
             {{- include "vauban.trustedRootMount" $ | nindent 12 }}
             {{- include "vauban.certificateAuthorityMount" $ | nindent 12 }}
       volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 1Gi }
         {{- with $.Values.registry.upstreamCredentialsSecret.name }}
         - name: upstream-credentials
           secret:
@@ -92,6 +95,5 @@ spec:
         {{- end }}
         {{- include "vauban.trustedRootVolume" $ | nindent 8 }}
         {{- include "vauban.certificateAuthorityVolume" $ | nindent 8 }}
-          {{- end }}
 {{- end }}
 {{- end }}

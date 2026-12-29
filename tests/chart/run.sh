@@ -197,18 +197,28 @@ expect "work scales out on the age of the oldest undelivered event" \
 expect "the autoscaler alone sets work's replicas" \
   'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .spec.replicas' null
 
+work_pod='select(.kind == "Deployment" and .metadata.name == "vauban-work") | .spec.template.spec'
+expect "work can write the copy of an RPM database it reads" \
+  "$work_pod | .containers[0].volumeMounts[] | select(.mountPath == \"/tmp\") | .name" tmp
+expect "even when nothing else is mounted" \
+  "$work_pod | .volumes[] | select(.name == \"tmp\") | .emptyDir.sizeLimit" 1Gi \
+  --set registry.upstreamCredentialsSecret.name= --set registry.npmUpstreamCredentialsSecret.name= \
+  --set registry.trustedRootConfigMap.name= --set outbound.certificateAuthorityConfigMap.name=
+
 serve_pod='select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.template.spec'
 web_pod='select(.kind == "Deployment" and .metadata.name == "vauban-web") | .spec.template.spec'
 expect "a stopping serve keeps answering while the ingress stops sending to it" \
-  "$serve_pod | .containers[0].lifecycle.preStop.exec.command | join(\" \")" "sleep 5"
+  "$serve_pod | .containers[0].lifecycle.preStop.sleep.seconds" 5
 expect "a stopping web keeps answering while the ingress stops sending to it" \
-  "$web_pod | .containers[0].lifecycle.preStop.exec.command | join(\" \")" "sleep 5"
+  "$web_pod | .containers[0].lifecycle.preStop.sleep.seconds" 5
 expect "the wait follows what an ingress needs to notice" \
-  "$serve_pod | .containers[0].lifecycle.preStop.exec.command | join(\" \")" "sleep 15" \
+  "$serve_pod | .containers[0].lifecycle.preStop.sleep.seconds" 15 \
   --set stopDelaySeconds=15
 expect "values kept from before the wait existed wait not at all" \
-  "$serve_pod | .containers[0].lifecycle.preStop.exec.command | join(\" \")" "sleep 0" \
+  "$serve_pod | .containers[0].lifecycle" null \
   --set stopDelaySeconds=null
+refuses "a cluster that cannot wait without a command in the image is refused" "requires kubeVersion: >=1.30.0-0" \
+  --kube-version 1.29.0
 expect "web is given the wait on top of its time to stop" "$web_pod | .terminationGracePeriodSeconds" 35
 expect "web's time to stop follows a longer wait" "$web_pod | .terminationGracePeriodSeconds" 60 \
   --set stopDelaySeconds=30
@@ -577,7 +587,8 @@ for checking in work maintain; do
     "private.json trusted_root.json" --set registry.trustedRootConfigMap.key=private.json
   expect "$checking keeps the root built in unless a ConfigMap is named" \
     "$(env "${!checking}" VAUBAN_TRUSTED_ROOT) | .name" "" --set registry.trustedRootConfigMap.name=
-  expect "$checking mounts nothing when it needs nothing" "${!checking} | .volumes" null \
+  expect "$checking mounts nothing of the operator's when it needs nothing" \
+    "${!checking} | .volumes[] | select(has(\"emptyDir\") | not) | .name" "" \
     --set registry.trustedRootConfigMap.name= --set registry.npmUpstreamCredentialsSecret.name= \
     --set registry.upstreamCredentialsSecret.name= \
     --set-json 'maintain.advisories.feeds=[]'

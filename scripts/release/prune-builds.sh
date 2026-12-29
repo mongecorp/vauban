@@ -52,7 +52,7 @@ for package in charts/vauban:0 vauban:1 vauban-web:1; do
     images=()
     for chart in "${charts[@]}"; do
       image=$(helm show chart "oci://$registry/$name" --version "$chart" | sed -n 's/^appVersion: //p')
-      images+=("$image")
+      images+=("$image" "$image-debug")
     done
   else
     kept=("${images[@]}")

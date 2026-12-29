@@ -15,10 +15,10 @@ host='(mirror\.gcr|gcr|ghcr|quay|docker)\.io'
 pinned="^[a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$"
 
 listed() { sed -n 's/^    image: //p' deploy/ci/compose.yaml deploy/local/compose.yaml; }
-# Whatever a Dockerfile builds from, but the stages it names itself.
+# Whatever a Dockerfile builds from, but nothing at all and the stages it names itself.
 bases() {
   awk 'FNR == 1 { split("", stages) } $1 == "FROM" { image = $2 ~ /^--/ ? $3 : $2
-    if (!(image in stages)) print image; if ($(NF - 1) == "AS") stages[$NF] }' Dockerfile web/Dockerfile
+    if (image != "scratch" && !(image in stages)) print image; if ($(NF - 1) == "AS") stages[$NF] }' Dockerfile web/Dockerfile
 }
 # As Dependabot names an image: without its registry, tag and digest.
 image_names() { sed -E 's/^[^/]+\///; s/[:@].*//' | sort -u; }

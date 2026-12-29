@@ -521,7 +521,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                     [isGranting]="page.isGranting()"
                     (consider)="page.consider($event)"
                     (grant)="waive($event)"
-                    (change)="page.change()"
+                    (edited)="page.change()"
                   />
                 }
                 <p role="status">

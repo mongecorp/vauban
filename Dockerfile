@@ -1,9 +1,9 @@
 # ── the binary ──────────────────────────────────────────────────────────────────────────────
 # Keep in step with rust-toolchain.toml.
-FROM mirror.gcr.io/library/rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS chef
+FROM mirror.gcr.io/library/rust:1.100.1-alpine@sha256:1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32 AS chef
 WORKDIR /src
 COPY rust-toolchain.toml ./
-RUN cargo install cargo-chef --locked --version 0.1.78
+RUN cargo install cargo-chef@0.1.78 cargo-auditable@0.7.8 --locked
 
 FROM chef AS planner
 COPY Cargo.toml Cargo.lock ./
@@ -22,10 +22,13 @@ COPY migrations/ migrations/
 COPY .sqlx/ .sqlx/
 ARG VERSION
 ARG COMMIT
-RUN VAUBAN_BUILD="${VERSION:+${VERSION} (commit ${COMMIT})}" cargo build --release --locked --bin vauban
+RUN VAUBAN_BUILD="${VERSION:+${VERSION} (commit ${COMMIT})}" cargo auditable build --release --locked --bin vauban
 
-# ── the image ───────────────────────────────────────────────────────────────────────────────
-FROM mirror.gcr.io/library/debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS runtime
+# What the binary reads of a system: whom to trust, and where to write.
+RUN install -D -m 644 -t /parts/etc/ssl/certs /etc/ssl/certs/ca-certificates.crt && install -d -m 1777 /parts/tmp
+
+# ── the image: the static binary, and nothing to run a command with ───────────────────────────
+FROM scratch AS production
 
 ARG VERSION
 ARG COMMIT
@@ -34,18 +37,25 @@ LABEL org.opencontainers.image.source="https://github.com/mongecorp/vauban" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}"
 
-RUN apt-get update \
- && apt-get install --no-install-recommends -y ca-certificates \
- && rm -rf /var/lib/apt/lists/*
-
-RUN useradd --system --uid 65532 --user-group --no-create-home --shell /usr/sbin/nologin vauban
-
+COPY --from=build /parts /
 COPY --from=build /src/target/release/vauban /usr/local/bin/vauban
 
-ENV VAUBAN_LISTEN=0.0.0.0:8080
+ENV PATH=/usr/local/bin VAUBAN_LISTEN=0.0.0.0:8080
 
 USER 65532:65532
 EXPOSE 8080
 
 ENTRYPOINT ["/usr/local/bin/vauban"]
 CMD ["serve"]
+
+# ── the same, with a shell and tools to look into a pod ───────────────────────────────────────
+FROM mirror.gcr.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS tools
+ARG COMMIT
+RUN apk upgrade --no-cache && apk add --no-cache bind-tools curl openssl
+
+FROM production AS debug
+COPY --from=tools / /
+ENV PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# What is built when no target is named.
+FROM production

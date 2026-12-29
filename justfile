@@ -324,6 +324,10 @@ web-check image:
     for _ in $(seq 30); do curl -fs "http://127.0.0.1:$port/" >/dev/null && break; sleep 0.5; done
     ./tests/web/run.sh "http://127.0.0.1:$port"
 
+# An image that holds nothing to run a command with: no shell, no package manager.
+bare-check image:
+    ./tests/bare/run.sh "{{ image }}"
+
 # ── release ───────────────────────────────────────────────────────────
 # Every image the build and the gates pull, pinned where Dependabot bumps it.
 images-test:
@@ -336,12 +340,15 @@ candidates:
     set -euo pipefail
     for image in vauban:. vauban-web:web; do
       name="${image%%:*}"
-      docker buildx build --load --tag "$name:candidate" --build-context contract=contract/ts \
-        --cache-from "type=gha,scope=$name" "${image#*:}"
+      for target in production debug; do
+        docker buildx build --load --target "$target" --tag "$name:candidate-$target" \
+          --build-context contract=contract/ts --cache-from "type=gha,scope=$name" "${image#*:}"
+      done
+      {{ just_executable() }} bare-check "$name:candidate-production"
     done
-    {{ just_executable() }} web-check vauban-web:candidate
-    {{ just_executable() }} scenarios vauban-web:candidate vauban:candidate
-    {{ just_executable() }} try-check vauban-web:candidate vauban:candidate
+    {{ just_executable() }} web-check vauban-web:candidate-production
+    {{ just_executable() }} scenarios vauban-web:candidate-production vauban:candidate-production
+    {{ just_executable() }} try-check vauban-web:candidate-debug vauban:candidate-debug
 
 # Refuses a commit after a release whose chart would sort below it, or whose contract is compared with an older one.
 newer-than-released:

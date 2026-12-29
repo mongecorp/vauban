@@ -33,6 +33,7 @@ spec:
   template:
     metadata: { labels: { app: edge } }
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: edge
           image: WEB_IMAGE

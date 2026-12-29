@@ -56,6 +56,9 @@ never_asked() { ! asked "$1"; }
 prints() { grep -qE -- "$1" "$MACHINE/out"; }
 applied() { grep -qE -- "$1" "$MACHINE/applied"; }
 leaves_nothing_to_fill() { [[ -s $MACHINE/applied ]] && ! grep -E '[A-Z]+_(IMAGE|CHECKSUM)' "$MACHINE/applied"; }
+gives_no_pod_a_token() {
+  [[ $(grep -c '^kind: Deployment$' "$MACHINE/applied") == $(grep -c '^      automountServiceAccountToken: false$' "$MACHINE/applied") ]]
+}
 names_its_own_cluster_alone() { ! grep -vE '^(minikube --profile|helm --kube-context) vauban-local ' "$MACHINE/asked"; }
 signs_in_as_its_own_cluster() { ! grep -E ' kubectl -- ' "$MACHINE/asked" | grep -qvE ' kubectl -- --context vauban-local '; }
 
@@ -65,6 +68,7 @@ expect "by starting it" asked ' start --driver=docker '
 expect "without changing the cluster kubectl talks to" asked ' start .*--keep-context'
 expect "on this machine's loopback alone" asked ' start .*--ports=127\.0\.0\.1:8280:30080$'
 expect "with every image named" leaves_nothing_to_fill
+expect "and no pod given a token for the cluster" gives_no_pod_a_token
 expect "and the password to sign in with printed" prints 'as operator, with the password a password$'
 expect "and Grafana beside it" applied '^metadata: \{ name: grafana \}'
 expect "with the dashboard of the chart" asked '^helm .* --values deploy/minikube/telemetry-values.yaml '
