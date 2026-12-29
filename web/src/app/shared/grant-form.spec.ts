@@ -214,6 +214,17 @@ describe('GrantForm', () => {
     await fixture.whenStable();
   }
 
+  it('says the reviewed waiver no longer stands once a field is edited', async () => {
+    const consequence = { waiver: WAIVER, covers: [], suppressedFindings: 0 };
+    const fixture = await justified({ consequence });
+    const edited = vi.fn();
+    fixture.componentInstance.edited.subscribe(edited);
+
+    expiry(fixture).dispatchEvent(new Event('change', { bubbles: true }));
+
+    expect(edited).toHaveBeenCalledOnce();
+  });
+
   it('says with the expiry the latest day a waiver may last to, before one is chosen', async () => {
     const fixture = await justified({});
 

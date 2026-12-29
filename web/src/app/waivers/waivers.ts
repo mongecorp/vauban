@@ -97,7 +97,7 @@ type WaiverView = components['schemas']['WaiverView'];
               [isGranting]="register.isGranting()"
               (consider)="register.consider(kept.affordances.consequence, $event)"
               (grant)="grant(kept.affordances.grant, $event)"
-              (change)="register.change()"
+              (edited)="register.change()"
             />
           } @else {
             <p class="text-muted-foreground text-sm" i18n>
