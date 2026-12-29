@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Moves `1.0`, `1` and `latest` onto a final version's images, each where no later version of its line is tagged.
+# Moves `1.0`, `1` and `latest` onto a final version's images, and their `-debug` onto its debug ones, each where no later version of its line is tagged.
 # Usage: move-tags.sh <version>
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -16,7 +16,10 @@ done
 ((${#moved[@]})) || exit 0
 for name in vauban vauban-web; do
   image="$registry/$name"
-  digest=$(digest_of "$image:$version")
-  docker buildx imagetools create "${moved[@]/#/--tag=$image:}" "$image@$digest"
-  for line in "${moved[@]}"; do "$release/served.sh" "$image:$line" "$digest"; done
+  for variant in "" -debug; do
+    digest=$(digest_of "$image:$version$variant")
+    lines=("${moved[@]/%/$variant}")
+    docker buildx imagetools create "${lines[@]/#/--tag=$image:}" "$image@$digest"
+    for line in "${lines[@]}"; do "$release/served.sh" "$image:$line" "$digest"; done
+  done
 done

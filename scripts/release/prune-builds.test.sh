@@ -54,6 +54,7 @@ for build in $(seq 1 14); do
   name=1.1.0-main; (( build % 2 )) || name=1.1.0-rc.1.main
   artefact charts/vauban "chart${build}" "$((40 - build)) days" "${name}.${build}"
   artefact vauban "image${build}" "$((40 - build)) days" "sha-${build}"
+  artefact vauban "debug${build}" "$((40 - build)) days" "sha-${build}-debug"
 done
 artefact charts/vauban recent "3 days" 1.1.0-main.0
 artefact vauban recent "3 days" sha-0
@@ -82,13 +83,15 @@ charts=charts%2Fvauban
 
 prune
 expect "nothing is deleted unless asked" nothing_deleted
-expect "what would be is counted" grep -q "vauban: 17 of 77 versions" "${WORK}/said"
+expect "what would be is counted" grep -q "vauban: 33 of 133 versions" "${WORK}/said"
 
 prune true
 expect "an old chart of main goes, signatures included" gone "${charts}" chart4
 expect "and the image it installs" gone vauban image4
+expect "with its debug image" gone vauban debug4
 expect "the ten newest charts stay, however old" kept "${charts}" chart5
 expect "and the images they install" kept vauban image5
+expect "with the debug image of each" kept vauban debug5
 expect "a build of this week stays" kept "${charts}" recent
 expect "and its image" kept vauban recent
 expect "an image outlives its chart by a day" kept vauban next-day

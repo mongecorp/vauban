@@ -35,12 +35,14 @@ called() { grep -qE -- "$1" "${DOCKER_CALLS}"; }
 never_called() { ! called "$1"; }
 
 expect "vauban is built and pushed under the release tag" \
-  called '^docker buildx build --push --tag registry\.test/vauban:sha-test .* \.$'
+  called '^docker buildx build --push --target production --tag registry\.test/vauban:sha-test .* \.$'
 expect "vauban-web is built and pushed under the release tag" \
-  called '^docker buildx build --push --tag registry\.test/vauban-web:sha-test .* web$'
+  called '^docker buildx build --push --target production --tag registry\.test/vauban-web:sha-test .* web$'
+expect "each has its debug image beside it, under the same tag" \
+  test "$(grep -cE -- '--push --target debug --tag registry\.test/vauban(-web)?:sha-test-debug ' "${DOCKER_CALLS}")" = 2
 commit="$(git rev-parse HEAD)"
 expect "each image is told its version and its commit" test "$(grep -cE -- \
-  "--build-arg VERSION=1\.2\.3-main\.4 --build-arg COMMIT=${commit} " "${DOCKER_CALLS}")" = 2
+  "--build-arg VERSION=1\.2\.3-main\.4 --build-arg COMMIT=${commit} " "${DOCKER_CALLS}")" = 4
 expect "no candidate is copied" never_called '(:candidate|imagetools create)'
 expect "no registry cache is read or written" never_called 'type=registry'
 expect "the cache is the Actions cache, scoped per image" \
@@ -53,20 +55,20 @@ candidates() {
 line_of() { grep -nE -- "$1" "${DOCKER_CALLS}" | head -1 | cut -d: -f1; }
 runs_what_it_built() {
   local built run
-  built="$(line_of '^docker buildx build --load --tag vauban-web:candidate .* web$')"
-  run="$(line_of '^docker run .*vauban-web:candidate$')"
+  built="$(line_of '^docker buildx build --load --target production --tag vauban-web:candidate-production .* web$')"
+  run="$(line_of '^docker run .*vauban-web:candidate-production$')"
   [[ -n "${built}" && -n "${run}" ]] && (( built < run ))
 }
 
 candidates
 expect "a candidate is run once it is built from this tree" runs_what_it_built
 expect "the backend's candidate is built from this tree" \
-  called '^docker buildx build --load --tag vauban:candidate .* \.$'
+  called '^docker buildx build --load --target production --tag vauban:candidate-production .* \.$'
 expect "no candidate reaches a registry" never_called '(--push|registry\.test|^docker push)'
 expect "a candidate is built from main's cache" called '--cache-from type=gha,scope=vauban-web '
 expect "and writes to none" never_called '--cache-to'
 
-export UNBUILDABLE=vauban-web:candidate
+export UNBUILDABLE=vauban-web:candidate-production
 candidates
 expect "one that does not build is never run from an earlier build" never_called '^docker run '
 
