@@ -832,6 +832,52 @@ async fn foreseeing_a_promotion_refused_for_unknown_components_says_to_ask_later
     );
 }
 
+/// No signed SBOM when first asked for one, one naming what the artefact holds since.
+struct SuppliedMeanwhile {
+    asked: AtomicUsize,
+    since: StandsIn,
+}
+
+impl SignedSupply for SuppliedMeanwhile {
+    async fn stand_in(
+        &self,
+        digest: &Digest,
+        authority: Uuid,
+        claiming: Claiming,
+    ) -> Result<Option<StandIn>, SignedSupplyError> {
+        if self.asked.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Ok(None);
+        }
+        (&self.since).stand_in(digest, authority, claiming).await
+    }
+}
+
+#[tokio::test]
+async fn an_artefact_is_not_refused_for_its_components_once_its_signed_sbom_was_read_while_it_was_judged()
+ {
+    let cache = Cache::default();
+    let judging = uncomposed_with_an_unread_referrer(&cache, only(Rule::ComponentsKnown));
+    let judging = ArtefactJudging {
+        keys: judging.keys,
+        cache: judging.cache,
+        compositions: judging.compositions,
+        awaited: judging.awaited,
+        findings: judging.findings,
+        advisory_set: judging.advisory_set,
+        policies: judging.policies,
+        waivers: judging.waivers,
+        provenance: judging.provenance,
+        supply: SuppliedMeanwhile {
+            asked: AtomicUsize::new(0),
+            since: StandsIn::holding(vec![]),
+        },
+    };
+
+    let verdict = judged_on(judging).await;
+
+    assert_eq!(refusing_rule(&verdict), None, "{verdict:?}");
+}
+
 #[tokio::test]
 async fn an_artefact_refused_under_a_rule_reading_no_sbom_is_refused_while_what_refers_to_it_is_unread()
  {
