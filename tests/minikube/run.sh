@@ -27,7 +27,10 @@ cat > "$WORK/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 [[ "$1 $2" != "image inspect" ]] || echo "sha256:an-image"
 STUB
-printf '#!/usr/bin/env bash\n' > "$WORK/bin/curl"
+cat > "$WORK/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+[[ $* != *" --data @- "* ]] || cat >>"$MACHINE/sent"
+STUB
 chmod +x "$WORK"/bin/*
 
 failures=0
@@ -66,6 +69,10 @@ expect "a running install is brought up to this tree" ran up --set serve.replica
 expect "without starting minikube again" never_asked ' start '
 expect "keeping its passwords and keys" never_asked 'create secret'
 expect "with the settings given to Helm" asked '^helm .* --set serve.replicas=4 '
+
+machine running deployed
+ran soak 0 >/dev/null || true
+expect "a soak's token bears a name of its own, as no name is given twice" grep -qE '"name": "soak-[0-9]+"' "$MACHINE/sent"
 
 machine running deployed
 expect "an install is taken down" ran down

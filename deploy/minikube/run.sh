@@ -117,7 +117,7 @@ soak() {
   session=$(mktemp)
   local asked=(curl -fsS -b "$session" -c "$session" -H "Origin: $address" -H 'Content-Type: application/json' --data @-)
   jq -n --arg password "$(password)" '{name: "operator", $password}' | "${asked[@]}" -o /dev/null "$address/api/session"
-  VAUBAN_SOAK_TOKEN=$(jq -n '{name: "soak", expiresInDays: 1}' | "${asked[@]}" "$address/api/tokens" | jq -r .secret)
+  VAUBAN_SOAK_TOKEN=$(jq -n --arg name "soak-$(date +%s)" '{$name, expiresInDays: 1}' | "${asked[@]}" "$address/api/tokens" | jq -r .secret)
   rm -f "$session"
   export VAUBAN_SOAK_TOKEN VAUBAN_SOAK_PRINCIPAL=operator
   export profile
