@@ -45,7 +45,7 @@ install_release actionlint \
 
 sudo chmod -R g+w /usr/local/cargo/registry
 mkdir -p ~/.docker ~/.kube
-npm install --global likec4
+npm install --global --ignore-scripts likec4
 
 # CI: a node_modules the host installed is replaced without a prompt nobody could answer here.
 (cd web && CI=true pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium)
