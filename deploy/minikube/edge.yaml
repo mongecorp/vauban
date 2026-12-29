@@ -1,11 +1,11 @@
-# The one address in front of serve and web, on this machine's loopback alone.
+# The one address in front of serve and web, at the port minikube publishes on this machine's loopback.
 apiVersion: v1
 kind: ConfigMap
 metadata: { name: edge }
 data:
   edge.conf: |
     server {
-        listen 127.0.0.1:EDGE_PORT;
+        listen 8080;
         proxy_set_header Host $http_host;
         proxy_buffering off;
         proxy_request_buffering off;
@@ -27,14 +27,20 @@ spec:
   template:
     metadata: { labels: { app: edge } }
     spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
       containers:
         - name: edge
           image: WEB_IMAGE
           imagePullPolicy: Never
           readinessProbe:
-            httpGet: { host: 127.0.0.1, port: EDGE_PORT, path: /api }
+            httpGet: { port: 8080, path: /api }
             periodSeconds: 2
           volumeMounts: [{ name: configuration, mountPath: /etc/nginx/conf.d }]
       volumes: [{ name: configuration, configMap: { name: edge } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: edge }
+spec:
+  type: NodePort
+  selector: { app: edge }
+  ports: [{ port: 80, targetPort: 8080, nodePort: 30080 }]

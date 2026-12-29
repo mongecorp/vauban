@@ -1,4 +1,4 @@
-# Over the chart's first-install example: the images `just microk8s-up` imports, and services.yaml's store.
+# Over the chart's first-install example: the images `just minikube-up` loads, and services.yaml's store.
 image:
   registry: localhost
   pullPolicy: Never

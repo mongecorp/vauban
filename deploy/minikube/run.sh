@@ -1,21 +1,18 @@
 #!/usr/bin/env bash
-# This tree on a MicroK8s of this machine, installed and started if it is not, for QA and load by hand.
+# This tree on a minikube of its own, started if it is not, for QA and load by hand.
 # Usage: run.sh up [helm arguments] | down | soak <seconds> [clients]
-#   VAUBAN_PORT   the port of this machine it answers on, 8280 by default; localhost alone reaches it
+#   VAUBAN_PORT   the port of this machine it answers on, 8280 by default; it is set when the minikube is made
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-namespace=vauban-local
+profile=vauban-local
 port=${VAUBAN_PORT:-8280}
 address="http://localhost:$port"
 
-# Without root where this session may read the cluster's credentials, through sudo elsewhere.
-in_cluster() {
-  if [[ -r /var/snap/microk8s/current/credentials/client.config ]]; then command microk8s "$@"; else sudo microk8s "$@"; fi
-}
-kubectl() { in_cluster kubectl "$@"; }
-k() { kubectl --namespace "$namespace" "$@"; }
+in_minikube() { minikube --profile "$profile" "$@"; }
+kubectl() { in_minikube kubectl -- --context "$profile" "$@"; }
+k() { kubectl --namespace vauban "$@"; }
 
 require() {
   local tool
@@ -24,20 +21,10 @@ require() {
   done
 }
 
-start_cluster() {
-  if ! command -v microk8s >/dev/null; then
-    echo "→ installing MicroK8s"
-    sudo snap install microk8s --classic
-  fi
-  if [[ $(in_cluster status || true) != "microk8s is running"* ]]; then
-    echo "→ starting MicroK8s"
-    sudo microk8s start
-  fi
-  in_cluster status --wait-ready --timeout 300 >/dev/null
-  local addon
-  for addon in dns hostpath-storage; do
-    [[ $(in_cluster status --addon "$addon") == enabled ]] || sudo microk8s enable "$addon"
-  done
+start_minikube() {
+  in_minikube status >/dev/null 2>&1 && return
+  echo "→ starting minikube"
+  in_minikube start --driver=docker --keep-context --ports="127.0.0.1:$port:30080"
 }
 
 build_images() {
@@ -50,13 +37,13 @@ build_images() {
   tag=$(docker image inspect --format '{{.Id}}' localhost/vauban:built localhost/vauban-web:built | sha256sum | cut -c1-12)
 }
 
-import_images() {
+load_images() {
   local name held
-  held=$(in_cluster ctr image ls -q)
+  held=$(in_minikube image ls)
   for name in vauban vauban-web; do
     grep -qxF "localhost/$name:$tag" <<<"$held" && continue
     docker tag "localhost/$name:built" "localhost/$name:$tag"
-    docker save "localhost/$name:$tag" | in_cluster ctr image import - >/dev/null
+    in_minikube image load "localhost/$name:$tag"
     docker rmi "localhost/$name:$tag" >/dev/null
   done
 }
@@ -84,23 +71,23 @@ configmap() {
   k create configmap "$1" --from-file="$2" --dry-run=client --output yaml | k apply --filename -
 }
 
-# A manifest of this directory, with the images and the port it leaves out.
+# A manifest of this directory, with the images it leaves out.
 apply() {
   sed -e "s|POSTGRES_IMAGE|$(just image postgres)|" -e "s|GARAGE_IMAGE|$(just image garage)|" \
-    -e "s|WEB_IMAGE|localhost/vauban-web:$tag|" -e "s|EDGE_PORT|$port|" "deploy/microk8s/$1" | k apply --filename -
+    -e "s|WEB_IMAGE|localhost/vauban-web:$tag|" "deploy/minikube/$1" | k apply --filename -
 }
 
 password() { k get secret vauban-bootstrap --output jsonpath='{.data.password}' | base64 -d; }
 
 up() {
-  require snap docker just openssl curl
-  start_cluster
+  require minikube docker helm just openssl curl
+  start_minikube
   echo "→ building the images; the first time takes about ten minutes"
   build_images
-  import_images
+  load_images
 
   echo "→ PostgreSQL and Garage"
-  kubectl get namespace "$namespace" >/dev/null 2>&1 || kubectl create namespace "$namespace"
+  kubectl get namespace vauban >/dev/null 2>&1 || kubectl create namespace vauban
   create_secrets
   configmap postgres-roles deploy/local/initdb/01-roles.sql
   configmap garage deploy/local/garage.toml
@@ -109,8 +96,8 @@ up() {
   k rollout status deployment/garage --timeout=5m
 
   echo "→ Vauban"
-  in_cluster helm3 upgrade --install vauban deploy/chart/vauban --namespace "$namespace" \
-    --values deploy/chart/vauban/examples/first-install.yaml --values deploy/microk8s/values.yaml \
+  helm --kube-context "$profile" upgrade --install vauban deploy/chart/vauban --namespace vauban \
+    --values deploy/chart/vauban/examples/first-install.yaml --values deploy/minikube/values.yaml \
     --set image.tag="$tag" "$@" --wait --timeout 10m >/dev/null ||
     { k get pods; k logs job/vauban-migrate --tail=30 || true; exit 1; }
   apply edge.yaml
@@ -122,7 +109,7 @@ up() {
   echo "The first advisories take a few minutes: until job/first-advisories ends, nothing is found."
 }
 
-down() { kubectl delete namespace "$namespace" --ignore-not-found; }
+down() { in_minikube delete; }
 
 soak() {
   local seconds=${1:?how many seconds to soak for} clients=${2:-1} session failures=0 soaking=() client
@@ -133,9 +120,10 @@ soak() {
   VAUBAN_SOAK_TOKEN=$(jq -n '{name: "soak", expiresInDays: 1}' | "${asked[@]}" "$address/api/tokens" | jq -r .secret)
   rm -f "$session"
   export VAUBAN_SOAK_TOKEN VAUBAN_SOAK_PRINCIPAL=operator
-  export -f in_cluster kubectl
+  export profile
+  export -f in_minikube kubectl
   for ((client = 1; client <= clients; client++)); do
-    ./tests/soak/run.sh "$address" "$seconds" "$namespace" &
+    ./tests/soak/run.sh "$address" "$seconds" vauban &
     soaking+=($!)
   done
   for client in "${soaking[@]}"; do wait "$client" || failures=$((failures + 1)); done
