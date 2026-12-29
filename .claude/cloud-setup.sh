@@ -19,36 +19,36 @@ BIN=/usr/local/bin
 GITHUB=https://github.com
 
 if ! command -v rustup >/dev/null; then
-  curl -sSfL https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init -o /tmp/rustup-init
+  curl --proto '=https' -sSfL https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init -o /tmp/rustup-init
   chmod +x /tmp/rustup-init
   /tmp/rustup-init -y --no-modify-path --default-toolchain none
   export PATH="$HOME/.cargo/bin:$PATH"
 fi
 rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt,clippy
 
-curl -sSfL "$GITHUB/cargo-bins/cargo-binstall/releases/latest/download/cargo-binstall-x86_64-unknown-linux-musl.tgz" \
+curl --proto '=https' -sSfL "$GITHUB/cargo-bins/cargo-binstall/releases/latest/download/cargo-binstall-x86_64-unknown-linux-musl.tgz" \
   | tar -xz -C "$BIN" cargo-binstall
 cargo binstall --no-confirm --install-path "$BIN" just cargo-deny cargo-shear cargo-watch "sqlx-cli@$SQLX_CLI"
 
-curl -sSfL "$GITHUB/oasdiff/oasdiff/releases/download/v$OASDIFF/oasdiff_${OASDIFF}_linux_amd64.tar.gz" \
+curl --proto '=https' -sSfL "$GITHUB/oasdiff/oasdiff/releases/download/v$OASDIFF/oasdiff_${OASDIFF}_linux_amd64.tar.gz" \
   | tar -xz -C "$BIN" oasdiff
-curl -sSfL "$GITHUB/gitleaks/gitleaks/releases/download/v$GITLEAKS/gitleaks_${GITLEAKS}_linux_x64.tar.gz" \
+curl --proto '=https' -sSfL "$GITHUB/gitleaks/gitleaks/releases/download/v$GITLEAKS/gitleaks_${GITLEAKS}_linux_x64.tar.gz" \
   | tar -xz -C "$BIN" gitleaks
 
-curl -sSfL -o /tmp/actionlint.tar.gz \
+curl --proto '=https' -sSfL -o /tmp/actionlint.tar.gz \
   "$GITHUB/rhysd/actionlint/releases/download/v$ACTIONLINT/actionlint_${ACTIONLINT}_linux_amd64.tar.gz"
 echo "$ACTIONLINT_SHA256  /tmp/actionlint.tar.gz" | sha256sum --check --strict
 tar -xzf /tmp/actionlint.tar.gz -C "$BIN" actionlint
 
-curl -sSfL -o /tmp/zizmor.whl "$ZIZMOR_WHEEL"
+curl --proto '=https' -sSfL -o /tmp/zizmor.whl "$ZIZMOR_WHEEL"
 echo "$ZIZMOR_SHA256  /tmp/zizmor.whl" | sha256sum --check --strict
 unzip -p /tmp/zizmor.whl "zizmor-$ZIZMOR.data/scripts/zizmor" > "$BIN/zizmor"
 chmod 755 "$BIN/zizmor"
 
-curl -sSfL "https://get.helm.sh/helm-v$HELM-linux-amd64.tar.gz" | tar -xz -C "$BIN" --strip-components=1 linux-amd64/helm ||
+curl --proto '=https' -sSfL "https://get.helm.sh/helm-v$HELM-linux-amd64.tar.gz" | tar -xz -C "$BIN" --strip-components=1 linux-amd64/helm ||
   echo "helm's download failed: allow get.helm.sh"
 
-npm install --global "pnpm@$PNPM"
+npm install --global --ignore-scripts "pnpm@$PNPM"
 
 if repo=$(git rev-parse --show-toplevel 2>/dev/null) && [[ -f $repo/web/package.json ]]; then
   git -C "$repo" config core.hooksPath .githooks

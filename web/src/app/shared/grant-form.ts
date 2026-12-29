@@ -65,7 +65,7 @@ const EXPIRY_REFUSED = [
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <form [formRoot]="grantForm" class="flex flex-col gap-4">
+    <form [formRoot]="grantForm" (change)="edited.emit()" class="flex flex-col gap-4">
       @if (!prefill()) {
         <hlm-field>
           <label hlmFieldLabel for="waiver-repository" i18n>Repository (required)</label>
@@ -101,7 +101,7 @@ const EXPIRY_REFUSED = [
               id="waiver-breadth-finding"
               name="waiver-breadth"
               [checked]="breadth() === 'finding'"
-              (change)="widen('finding')"
+              (change)="breadth.set('finding')"
             />
             <label for="waiver-breadth-finding" i18n>This finding only</label>
           </div>
@@ -111,7 +111,7 @@ const EXPIRY_REFUSED = [
               id="waiver-breadth-artefact"
               name="waiver-breadth"
               [checked]="breadth() === 'artefact'"
-              (change)="widen('artefact')"
+              (change)="breadth.set('artefact')"
             />
             <label for="waiver-breadth-artefact" i18n
               >Every finding of this advisory in the artefact</label
@@ -272,8 +272,8 @@ export class GrantForm {
 
   public readonly consider = output<ConsiderWaiver>();
   public readonly grant = output<GrantWaiver>();
-  /** The considered waiver no longer stands: the person changes it. */
-  public readonly change = output<void>();
+  /** The considered waiver no longer stands: the person edits it. */
+  public readonly edited = output<void>();
 
   protected readonly whyMandatory = WHY_MANDATORY;
   protected readonly breadth = signal<Breadth>('finding');
@@ -358,13 +358,8 @@ export class GrantForm {
   }
 
   protected changed() {
-    this.change.emit();
+    this.edited.emit();
     afterNextRender(() => this.reviewButton()?.nativeElement.focus(), { injector: this.injector });
-  }
-
-  protected widen(breadth: Breadth) {
-    this.breadth.set(breadth);
-    this.change.emit();
   }
 
   /** What the waiver would reach: its advisory, for which components, in which repository. */

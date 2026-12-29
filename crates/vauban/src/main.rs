@@ -8,6 +8,7 @@ use clap::Parser;
 mod connections;
 mod contexts;
 mod database_pool;
+mod dependency_checks;
 mod frame;
 mod home;
 mod maintain;

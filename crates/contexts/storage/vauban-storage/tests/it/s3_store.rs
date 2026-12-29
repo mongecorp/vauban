@@ -1,10 +1,12 @@
 //! Runs against the S3-compatible store `just up` starts (Garage); override with VAUBAN_TEST_S3_*.
 
+use std::sync::Arc;
+
 use crate::support;
 use crate::upload_support;
 
 use vauban_storage::contract::BlobStore;
-use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings, Unreachable};
+use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings, StoreRequests, Unreachable};
 
 fn setting(name: &str, development_default: &str) -> String {
     std::env::var(format!("VAUBAN_TEST_S3_{name}"))
@@ -84,4 +86,39 @@ async fn names_an_endpoint_nothing_answers_at_as_unavailable() {
         matches!(reached, Err(Unreachable::Unavailable(_))),
         "{reached:?}"
     );
+}
+
+/// How many of the reads a store at `settings` was asked failed, and how many there were.
+async fn counted_reads(settings: S3Settings) -> (f64, f64) {
+    let requests = Arc::new(StoreRequests::default());
+    let store = S3BlobStore::counting_in(requests.clone(), settings);
+    let _ = store.exists(&support::blob(1).0).await;
+    let samples = requests.samples();
+    let text = vauban_telemetry::prometheus_text(&samples);
+    let value_of = |series: &str| -> f64 {
+        let line = text.lines().find_map(|line| line.strip_prefix(series));
+        line.expect("an exported series").trim().parse().unwrap()
+    };
+    (
+        value_of(r#"vauban_store_requests_failed_total{operation="read"}"#),
+        value_of(r#"vauban_store_request_duration_seconds_count{operation="read"}"#),
+    )
+}
+
+#[tokio::test]
+async fn counts_asking_for_a_blob_the_store_lacks_as_answered() {
+    let missing = S3Settings {
+        bucket: format!("missing-{}", std::process::id()),
+        ..settings()
+    };
+    assert_eq!(counted_reads(missing).await, (0.0, 1.0));
+}
+
+#[tokio::test]
+async fn counts_a_request_nothing_answers_as_failed() {
+    let silent = S3Settings {
+        endpoint: "http://127.0.0.1:1".to_owned(),
+        ..settings()
+    };
+    assert_eq!(counted_reads(silent).await, (1.0, 1.0));
 }

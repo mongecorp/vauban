@@ -1,6 +1,7 @@
 //! The S3-compatible durable store: the system of record in production.
 
 use std::fmt;
+use std::sync::Arc;
 
 use aws_sdk_s3::Client;
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
@@ -13,7 +14,10 @@ use crate::contract::Digest;
 use crate::contract::{Blob, BlobStore, BlobStoreError, Stored};
 use crate::domain::ContentVerifier;
 
+mod requests;
 mod uploads;
+
+pub use requests::StoreRequests;
 
 /// Above S3's 5 MiB minimum for every multipart part but the last.
 const PART_SIZE: usize = 8 * 1024 * 1024;
@@ -56,6 +60,11 @@ pub enum Unreachable {
 
 impl S3BlobStore {
     pub fn connect(settings: S3Settings) -> Self {
+        Self::counting_in(Arc::default(), settings)
+    }
+
+    /// The same, counting what it asks in `requests`.
+    pub fn counting_in(requests: Arc<StoreRequests>, settings: S3Settings) -> Self {
         let credentials = Credentials::new(
             settings.access_key_id,
             settings.secret_access_key,
@@ -69,6 +78,7 @@ impl S3BlobStore {
             .region(Region::new(settings.region))
             .credentials_provider(credentials)
             .force_path_style(true)
+            .interceptor(requests::Counting(requests))
             .build();
         Self {
             client: Client::from_conf(config),

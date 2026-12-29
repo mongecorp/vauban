@@ -163,6 +163,7 @@ scripts/                 what only CI runs, called by its workflows: ci/ for its
 releases/                the notes of each release, written before its tag
 deny.toml                the licence boundary, as cargo-deny reads it
 osv-scanner.toml         the advisories deny.toml accepts, as OSV scanners read them; web/ has its own
+.sonarcloud.properties   what SonarQube Cloud reads as code, reads as tests, and leaves out
 .sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
 rust-toolchain.toml      the pinned toolchain — one version, local and CI
 .claude/cloud-setup.sh   the tools a Claude Code cloud session needs, as its environment's setup script
@@ -205,13 +206,18 @@ Inside a crate, from the source — `cargo test -p vauban-architecture`:
 ## On a cluster of your machine
 
 `just minikube-up` builds both images from your tree and installs the chart from it, with a PostgreSQL and a Garage
-beside it, for QA by hand or a load test. It needs Docker, minikube and Helm, and starts a minikube of its own,
+beside it, for QA by hand or a load test. It needs Docker, minikube, Helm and jq, and starts a minikube of its own,
 `vauban-local`, apart from any other you have. It prints the address and `operator`'s password. Run it again after a
 change: what the install holds and its passwords stay.
+
+It is watched too, at `/grafana/`: the chart's dashboard, over VictoriaMetrics, with the logs in Loki and the traces
+in Tempo under Explore. Look there during a load test. It keeps nothing once its pods are gone, and takes about
+0.7 GB of memory; `VAUBAN_TELEMETRY=off` leaves it out, or takes it away.
 
 ```sh
 just minikube-up                              # http://localhost:8280, or VAUBAN_PORT's
 just minikube-up --set serve.replicas=4       # any setting of the chart
+VAUBAN_TELEMETRY=off just minikube-up         # without Grafana and what feeds it
 just minikube-soak 600 8                      # ten minutes of pushes and pulls from eight clients
 minikube -p vauban-local kubectl -- --context vauban-local -n vauban get pods
 minikube -p vauban-local stop                 # until the next `just minikube-up`

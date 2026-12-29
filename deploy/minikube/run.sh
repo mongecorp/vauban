@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # This tree on a minikube of its own, started if it is not, for QA and load by hand.
 # Usage: run.sh up [helm arguments] | down | soak <seconds> [clients]
+#   VAUBAN_TELEMETRY=off   leaves out Grafana, and what feeds it: about 0.7 GB of memory
 #   VAUBAN_PORT   the port of this machine it answers on, 8280 by default; it is set when the minikube is made
 set -euo pipefail
 
@@ -8,6 +9,7 @@ cd "$(dirname "$0")/../.."
 
 profile=vauban-local
 port=${VAUBAN_PORT:-8280}
+telemetry=${VAUBAN_TELEMETRY:-on}
 address="http://localhost:$port"
 
 in_minikube() { minikube --profile "$profile" "$@"; }
@@ -72,15 +74,56 @@ configmap() {
 }
 
 # A manifest of this directory, with the images it leaves out.
-apply() {
+filled() {
   sed -e "s|POSTGRES_IMAGE|$(just image postgres)|" -e "s|GARAGE_IMAGE|$(just image garage)|" \
-    -e "s|WEB_IMAGE|localhost/vauban-web:$tag|" "deploy/minikube/$1" | k apply --filename -
+    -e "s|WEB_IMAGE|localhost/vauban-web:$tag|" \
+    -e "s|VICTORIA_METRICS_IMAGE|$(just image victoria-metrics)|" -e "s|COLLECTOR_IMAGE|$(just image collector)|" \
+    -e "s|LOKI_IMAGE|$(just image loki)|" -e "s|TEMPO_IMAGE|$(just image tempo)|" \
+    -e "s|POSTGRES_EXPORTER_IMAGE|$(just image postgres-exporter)|" -e "s|GRAFANA_IMAGE|$(just image grafana)|" \
+    -e "s|DASHBOARD_CHECKSUM|sha-$(sha256sum <deploy/chart/vauban/dashboards/vauban.json | cut -c1-12)|" "deploy/minikube/$1"
 }
+apply() { filled "$1" | k apply --filename -; }
 
 password() { k get secret vauban-bootstrap --output jsonpath='{.data.password}' | base64 -d; }
 
+# A token of the operator's, listed in their account under a name never given before, as one must be.
+token() {
+  local name days=$2 session issued
+  name="$1-$(date +%s)"
+  session=$(mktemp)
+  local asked=(curl -fsS -b "$session" -c "$session" -H "Origin: $address" -H 'Content-Type: application/json' --data @-)
+  jq -n --arg password "$(password)" '{name: "operator", $password}' | "${asked[@]}" -o /dev/null "$address/api/session"
+  issued=$(jq -n --arg name "$name" --argjson days "$days" '{$name, expiresInDays: $days}' |
+    "${asked[@]}" "$address/api/tokens" | jq -r .secret) || true
+  rm -f "$session"
+  [[ -n $issued ]] && echo "$issued"
+}
+
+watch_install() {
+  if [[ $telemetry == off ]]; then
+    filled telemetry.yaml | k delete --ignore-not-found --filename - >/dev/null
+    return
+  fi
+  echo "→ Grafana, and what feeds it"
+  # The metrics name the repositories this token may read.
+  if ! k get secret vauban-metrics >/dev/null 2>&1; then
+    local issued
+    issued=$(token metrics 365)
+    k create secret generic vauban-metrics --from-literal=token="$issued"
+  fi
+  k exec deployment/postgres -- psql --username postgres --dbname vauban --quiet \
+    --command 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
+  apply telemetry.yaml
+  local name
+  for name in postgres-exporter victoria-metrics collector loki tempo grafana; do
+    k rollout status "deployment/$name" --timeout=5m
+  done
+}
+
 up() {
-  require minikube docker helm just openssl curl
+  local telemetry_values=()
+  require minikube docker helm just openssl curl jq
+  [[ $telemetry == off ]] || telemetry_values=(--values deploy/minikube/telemetry-values.yaml)
   start_minikube
   echo "→ building the images; the first time takes about ten minutes"
   build_images
@@ -98,27 +141,26 @@ up() {
   echo "→ Vauban"
   helm --kube-context "$profile" upgrade --install vauban deploy/chart/vauban --namespace vauban \
     --values deploy/chart/vauban/examples/first-install.yaml --values deploy/minikube/values.yaml \
+    "${telemetry_values[@]}" \
     --set image.tag="$tag" "$@" --wait --timeout 10m >/dev/null ||
     { k get pods; k logs job/vauban-migrate --tail=30 || true; exit 1; }
   apply edge.yaml
   k rollout status deployment/edge --timeout=2m
   curl -fsS -o /dev/null --retry 30 --retry-all-errors --retry-delay 1 "$address/api"
   k get job first-advisories >/dev/null 2>&1 || k create job first-advisories --from=cronjob/vauban-maintain
+  watch_install
 
   echo "Sign in at $address as operator, with the password $(password)"
+  [[ $telemetry == off ]] || echo "Its dashboard is at $address/grafana/, its logs and traces under Explore"
   echo "The first advisories take a few minutes: until job/first-advisories ends, nothing is found."
 }
 
 down() { in_minikube delete; }
 
 soak() {
-  local seconds=${1:?how many seconds to soak for} clients=${2:-1} session failures=0 soaking=() client
+  local seconds=${1:?how many seconds to soak for} clients=${2:-1} failures=0 soaking=() client
   require curl jq
-  session=$(mktemp)
-  local asked=(curl -fsS -b "$session" -c "$session" -H "Origin: $address" -H 'Content-Type: application/json' --data @-)
-  jq -n --arg password "$(password)" '{name: "operator", $password}' | "${asked[@]}" -o /dev/null "$address/api/session"
-  VAUBAN_SOAK_TOKEN=$(jq -n --arg name "soak-$(date +%s)" '{$name, expiresInDays: 1}' | "${asked[@]}" "$address/api/tokens" | jq -r .secret)
-  rm -f "$session"
+  VAUBAN_SOAK_TOKEN=$(token soak 1)
   export VAUBAN_SOAK_TOKEN VAUBAN_SOAK_PRINCIPAL=operator
   export profile
   export -f in_minikube kubectl
@@ -133,5 +175,5 @@ soak() {
 command=${1:-}
 case $command in
   up | down | soak) shift; "$command" "$@" ;;
-  *) sed -n '3,4s/^# //p' "$0" >&2; exit 2 ;;
+  *) sed -n '3,5s/^# //p' "$0" >&2; exit 2 ;;
 esac

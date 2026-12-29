@@ -17,7 +17,7 @@ use vauban_registry::infrastructure::postgres::PostgresRepositories;
 use vauban_storage::application::port::CacheSignalLog;
 use vauban_storage::contract::Digest;
 use vauban_storage::infrastructure::custody::Custody;
-use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings};
+use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings, StoreRequests};
 use vauban_storage::infrastructure::{
     AuthorisedAdministration as StorageAdministration, PostgresCacheSignals, http as storage_http,
 };
@@ -48,6 +48,9 @@ pub struct StoreSettings {
     s3_access_key_id: Option<String>,
     #[arg(long, env = "VAUBAN_S3_SECRET_ACCESS_KEY", hide_env_values = true)]
     s3_secret_access_key: Option<String>,
+    /// What every store these settings open is asked, counted together.
+    #[arg(skip)]
+    pub requests: Arc<StoreRequests>,
 }
 
 #[derive(clap::Args)]
@@ -110,7 +113,7 @@ impl StoreSettings {
     }
 
     pub fn store(self) -> Result<S3BlobStore, String> {
-        Ok(S3BlobStore::connect(S3Settings {
+        let settings = S3Settings {
             endpoint: store_setting(self.s3_endpoint, "VAUBAN_S3_ENDPOINT")?,
             region: store_setting(self.s3_region, "VAUBAN_S3_REGION")?,
             bucket: store_setting(self.s3_bucket, "VAUBAN_S3_BUCKET")?,
@@ -119,7 +122,8 @@ impl StoreSettings {
                 self.s3_secret_access_key,
                 "VAUBAN_S3_SECRET_ACCESS_KEY",
             )?,
-        }))
+        };
+        Ok(S3BlobStore::counting_in(self.requests, settings))
     }
 }
 

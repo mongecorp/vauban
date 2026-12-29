@@ -13,10 +13,11 @@ spec:
   template:
     metadata: { labels: { app: postgres } }
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: postgres
           image: POSTGRES_IMAGE
-          args: [postgres, -c, max_connections=500]
+          args: [postgres, -c, max_connections=500, -c, shared_preload_libraries=pg_stat_statements]
           env:
             - { name: POSTGRES_PASSWORD, value: postgres }
             - { name: POSTGRES_DB, value: vauban }
@@ -52,6 +53,7 @@ spec:
   template:
     metadata: { labels: { app: garage } }
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: garage
           image: GARAGE_IMAGE
@@ -75,4 +77,4 @@ spec:
 apiVersion: v1
 kind: Service
 metadata: { name: garage }
-spec: { selector: { app: garage }, ports: [{ port: 3900 }] }
+spec: { selector: { app: garage }, ports: [{ name: s3, port: 3900 }, { name: admin, port: 3903 }] }

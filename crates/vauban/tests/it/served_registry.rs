@@ -118,6 +118,11 @@ impl ServedRegistry {
         self.asks_with(&credential, method, path, media_type, body)
     }
 
+    /// A `GET` of `path` by nobody in particular.
+    pub fn reads_anonymously(&self, path: &str) -> Answer {
+        self.asks_with("Accept: */*", "GET", path, "application/json", b"")
+    }
+
     /// A `GET` of `path` as the holder signed in to the web interface asks it.
     pub fn reads_signed_in(&self, path: &str) -> Answer {
         let credential = format!("Cookie: __Host-vauban_session={}", self.session);
