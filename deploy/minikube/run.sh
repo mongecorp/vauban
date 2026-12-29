@@ -79,7 +79,7 @@ filled() {
     -e "s|WEB_IMAGE|localhost/vauban-web:$tag|" \
     -e "s|VICTORIA_METRICS_IMAGE|$(just image victoria-metrics)|" -e "s|COLLECTOR_IMAGE|$(just image collector)|" \
     -e "s|LOKI_IMAGE|$(just image loki)|" -e "s|TEMPO_IMAGE|$(just image tempo)|" \
-    -e "s|GRAFANA_IMAGE|$(just image grafana)|" \
+    -e "s|POSTGRES_EXPORTER_IMAGE|$(just image postgres-exporter)|" -e "s|GRAFANA_IMAGE|$(just image grafana)|" \
     -e "s|DASHBOARD_CHECKSUM|sha-$(sha256sum <deploy/chart/vauban/dashboards/vauban.json | cut -c1-12)|" "deploy/minikube/$1"
 }
 apply() { filled "$1" | k apply --filename -; }
@@ -111,9 +111,11 @@ watch_install() {
     issued=$(token metrics 365)
     k create secret generic vauban-metrics --from-literal=token="$issued"
   fi
+  k exec deployment/postgres -- psql --username postgres --dbname vauban --quiet \
+    --command 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
   apply telemetry.yaml
   local name
-  for name in victoria-metrics collector loki tempo grafana; do
+  for name in postgres-exporter victoria-metrics collector loki tempo grafana; do
     k rollout status "deployment/$name" --timeout=5m
   done
 }

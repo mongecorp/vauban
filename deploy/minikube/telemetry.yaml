@@ -55,6 +55,10 @@ data:
           - { target_label: job, replacement: vauban/vauban-web }
           - { source_labels: [__meta_kubernetes_namespace], target_label: namespace }
           - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+      - job_name: postgres
+        static_configs: [{ targets: [postgres-exporter:9187] }]
+      - job_name: garage
+        static_configs: [{ targets: [garage:3903] }]
       - job_name: kubelet
         scheme: https
         metrics_path: /metrics/cadvisor
@@ -84,6 +88,7 @@ spec:
             - -retentionPeriod=7d
             - -memory.allowedBytes=128MiB
             - -promscrape.config=/etc/victoria-metrics/scrape.yaml
+            - -promscrape.configCheckInterval=15s
             # A scrape is shown as soon as it is stored, not half a minute later.
             - -search.latencyOffset=5s
           resources: { requests: { cpu: 20m, memory: 64Mi, ephemeral-storage: 128Mi }, limits: { memory: 256Mi, ephemeral-storage: 3Gi } }
@@ -109,6 +114,51 @@ kind: Service
 metadata: { name: victoria-metrics }
 spec: { selector: { app: victoria-metrics }, ports: [{ port: 8428 }] }
 ---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres-exporter }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: postgres-exporter } }
+  template:
+    metadata: { labels: { app: postgres-exporter } }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres-exporter
+          image: POSTGRES_EXPORTER_IMAGE
+          args: [--collector.stat_statements, --collector.stat_statements.include_query]
+          env:
+            - { name: DATA_SOURCE_URI, value: "postgres:5432/vauban?sslmode=disable" }
+            - { name: DATA_SOURCE_USER, value: postgres }
+            - { name: DATA_SOURCE_PASS, value: postgres }
+          resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 64Mi, ephemeral-storage: 64Mi } }
+          readinessProbe: { httpGet: { port: 9187, path: / }, periodSeconds: 2 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres-exporter }
+spec: { selector: { app: postgres-exporter }, ports: [{ port: 9187 }] }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: collector }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: collector }
+rules:
+  - { apiGroups: [""], resources: [pods, replicationcontrollers, resourcequotas, services], verbs: [get, list, watch] }
+  - { apiGroups: [apps], resources: [daemonsets, deployments, replicasets, statefulsets], verbs: [get, list, watch] }
+  - { apiGroups: [batch], resources: [cronjobs, jobs], verbs: [get, list, watch] }
+  - { apiGroups: [autoscaling], resources: [horizontalpodautoscalers], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: collector }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: collector }
+subjects: [{ kind: ServiceAccount, name: collector, namespace: vauban }]
+---
 apiVersion: v1
 kind: ConfigMap
 metadata: { name: collector }
@@ -120,17 +170,27 @@ data:
         include: [/var/log/pods/vauban_vauban-*/*/*.log]
         include_file_path: true
         operators: [{ type: container }]
+      k8s_cluster: { collection_interval: 15s, namespaces: [vauban] }
     processors:
       memory_limiter: { check_interval: 1s, limit_mib: 128 }
       batch: {}
+      filter: { metrics: { metric: ['name != "k8s.deployment.desired"'] } }
+      # Named as kube-state-metrics names it, which most clusters have.
+      transform:
+        metric_statements:
+          - set(metric.name, "kube_deployment_spec_replicas")
+          - set(resource.attributes["namespace"], resource.attributes["k8s.namespace.name"])
+          - set(resource.attributes["deployment"], resource.attributes["k8s.deployment.name"])
     exporters:
       otlp_http/tempo: { endpoint: http://tempo:4318 }
       otlp_http/loki: { endpoint: http://loki:3100/otlp }
+      otlp_http/victoria-metrics: { endpoint: http://victoria-metrics:8428/opentelemetry }
     service:
       telemetry: { metrics: { level: none } }
       pipelines:
         traces: { receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlp_http/tempo] }
         logs: { receivers: [file_log], processors: [memory_limiter, batch], exporters: [otlp_http/loki] }
+        metrics: { receivers: [k8s_cluster], processors: [memory_limiter, filter, transform, batch], exporters: [otlp_http/victoria-metrics] }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -141,6 +201,7 @@ spec:
   template:
     metadata: { labels: { app: collector } }
     spec:
+      serviceAccountName: collector
       automountServiceAccountToken: false
       containers:
         - name: collector
@@ -152,10 +213,17 @@ spec:
           resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 192Mi, ephemeral-storage: 1Gi } }
           volumeMounts:
             - { name: configuration, mountPath: /etc/collector }
+            - { name: kubernetes, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
             - { name: logs, mountPath: /var/log, readOnly: true }
             - { name: containers, mountPath: /var/lib/docker/containers, readOnly: true }
       volumes:
         - { name: configuration, configMap: { name: collector } }
+        - name: kubernetes
+          projected:
+            sources:
+              - serviceAccountToken: { path: token }
+              - configMap: { name: kube-root-ca.crt }
+              - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
         - { name: logs, hostPath: { path: /var/log } }
         - { name: containers, hostPath: { path: /var/lib/docker/containers, type: DirectoryOrCreate } }
 ---

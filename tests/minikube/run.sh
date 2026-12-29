@@ -68,6 +68,9 @@ expect "with every image named" leaves_nothing_to_fill
 expect "and the password to sign in with printed" prints 'as operator, with the password a password$'
 expect "and Grafana beside it" applied '^metadata: \{ name: grafana \}'
 expect "with the dashboard of the chart" asked '^helm .* --values deploy/minikube/telemetry-values.yaml '
+expect "which is told how many pods there should be" applied 'kube_deployment_spec_replicas'
+expect "and how PostgreSQL is doing" applied '^metadata: \{ name: postgres-exporter \}'
+expect "with the statements it finds slow" asked ' exec deployment/postgres -- psql .*CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
 expect "whose metrics name repositories, as a token of the operator's allows" \
   asked ' create secret generic vauban-metrics --from-literal=token=a-token$'
 expect "issued under a name of its own, as no name is given twice" grep -qE '"name": "metrics-[0-9]+"' "$MACHINE/sent"
