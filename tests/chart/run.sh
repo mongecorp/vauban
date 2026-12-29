@@ -570,7 +570,7 @@ for checking in work maintain; do
   expect "$checking keeps the root built in unless a ConfigMap is named" \
     "$(env "${!checking}" VAUBAN_TRUSTED_ROOT) | .name" "" --set registry.trustedRootConfigMap.name=
   expect "$checking mounts nothing of the operator's when it needs nothing" \
-    "${!checking} | [.volumes[]? | select(has(\"emptyDir\") | not)] | length" 0 \
+    "${!checking} | .volumes[] | select(has(\"emptyDir\") | not) | .name" "" \
     --set registry.trustedRootConfigMap.name= --set registry.npmUpstreamCredentialsSecret.name= \
     --set registry.upstreamCredentialsSecret.name= \
     --set-json 'maintain.advisories.feeds=[]'
