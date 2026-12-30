@@ -1,5 +1,6 @@
 mod attachment;
 mod kept_manifest;
+mod listed_crate;
 mod maven_file;
 mod maven_packaging;
 mod maven_snapshot;
@@ -24,6 +25,7 @@ mod upstream_packument;
 
 pub use attachment::Attachment;
 pub use kept_manifest::KeptManifest;
+pub use listed_crate::ListedCrate;
 pub use maven_file::{
     ArtifactVersions, FileChecksums, HeldMavenFile, KeptMavenFile, MavenChecksum, MavenCoordinates,
     UnjudgedRelease,

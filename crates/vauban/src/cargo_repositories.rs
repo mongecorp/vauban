@@ -2,17 +2,22 @@
 
 use axum::body::Bytes;
 use vauban_ecosystem::application::port::{
-    CargoIndex, CargoRepositories, CargoRepositoriesUnavailable, CargoRepository,
-    CratesUnavailable, FoundCargoRepository,
+    CargoCrates, CargoIndex, CargoRepositories, CargoRepositoriesUnavailable, CargoRepository,
+    CrateFile, CratesUnavailable, FoundCargoRepository,
 };
 use vauban_ecosystem::contract::{CrateName, Ecosystem};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
+use vauban_policy_contract::Enforcement;
 use vauban_registry::application::port::{
-    CrateUpstream, IndexFiles, Repositories, RepositoryAccess, RepositoryReading,
+    AuditTrail, CrateUpstream, IndexFiles, PackageVersions, Repositories, RepositoryAccess,
+    RepositoryReading,
 };
-use vauban_registry::application::{IndexReading, PackageReadingUnavailable};
+use vauban_registry::application::{
+    CrateDownload, Downloaded, IndexReading, PackageReadingUnavailable,
+};
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
+use vauban_storage::contract::BlobStore;
 
 /// The Cargo repositories the registry declared, as far as a caller may read them.
 pub struct RegistryCargoRepositories<Z> {
@@ -80,6 +85,50 @@ where
             .index_file(caller, &repository, crate_name)
             .await
             .map_err(crates_unavailable)
+    }
+}
+
+/// The crates of the registry's Cargo repositories.
+pub struct RegistryCargoCrates<R, G, U, K, V, S, E, T>(pub CrateDownload<R, G, U, K, V, S, E, T>);
+
+impl<R, G, U, K, V, S, E, T> CargoCrates for RegistryCargoCrates<R, G, U, K, V, S, E, T>
+where
+    R: Repositories,
+    G: RepositoryAccess,
+    U: CrateUpstream,
+    K: IndexFiles,
+    V: PackageVersions,
+    S: BlobStore,
+    E: Enforcement,
+    T: AuditTrail,
+{
+    async fn crate_file(
+        &self,
+        caller: &Caller,
+        repository: &CargoRepository,
+        name: &str,
+        version: &str,
+    ) -> Result<CrateFile, CratesUnavailable> {
+        let repository = repository
+            .name
+            .parse()
+            .map_err(|error| CratesUnavailable::Unavailable(Box::new(error)))?;
+        let downloaded = self
+            .0
+            .crate_file(caller, &repository, name, version)
+            .await
+            .map_err(crates_unavailable)?;
+        Ok(match downloaded {
+            Downloaded::Served(blob) => CrateFile::Served {
+                size: blob.size,
+                content: blob.content,
+            },
+            Downloaded::Refused(_) => CrateFile::Refused,
+            Downloaded::Undecided(undecided) => CrateFile::Undecided {
+                retry_after: undecided.retry_after(),
+            },
+            Downloaded::NotKept => CrateFile::NotKept,
+        })
     }
 }
 

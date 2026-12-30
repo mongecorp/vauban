@@ -12,15 +12,23 @@ impl CrateName {
 
     /// The crate whose index file is at `path`; none for a path no crate is filed at.
     pub fn filed_at(path: &str) -> Option<Self> {
-        let name = path.rsplit('/').next()?;
+        let name = Self::filed_as(path.rsplit('/').next()?)?;
+        (name.index_path() == path).then_some(name)
+    }
+
+    /// The crate published as `name`; none for what names no crate.
+    pub fn published_as(name: &str) -> Option<Self> {
+        Self::filed_as(&name.to_ascii_lowercase())
+    }
+
+    fn filed_as(name: &str) -> Option<Self> {
         let starts_with_a_letter = name.starts_with(|first: char| first.is_ascii_lowercase());
         let is_filed = starts_with_a_letter
             && name.len() <= LONGEST
             && name
                 .bytes()
                 .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_'));
-        let name = is_filed.then(|| Self(name.to_owned()))?;
-        (name.index_path() == path).then_some(name)
+        is_filed.then(|| Self(name.to_owned()))
     }
 
     /// Where an index files it, below the index's root.

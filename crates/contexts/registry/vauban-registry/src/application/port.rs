@@ -15,9 +15,10 @@ use vauban_storage::contract::{Blob, Digest, UploadId};
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
     ArtifactVersions, HeldManifest, HeldMavenFile, HeldSnapshotFile, HeldVersion, KeptManifest,
-    KeptMavenFile, KeptVersion, ListedVersions, MavenCoordinates, MavenPlugin, PromotedImage,
-    PushedManifest, Referrer, Repository, RepositoryId, RepositoryName, RepositoryRules, TagMove,
-    TagName, Unjudgeable, Upstream, UpstreamOutcome, UpstreamPackument, UpstreamStanding,
+    KeptMavenFile, KeptVersion, ListedCrate, ListedVersions, MavenCoordinates, MavenPlugin,
+    PromotedImage, PushedManifest, Referrer, Repository, RepositoryId, RepositoryName,
+    RepositoryRules, TagMove, TagName, Unjudgeable, Upstream, UpstreamOutcome, UpstreamPackument,
+    UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -972,6 +973,8 @@ pub enum PackageUpstreamError {
     OverBudget(#[from] ShareRefused),
     #[error("the upstream names a tarball on another origin")]
     ElsewhereServed,
+    #[error("the upstream names a crate at an address that is not public")]
+    PrivatelyServed,
 }
 
 /// A crate's index file as an upstream wrote it, and the entity tag it gave it.
@@ -1000,6 +1003,14 @@ pub trait CrateUpstream: Send + Sync {
         crate_name: &CrateName,
         held: Option<&str>,
     ) -> impl Future<Output = Result<IndexRead, PackageUpstreamError>> + Send;
+
+    /// The `.crate` of `listed`, from wherever the index says its crates are; none when there is
+    /// none there.
+    fn crate_file(
+        &self,
+        upstream: &Upstream,
+        listed: &ListedCrate,
+    ) -> impl Future<Output = Result<Option<Bytes>, PackageUpstreamError>> + Send;
 }
 
 /// The index files a remote repository keeps from its upstream.

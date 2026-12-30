@@ -54,6 +54,32 @@ pub trait CargoIndex: Send + Sync {
     ) -> impl Future<Output = Result<Option<Bytes>, CratesUnavailable>> + Send;
 }
 
+/// The `.crate` files Cargo downloads from a repository.
+pub trait CargoCrates: Send + Sync {
+    /// `version` of the crate published as `name`.
+    fn crate_file(
+        &self,
+        caller: &Caller,
+        repository: &CargoRepository,
+        name: &str,
+        version: &str,
+    ) -> impl Future<Output = Result<CrateFile, CratesUnavailable>> + Send;
+}
+
+pub enum CrateFile {
+    Served {
+        size: u64,
+        content: Pin<Box<dyn AsyncRead + Send>>,
+    },
+    Refused,
+    /// Not decided by policy yet; asked again after `retry_after`.
+    Undecided {
+        retry_after: Option<Duration>,
+    },
+    /// Alike for a repository the caller may not read and a version it does not hold.
+    NotKept,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum CratesUnavailable {
     #[error("the crates are unavailable: {0}")]

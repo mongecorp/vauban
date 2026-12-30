@@ -13,10 +13,10 @@ use crate::application::port::{
     Referred,
 };
 use crate::contract::{
-    ArtefactAttachments, AttachedManifest, AttachedManifests, AttachedPage, HeldMediaTypes,
-    HeldPackage, HeldReferrers, ListingIndexes, MAVEN_JAR, MAVEN_POM, MOST_ATTACHMENTS,
-    ManifestCursor, ManifestTags, NPM_TARBALL, Placement, PlacementsAmong, PlacementsError,
-    SIGNED_KINDS,
+    ArtefactAttachments, AttachedManifest, AttachedManifests, AttachedPage, CARGO_CRATE,
+    HeldMediaTypes, HeldPackage, HeldReferrers, ListingIndexes, MAVEN_JAR, MAVEN_POM,
+    MOST_ATTACHMENTS, ManifestCursor, ManifestTags, NPM_TARBALL, Placement, PlacementsAmong,
+    PlacementsError, SIGNED_KINDS,
 };
 
 pub struct PostgresPlacements {
@@ -90,8 +90,9 @@ impl HeldMediaTypes for PostgresPlacements {
                  FROM artefact a JOIN manifest m ON m.artefact_id = a.id
                 WHERE a.digest = $1
                UNION
-               SELECT $2
+               SELECT CASE r.ecosystem WHEN 'cargo' THEN $4::text ELSE $2::text END
                  FROM artefact a JOIN package_version v ON v.artefact_id = a.id
+                 JOIN repository r ON r.id = v.repository_id
                 WHERE a.digest = $1
                UNION
                SELECT $3
@@ -100,6 +101,7 @@ impl HeldMediaTypes for PostgresPlacements {
             digest.to_string(),
             NPM_TARBALL,
             MAVEN_JAR,
+            CARGO_CRATE,
         )
         .fetch_all(&self.pool)
         .await
@@ -380,7 +382,9 @@ impl PlacementsAmong for PostgresPlacements {
                JOIN repository r ON r.id = m.repository_id
               WHERE a.digest = ANY($1)
              UNION ALL
-             SELECT a.digest, r.name, coalesce(r.declared_by, r.id), $2, r.is_immutable, v.published_at,
+             SELECT a.digest, r.name, coalesce(r.declared_by, r.id),
+                    CASE r.ecosystem WHEN 'cargo' THEN $4::text ELSE $2::text END,
+                    r.is_immutable, v.published_at,
                     v.published_at,
                     array(SELECT t.tag FROM package_tag t
                            WHERE t.repository_id = v.repository_id AND t.package = v.package
@@ -402,6 +406,7 @@ impl PlacementsAmong for PostgresPlacements {
             &digests,
             NPM_TARBALL,
             MAVEN_JAR,
+            CARGO_CRATE,
         )
         .fetch_all(&self.pool)
         .await
@@ -522,7 +527,8 @@ impl Placements for PostgresPlacements {
                ORDER BY m.pushed_at DESC, r.name DESC, a.digest DESC
                LIMIT $8)
              UNION ALL
-             (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem, $9,
+             (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem,
+                     CASE r.ecosystem WHEN 'cargo' THEN $12::text ELSE $9::text END,
                      r.is_immutable, v.published_at, v.published_at,
                      array(SELECT t.tag FROM package_tag t
                             WHERE t.repository_id = v.repository_id AND t.package = v.package
@@ -532,9 +538,9 @@ impl Placements for PostgresPlacements {
                 FROM package_version v
                 JOIN artefact a ON a.id = v.artefact_id
                 JOIN repository r ON r.id = v.repository_id
-                 -- asked once, so a reader of no npm repository walks no version
+                 -- asked once, so a reader of no npm nor Cargo repository walks no version
                WHERE EXISTS (SELECT 1 FROM repository n
-                              WHERE n.ecosystem = 'npm'
+                              WHERE n.ecosystem IN ('npm', 'cargo')
                                 AND coalesce(n.declared_by, n.id) = ANY($1))
                  AND coalesce(r.declared_by, r.id) = ANY($1)
                  AND ($2::text IS NULL
@@ -613,6 +619,7 @@ impl Placements for PostgresPlacements {
             NPM_TARBALL,
             MAVEN_JAR,
             MAVEN_POM,
+            CARGO_CRATE,
         )
         .fetch_all(&mut *transaction)
         .await

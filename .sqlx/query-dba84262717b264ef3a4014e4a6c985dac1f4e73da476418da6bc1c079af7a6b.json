@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT package_version.repository_id, package_version.package,\n                    package_version.version, repository.name, artefact.digest\n             FROM package_version\n             JOIN repository ON repository.id = package_version.repository_id\n             JOIN artefact ON artefact.id = package_version.artefact_id\n             WHERE package_version.held_as_published_at IS NULL\n             ORDER BY package_version.repository_id, package_version.package,\n                      package_version.version\n             LIMIT $1\n             FOR UPDATE OF package_version SKIP LOCKED",
+  "query": "SELECT package_version.repository_id, package_version.package,\n                    package_version.version, repository.name, repository.ecosystem,\n                    artefact.digest\n             FROM package_version\n             JOIN repository ON repository.id = package_version.repository_id\n             JOIN artefact ON artefact.id = package_version.artefact_id\n             WHERE package_version.held_as_published_at IS NULL\n             ORDER BY package_version.repository_id, package_version.package,\n                      package_version.version\n             LIMIT $1\n             FOR UPDATE OF package_version SKIP LOCKED",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "ecosystem",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "ecosystem"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "digest",
         "type_info": "Text",
         "origin": {
@@ -69,8 +80,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "2d2bc57bef8caf8ba49a6e388396bb3d50f4aef84ce7d11fdb4ef6f1779bb646"
+  "hash": "dba84262717b264ef3a4014e4a6c985dac1f4e73da476418da6bc1c079af7a6b"
 }
