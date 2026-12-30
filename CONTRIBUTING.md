@@ -245,6 +245,21 @@ accessibility violation on any route, no verdict without its advisory set, no st
 `e2e` runs AXE for the colour half of WCAG AA, focus order, labels and roles; `screen-reader` checks what is
 read aloud, and `theme-check` that every colour pair meets WCAG AA in both modes.
 
+## Dependencies
+
+- **Chosen:** under a licence `deny.toml` or `web/licence-exceptions.json` allows. `just ci` refuses any other,
+  a crate with a known vulnerability `deny.toml` doesn't explain, and a crate nothing uses.
+- **Obtained:** from crates.io and npm at the versions `Cargo.lock` and `web/pnpm-lock.yaml` hold, with their
+  checksums. Images and actions are pinned by digest or commit.
+- **Tracked:** Dependabot proposes updates every week, OSV-Scanner reads the lockfiles every night, and each
+  release carries an SBOM.
+
+## Maintainers
+
+| Who | Role | Has access to |
+| --- | --- | --- |
+| [@noetica-cloud](https://github.com/noetica-cloud) | Maintainer: confirms issues, reviews and merges, releases, answers vulnerability reports | the repository's settings and secrets, the published packages, the private vulnerability reports |
+
 ## Releasing
 
 1. Write `releases/vX.Y.Z.md` in a pull request: what the release brings, what to do before and after the
