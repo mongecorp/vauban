@@ -231,7 +231,7 @@ volume in step 3, and the chart, with their signatures, SBOMs and provenances, t
 checked against, and the advisories:
 
 ```sh
-VERSION=1.0.0-rc.2
+VERSION=1.0.0-rc.3
 for artefact in vauban:$VERSION vauban:$VERSION-debug vauban-web:$VERSION charts/vauban:$VERSION; do
   oras copy --include-referrers "ghcr.io/mongecorp/$artefact" --to-oci-layout "$artefact"
 done
@@ -250,7 +250,7 @@ carried. If that registry is a Vauban, copy into a repository that doesn't enfor
 enforcement preview, then turn enforcement on:
 
 ```sh
-VERSION=1.0.0-rc.2
+VERSION=1.0.0-rc.3
 REGISTRY=registry.example.com/mongecorp
 for artefact in vauban:$VERSION vauban:$VERSION-debug vauban-web:$VERSION charts/vauban:$VERSION; do
   oras copy --include-referrers --from-oci-layout "$artefact" "$REGISTRY/$artefact"
@@ -287,7 +287,7 @@ spec:
   imagePullSecrets: [{ name: vauban-pull }]
   containers:
     - name: feeds
-      image: registry.example.com/mongecorp/vauban:1.0.0-rc.2-debug
+      image: registry.example.com/mongecorp/vauban:1.0.0-rc.3-debug
       command: [sleep, infinity]
       volumeMounts: [{ name: feeds, mountPath: /feeds }]
   volumes: [{ name: feeds, persistentVolumeClaim: { claimName: vauban-feeds } }]
