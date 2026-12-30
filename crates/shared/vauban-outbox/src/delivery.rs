@@ -274,6 +274,10 @@ impl Worker {
     }
 
     async fn deliver(&self, claimed: &Claimed) -> Result<Delivered, OutboxError> {
+        if claimed.attempts > PARKED_AFTER {
+            let failure = "every attempt ended with its worker, before an outcome was recorded";
+            return self.retry_or_park(claimed, failure, true).await;
+        }
         let handler = self
             .handlers
             .iter()

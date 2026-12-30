@@ -247,6 +247,22 @@ async fn parks_an_event_that_keeps_failing() {
 }
 
 #[tokio::test]
+async fn parks_unhandled_an_event_whose_every_attempt_took_its_worker_down() {
+    let pool = pool().await;
+    let topic = unique_topic();
+    let recording = Recording::default();
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, recording.clone());
+    enqueue(&pool, &topic, json!({})).await;
+    set_attempts(&pool, &topic, PARKED_AFTER).await;
+
+    assert_eq!(
+        worker.deliver_next().await.unwrap(),
+        Some(Delivered::Parked)
+    );
+    assert!(recording.received().is_empty());
+}
+
+#[tokio::test]
 async fn parks_at_once_an_event_no_retry_can_deliver() {
     let pool = pool().await;
     let topic = unique_topic();
