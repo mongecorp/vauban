@@ -2,6 +2,7 @@
 //! artefact, the live waivers granted there that cover one of its findings.
 
 use axum::body::{Body, to_bytes};
+use axum::http::request::Builder;
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 use time::macros::datetime;
@@ -190,16 +191,26 @@ impl Sessions for Session {
 }
 
 async fn get(readable: Vec<Placement>, live: Vec<Waiver>, digest: &str) -> (StatusCode, Value) {
+    let as_signed_in = Request::get(address(digest)).header(header::COOKIE, SESSION);
+    answered(readable, live, as_signed_in).await
+}
+
+fn address(digest: &str) -> String {
+    format!("/api/artefacts/{digest}/waivers")
+}
+
+async fn answered(
+    readable: Vec<Placement>,
+    live: Vec<Waiver>,
+    request: Builder,
+) -> (StatusCode, Value) {
     let router = artefact_waivers_router(ArtefactWaiversApi::new(
         Readable(readable),
         Found(vec![finding()]),
         Live(live),
         Session,
     ));
-    let request = Request::get(format!("/api/artefacts/{digest}/waivers"))
-        .header(header::COOKIE, SESSION)
-        .body(Body::empty())
-        .expect("a request");
+    let request = request.body(Body::empty()).expect("a request");
     let response = router.oneshot(request).await.expect("a response");
     let status = response.status();
     let body = to_bytes(response.into_body(), usize::MAX)
@@ -316,4 +327,17 @@ async fn answers_the_waiver_of_what_an_advisory_affecting_it_comes_from() {
         waivers["repositories"][0]["waivers"][0]["advisory"],
         json!(UPSTREAM)
     );
+}
+
+#[tokio::test]
+async fn asks_a_visitor_to_sign_in_before_reading_an_artefact_s_waivers() {
+    let (status, body) = answered(
+        vec![placement(1, "team/app")],
+        vec![waiver(1, ADVISORY)],
+        Request::get(address(DIGEST)),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["type"], "urn:vauban:problem:session-required");
 }

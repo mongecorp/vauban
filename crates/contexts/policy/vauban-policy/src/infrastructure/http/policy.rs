@@ -16,7 +16,7 @@ use vauban_identity_contract::{
     Audit, Authorisation, Caller, PrincipalId, PrincipalNames, Sessions,
 };
 
-use super::denials::{Affordance, Problem, caller, problem};
+use super::denials::{Affordance, Problem, caller, problem, session_required};
 use super::policy_previews::{DRAFT_LIMIT, POLICY_PREVIEWS};
 use crate::application::port::{InheritedPolicies, Policies, ReachedRepositories};
 use crate::application::{
@@ -227,11 +227,7 @@ enum Unidentified {
 impl IntoResponse for Unidentified {
     fn into_response(self) -> Response {
         match self {
-            Self::SignedOut => problem(
-                StatusCode::UNAUTHORIZED,
-                "urn:vauban:problem:session-required",
-                "Sign in to continue.",
-            ),
+            Self::SignedOut => session_required(),
             Self::Unavailable => unavailable(),
         }
     }

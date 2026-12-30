@@ -3,15 +3,12 @@ use serde_json::json;
 use super::{AUDIT, json_at, serving};
 
 #[test]
-fn the_home_leads_to_the_waiver_register_when_policy_is_served() {
+fn the_home_offers_a_signed_out_visitor_no_waiver_register() {
     let serving = serving(Some(AUDIT));
 
     let home = json_at(&serving, "/api");
 
-    assert_eq!(
-        home["affordances"]["waivers"],
-        json!({ "method": "GET", "href": "/api/waivers" })
-    );
+    assert_eq!(home["affordances"].get("waivers"), None);
 }
 
 #[test]

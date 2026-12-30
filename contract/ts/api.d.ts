@@ -4957,6 +4957,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description No live session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No artefact the caller may read is known under this digest */
             404: {
                 headers: {
@@ -10606,13 +10615,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The register as the caller may read it; without a session, what anonymous read reaches */
+            /** @description The register as the caller may read it */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["WaiversView"];
+                };
+            };
+            /** @description No live session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

@@ -13,12 +13,12 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
-use vauban_identity_contract::Sessions;
+use vauban_identity_contract::{PrincipalId, Sessions};
 use vauban_intel::contract::{AdvisoryRecords, ArtefactFindings};
 use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
 
-use super::denials::{Problem, caller, problem};
+use super::denials::{Problem, caller, problem, session_required};
 use super::waivers::ScopeView;
 use crate::application::port::Waivers;
 use crate::application::{CoveringWaiver, RepositoryWaivers, artefact_waivers};
@@ -148,6 +148,7 @@ fn unavailable() -> Response {
     params(("digest" = String, Path, description = "The artefact's digest, `sha256:` and all")),
     responses(
         (status = 200, description = "In each repository the caller may read, the live waivers covering its findings", body = ArtefactWaiversView),
+        (status = 401, description = "No live session", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "No artefact the caller may read is known under this digest", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The waivers cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
@@ -166,6 +167,9 @@ where
     let Ok(caller) = caller(&api.sessions, &headers).await else {
         return unavailable();
     };
+    if caller.principal() == PrincipalId::ANONYMOUS {
+        return session_required();
+    }
     let Ok(digest) = digest.parse::<Digest>() else {
         return unknown();
     };
