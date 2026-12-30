@@ -5,6 +5,7 @@ set -euo pipefail
 
 RUST_TOOLCHAIN=1.100.1 # rust-toolchain.toml
 PNPM=11.24.0          # web/package.json
+PNPM_SHA256=d1eab2433172661cc36a18ec85fce93f771db1962717329cc01ec9c2824ca24f
 SQLX_CLI=0.9.0        # .github/workflows/ci.yml
 OASDIFF=1.29.1        # .github/workflows/ci.yml
 GITLEAKS=8.30.1
@@ -48,7 +49,12 @@ chmod 755 "$BIN/zizmor"
 curl --proto '=https' -sSfL "https://get.helm.sh/helm-v$HELM-linux-amd64.tar.gz" | tar -xz -C "$BIN" --strip-components=1 linux-amd64/helm ||
   echo "helm's download failed: allow get.helm.sh"
 
-npm install --global --ignore-scripts "pnpm@$PNPM"
+curl --proto '=https' -sSfL -o /tmp/pnpm.tgz "https://registry.npmjs.org/pnpm/-/pnpm-$PNPM.tgz"
+echo "$PNPM_SHA256  /tmp/pnpm.tgz" | sha256sum --check --strict
+mkdir -p /usr/local/lib/pnpm
+tar -xzf /tmp/pnpm.tgz -C /usr/local/lib/pnpm --strip-components=1
+chmod 755 /usr/local/lib/pnpm/bin/pnpm.mjs
+ln -sf /usr/local/lib/pnpm/bin/pnpm.mjs "$BIN/pnpm"
 
 if repo=$(git rev-parse --show-toplevel 2>/dev/null) && [[ -f $repo/web/package.json ]]; then
   git -C "$repo" config core.hooksPath .githooks

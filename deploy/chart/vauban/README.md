@@ -197,6 +197,19 @@ cosign verify --trusted-root trusted_root.json \
 `--type slsaprovenance1`, checks the SBOM and the provenance. Offline, cosign still reads the
 referrers from a registry: copy the artefact with them (`oras copy --include-referrers`) into the mirror.
 
+A release's page also offers the chart as a file, `vauban-<version>.tgz`, with its signature
+(`.sigstore.json`) and its provenance (`.intoto.jsonl`) beside it. Those verify with no registry at all:
+
+```sh
+cosign verify-blob --trusted-root trusted_root.json --bundle vauban-<version>.tgz.sigstore.json \
+  --certificate-identity https://github.com/mongecorp/vauban/.github/workflows/ci.yml@refs/tags/v<version> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  vauban-<version>.tgz
+```
+
+`cosign verify-blob-attestation --type slsaprovenance1`, with the same flags and the `.intoto.jsonl` as its
+bundle, checks the provenance.
+
 `trusted_root.json` is Sigstore's public-good trusted root, as published in `sigstore/root-signing`
 (`targets/trusted_root.json`) on 2026-12-06. Its sha256 is
 `6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66`. Sigstore rotates it, and a later
