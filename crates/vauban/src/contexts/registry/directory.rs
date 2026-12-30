@@ -82,6 +82,7 @@ fn client_ecosystem(ecosystem: Ecosystem) -> ClientEcosystem {
         Ecosystem::Oci => ClientEcosystem::Oci,
         Ecosystem::Npm => ClientEcosystem::Npm,
         Ecosystem::Maven => ClientEcosystem::Maven,
+        Ecosystem::Cargo => ClientEcosystem::Cargo,
     }
 }
 

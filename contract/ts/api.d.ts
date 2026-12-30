@@ -1950,7 +1950,7 @@ export interface components {
             name: string;
         };
         /** @enum {string} */
-        ClientEcosystemView: "oci" | "npm" | "maven";
+        ClientEcosystemView: "oci" | "npm" | "maven" | "cargo";
         /**
          * @description How many components the artefact holds, each at each path, and how many of them were not compared
          *     with any advisory: the install holds none for their ecosystem, or for their distribution's release.
@@ -2242,7 +2242,7 @@ export interface components {
          * @description The packaging world an artefact or a repository belongs to.
          * @enum {string}
          */
-        EcosystemView: "oci" | "npm" | "maven";
+        EcosystemView: "oci" | "npm" | "maven" | "cargo";
         /**
          * @description What enforcing policy would do to what the repository holds now. `pulledRecently`, `released`
          *     and `neither` split `refused`, each refused artefact counted once, in that order.

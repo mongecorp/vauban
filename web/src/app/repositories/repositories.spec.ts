@@ -362,7 +362,7 @@ describe('Repositories', () => {
 
     expect(
       Array.from(field(fixture, 'Ecosystem').options, (option) => option.textContent?.trim()),
-    ).toEqual(['Any', 'OCI', 'npm', 'Maven']);
+    ).toEqual(['Any', 'OCI', 'npm', 'Maven', 'Cargo']);
   });
 
   it('narrows the list to npm repositories, and says so', async () => {

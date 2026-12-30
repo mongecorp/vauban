@@ -1,10 +1,11 @@
-//! The npm and Maven protocols, answered from the registry.
+//! The npm, Maven and Cargo protocols, answered from the registry.
 
 use axum::Router;
 use vauban_ecosystem::infrastructure::feed_advisories::FeedAdvisories;
+use vauban_ecosystem::infrastructure::http::cargo::Cargo;
 use vauban_ecosystem::infrastructure::http::maven::Maven;
 use vauban_ecosystem::infrastructure::http::npm::Npm;
-use vauban_ecosystem::infrastructure::http::{maven, npm};
+use vauban_ecosystem::infrastructure::http::{cargo, maven, npm};
 use vauban_identity::infrastructure::http::TrustedProxies;
 use vauban_identity::infrastructure::postgres::{
     PostgresAuditNames, PostgresSignInThrottle, PostgresTokens,
@@ -23,6 +24,7 @@ use vauban_registry::infrastructure::postgres::{
     PostgresMavenFiles, PostgresPackageVersions, PostgresRemoteMavenVersions, PostgresRepositories,
 };
 
+use crate::cargo_repositories::RegistryCargoRepositories;
 use crate::contexts::authorising;
 use crate::contexts::registry::NpmUpstreamSettings;
 use crate::contexts::registry::protocols::Protocols;
@@ -86,6 +88,13 @@ pub fn npm_protocol(
         ))),
     );
     Ok(npm::router(npm.reached_through(origin).within(memory)))
+}
+
+pub fn cargo_protocol(shared: &Protocols, origin: PublicOrigin) -> Router {
+    let pool = &shared.pool;
+    let repositories =
+        RegistryCargoRepositories::new(PostgresRepositories::new(pool.clone()), authorising(pool));
+    cargo::router(Cargo::new(repositories, origin))
 }
 
 pub fn maven_protocol(shared: &Protocols, proxies: TrustedProxies, origin: PublicOrigin) -> Router {

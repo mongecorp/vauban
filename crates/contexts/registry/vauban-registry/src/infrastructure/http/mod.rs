@@ -275,7 +275,7 @@ impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
         };
         match repository.ecosystem() {
             Ecosystem::Oci => Ok(repository),
-            Ecosystem::Npm | Ecosystem::Maven => Err(OciError::NameUnknown),
+            Ecosystem::Npm | Ecosystem::Maven | Ecosystem::Cargo => Err(OciError::NameUnknown),
         }
     }
 

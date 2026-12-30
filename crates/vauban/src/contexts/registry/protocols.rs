@@ -1,4 +1,4 @@
-//! The registry protocols, OCI's, npm's and Maven's, over one store, one cache and one pull gate.
+//! The registry protocols, OCI's, npm's, Maven's and Cargo's, over one store, one cache and one pull gate.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,7 +7,7 @@ use axum::Router;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use vauban_api::CountedRepository;
-use vauban_ecosystem::infrastructure::http::{maven, npm};
+use vauban_ecosystem::infrastructure::http::{cargo, maven, npm};
 use vauban_identity::domain::SessionLifetime;
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::decision_cache::DEFAULT_LIFETIME;
@@ -198,6 +198,7 @@ pub async fn protocols(
         upstream,
     };
     let bearers = shared.bearers();
+    let cargo = ecosystem::cargo_protocol(&shared, origin.clone());
     let maven = ecosystem::maven_protocol(&shared, proxies, origin.clone());
     let npm = ecosystem::npm_protocol(
         &shared,
@@ -256,6 +257,10 @@ pub async fn protocols(
         vauban_api::ProtocolRoutes {
             prefix: maven::PREFIX,
             router: maven,
+        },
+        vauban_api::ProtocolRoutes {
+            prefix: cargo::PREFIX,
+            router: cargo,
         },
     ])?
     .merge(token_endpoint)
