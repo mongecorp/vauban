@@ -5,4 +5,7 @@ Report a vulnerability privately, through
 **Security** tab, then **Report a vulnerability**. Never in a public issue, discussion or pull
 request.
 
-Vauban is before 1.0: a fix lands on `main` and in the next release.
+The maintainer answers within 14 days, and agrees with you on when to disclose. Vauban is before 1.0: a fix
+lands on `main` and in the next release. Once it is out, the vulnerability is published as a
+[GitHub security advisory](https://github.com/mongecorp/vauban/security/advisories), with the versions it
+affects and what to do.
