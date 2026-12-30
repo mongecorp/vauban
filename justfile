@@ -181,7 +181,7 @@ empty-outbox-test:
 # The locked dependencies against today's advisories and yanks, which change without a commit.
 advisories:
     cargo deny check advisories
-    cd web && pnpm audit --prod --audit-level high
+    {{ just_executable() }} web-advisory-check
 
 # What reads bytes a stranger wrote, on inputs made up to break it: each target of `fuzz/` for that many
 # seconds, on the dependencies Vauban ships. libFuzzer needs flags the pinned toolchain only takes when told.
@@ -215,6 +215,10 @@ web-licence-check:
     trap 'rm -f "$report"' EXIT
     (cd web && pnpm licenses list --json) > "$report"
     {{ just_executable() }} web-licences "$report" web/licence-exceptions.json
+
+# Refuses an npm package with a known advisory, high or critical, that web/pnpm-workspace.yaml doesn't accept.
+web-advisory-check:
+    cd web && pnpm audit --audit-level high
 
 # Each package of a `pnpm licenses list --json` report whose licence cargo deny does not allow and
 # `exceptions` (package name → licence) does not name.
@@ -391,7 +395,7 @@ ci: ci-static ci-test ci-budget
     {{ just_executable() }} up
     {{ just_executable() }} ci-system
 
-ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test empty-outbox-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check unused-dependency-check crate-rules chart-check newer-than-released images-test soak-test minikube-test check-sql api-check && (disk "after ci-static")
+ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test empty-outbox-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check web-advisory-check unused-dependency-check crate-rules chart-check newer-than-released images-test soak-test minikube-test check-sql api-check && (disk "after ci-static")
 
 ci-test: (disk "before ci-test") coverage && (disk "after ci-test")
 

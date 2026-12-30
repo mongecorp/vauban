@@ -1,0 +1,32 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/mongecorp/vauban/blob/main/vauban.openvex.json",
+  "author": "The maintainer of Vauban",
+  "timestamp": "2026-12-30T16:20:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "@id": "https://rustsec.org/advisories/RUSTSEC-2023-0071",
+        "name": "RUSTSEC-2023-0071",
+        "aliases": [
+          "CVE-2023-49092",
+          "GHSA-c38w-74pg-36hr"
+        ]
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/vauban?repository_url=ghcr.io/mongecorp/vauban",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/rsa@0.9.10"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The attack times operations on an RSA private key. Vauban only verifies RS256 signatures with identity providers' public keys, and holds no RSA private key."
+    }
+  ]
+}
