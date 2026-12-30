@@ -631,6 +631,7 @@ spec:
         - path: { type: PathPrefix, value: /v2 }
         - path: { type: PathPrefix, value: /npm }
         - path: { type: PathPrefix, value: /maven }
+        - path: { type: PathPrefix, value: /cargo }
       timeouts: { request: 0s }
       backendRefs: [{ name: vauban-serve, port: 80 }]
     - backendRefs: [{ name: vauban-web, port: 80 }]

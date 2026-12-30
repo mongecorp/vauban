@@ -13,7 +13,12 @@ use axum::response::Response;
 use vauban_telemetry::{Durations, Kind, Label, RefusedOnPurpose, Sample};
 
 /// The first segment of a path each protocol answers under, and its name; all else is Vauban's API.
-const PROTOCOLS: [(&str, &str); 3] = [("v2", "oci"), ("npm", "npm"), ("maven", "maven")];
+const PROTOCOLS: [(&str, &str); 4] = [
+    ("v2", "oci"),
+    ("npm", "npm"),
+    ("maven", "maven"),
+    ("cargo", "cargo"),
+];
 const API: &str = "api";
 /// Asked by the cluster, not by a client: they answer while everything else fails.
 const PROBES: [&str; 2] = ["health", "metrics"];

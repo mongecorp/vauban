@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread::JoinHandle;
 
 use base64::Engine;
@@ -30,9 +30,16 @@ struct Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        let _ = self.process.kill();
+        let _ = asked_to_stop(&self.process);
         let _ = self.process.wait();
     }
+}
+
+/// Asks `process` to stop as the kubelet does, so it writes down what it held before it exits.
+fn asked_to_stop(process: &Child) -> std::io::Result<ExitStatus> {
+    Command::new("kill")
+        .args(["-TERM", &process.id().to_string()])
+        .status()
 }
 
 fn running(mut command: Command) -> Running {
@@ -216,9 +223,7 @@ impl ServedRegistry {
     /// Stops `serve` as the kubelet does, once it has written down what it held, and answers what
     /// it logged.
     pub fn stops_serving(&mut self) -> String {
-        let asked = Command::new("kill")
-            .args(["-TERM", &self.serve.process.id().to_string()])
-            .status();
+        let asked = asked_to_stop(&self.serve.process);
         assert!(asked.expect("kill runs").success());
         self.serve.process.wait().expect("serve exits");
         let printed = self.serve.printed.take().expect("serve stops once");

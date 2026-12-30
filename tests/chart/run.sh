@@ -338,6 +338,9 @@ expect "nothing is scraped unless asked" 'select(.kind == "PodMonitor") | .kind'
 expect "the Ingress sends the npm protocol to serve" \
   'select(.kind == "Ingress") | .spec.rules[0].http.paths[] | select(.path == "/npm") | .backend.service.name' \
   vauban-serve
+expect "the Ingress sends the Cargo protocol to serve" \
+  'select(.kind == "Ingress") | .spec.rules[0].http.paths[] | select(.path == "/cargo") | .backend.service.name' \
+  vauban-serve
 
 gateway=(--values "$chart/lint-values-gateway.yaml")
 route='select(.kind == "HTTPRoute") | .spec'
@@ -347,6 +350,9 @@ expect "the route's backend prefixes go to serve" \
   "$route | .rules[0].backendRefs[0].name" vauban-serve "${gateway[@]}"
 expect "the route sends the npm protocol to serve" \
   "$route | .rules[] | select(.matches[0].path.value == \"/npm\") | .backendRefs[0].name" vauban-serve \
+  "${gateway[@]}"
+expect "the route sends the Cargo protocol to serve" \
+  "$route | .rules[] | select(.matches[0].path.value == \"/cargo\") | .backendRefs[0].name" vauban-serve \
   "${gateway[@]}"
 expect "the route sends every other path to the SPA" \
   "$route | .rules[-1].backendRefs[0].name" vauban-web "${gateway[@]}"

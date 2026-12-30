@@ -62,6 +62,7 @@
         - option "OCI"
         - option "npm"
         - option "Maven"
+        - option "Cargo"
     - group:
       - text: Verdict
       - combobox "Verdict":
