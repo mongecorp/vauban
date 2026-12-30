@@ -69,7 +69,7 @@ fixed, or accepted there with its reason and the `analysis` job run again.
 | `lint` · `shell-check` · `workflow-check` | the code; every shell script and git hook, through shellcheck; every workflow, through actionlint (what breaks it) and zizmor (what makes it unsafe) |
 | `secret-check [range]` | the commits in `range` scanned for a secret by gitleaks: a pull request's own in `ci`, every branch's by default |
 | `migration-check` | a migration's version is taken once and newer than `main`'s, and none on `main` is edited, renamed or deleted |
-| `licence-check` · `web-licence-check` | every dependency's licence, the crates' and `web/`'s, and the crates' known advisories. `web/licence-exceptions.json` names the exceptions, each under exactly its licence |
+| `licence-check` · `web-licence-check` · `web-advisory-check` | every dependency's licence and known advisories, the crates' and `web/`'s. `web/licence-exceptions.json` names the exceptions, each under exactly its licence |
 | `crate-rules` | the dependency table under [Layout](#layout) |
 | `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; what it renders read back; every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose; and when the alerts fire and stop, on series played to `promtool` |
 | `newer-than-released` | `main` went on above the last release: its charts, and the contract it is compared with |
@@ -169,6 +169,7 @@ scripts/                 what only CI runs, called by its workflows: ci/ for its
 releases/                the notes of each release, written before its tag
 deny.toml                the licence boundary, as cargo-deny reads it
 osv-scanner.toml         the advisories deny.toml accepts, as OSV scanners read them; web/ has its own
+vauban.openvex.json      the vulnerabilities of what Vauban ships that don't affect it, as OpenVEX
 sonar-project.properties what SonarQube Cloud reads as code, reads as tests, and leaves out
 .bestpractices.json      the answers proposed for the OpenSSF Best Practices badge, which its site reads
 .sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
@@ -254,11 +255,41 @@ read aloud, and `theme-check` that every colour pair meets WCAG AA in both modes
 - **Tracked:** Dependabot proposes updates every week, OSV-Scanner reads the lockfiles every night, and each
   release carries an SBOM.
 
+## What a scanner finds
+
+| Found | Refused | Unless |
+| --- | --- | --- |
+| a known vulnerability in a crate, or a malicious or yanked one | whatever its severity | `deny.toml` says why it doesn't affect Vauban |
+| a known vulnerability in an npm package, or a malicious one | high or critical | `web/pnpm-workspace.yaml` accepts it, and `web/osv-scanner.toml` says why |
+| a licence the EUPL can't be combined with | always | `deny.toml` or `web/licence-exceptions.json` names the exception |
+| a weakness in the code, by clippy, zizmor or SonarQube Cloud | whatever its severity | it is accepted there with its reason |
+
+The `gate` check refuses these on a pull request, and again on a version tag before anything is published, SonarQube
+Cloud's apart. SonarQube Cloud can't read a pull request from a fork or from Dependabot either: the maintainer reads
+what it says of those on `main`, and fixes it before the next release.
+
+What comes to light later, in the nightly scans of the lockfiles and of the published images, or from CodeQL, is an
+alert. The maintainer fixes what is high or critical before the next release, or dismisses it with its reason. A
+vulnerability in a component Vauban ships that doesn't affect it is also written in `vauban.openvex.json`.
+
 ## Maintainers
 
 | Who | Role | Has access to |
 | --- | --- | --- |
 | [@noetica-cloud](https://github.com/noetica-cloud) | Maintainer: confirms issues, reviews and merges, releases, answers vulnerability reports | the repository's settings and secrets, the published packages, the private vulnerability reports |
+
+Nobody gets write access, a secret or the right to publish before the maintainer has reviewed who they are and what
+they contributed here. They get the least their role needs, with two-factor authentication on, and a line in this table,
+by pull request.
+
+## Secrets
+
+- **Stored:** as GitHub Actions secrets, never in Git: gitleaks reads each commit before it's made, each pull
+  request, and every branch at night. There are two sorts: SonarQube Cloud's token, and what the nightly soak needs to
+  reach its install.
+- **Read:** only by the job that needs one, never by a pull request from a fork. Publishing and signing use none:
+  GitHub gives each run a token of its own, and signatures are keyless.
+- **Replaced:** at once when one may have leaked, and when someone who could read it leaves.
 
 ## Releasing
 
