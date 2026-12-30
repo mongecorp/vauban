@@ -46,6 +46,21 @@ impl<T: LayerTraversal, S: RpmSqlite> ExtractComposition for Extractor<T, S> {
             Err(error) => refused(error, layers).map(Composition::unknown),
         }
     }
+
+    async fn extract_crate(&self, packed: &Digest) -> Result<Composition, ExtractionError> {
+        let layers = std::slice::from_ref(packed);
+        let databases = match self.traversal.read_crate(packed).await {
+            Ok(databases) => databases,
+            Err(error) => return refused(error, layers).map(Composition::unknown),
+        };
+        let unreadable = databases
+            .readings()
+            .find_map(|(_, manifest)| unreadable_database(manifest));
+        Ok(match unreadable {
+            Some(reason) => Composition::unknown(reason),
+            None => compose(&databases, &self.sqlite, layers),
+        })
+    }
 }
 
 /// A traversal the layers refused is a composition; one the store failed is retried.

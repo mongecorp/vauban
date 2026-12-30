@@ -3,7 +3,7 @@
 //! archives.
 
 use super::java_archive::{self, ArchiveLimits};
-use super::{Reading, npm_package};
+use super::{Reading, crate_manifest, npm_package};
 
 const NODE_MODULES: &str = "node_modules";
 /// Where npm packs a package's own manifest in its tarball.
@@ -14,6 +14,8 @@ const JAVA_ARCHIVES: [&str; 4] = [".jar", ".war", ".ear", ".aar"];
 pub enum LanguageManifest {
     NpmPackage,
     JavaArchive,
+    /// The manifest a `.crate` packs for itself, never looked for in an image.
+    Crate,
 }
 
 impl LanguageManifest {
@@ -32,6 +34,7 @@ impl LanguageManifest {
     pub fn too_large(self) -> &'static str {
         match self {
             Self::NpmPackage => "a package.json larger than is read",
+            Self::Crate => "a Cargo.toml larger than is read",
             Self::JavaArchive => "a jar larger than the Java archive size limit is not read",
         }
     }
@@ -39,7 +42,7 @@ impl LanguageManifest {
     /// Whether `contents` open as this kind of manifest at all.
     pub fn opens(self, contents: &[u8]) -> bool {
         match self {
-            Self::NpmPackage => true,
+            Self::NpmPackage | Self::Crate => true,
             Self::JavaArchive => java_archive::opens(contents),
         }
     }
@@ -47,6 +50,7 @@ impl LanguageManifest {
     pub fn read(self, path: &str, contents: &[u8], inflated_limit: u64) -> Reading {
         match self {
             Self::NpmPackage => npm_package::read(path, contents),
+            Self::Crate => crate_manifest::read(path, contents),
             Self::JavaArchive => {
                 java_archive::read(path, contents, ArchiveLimits::within(inflated_limit))
             }

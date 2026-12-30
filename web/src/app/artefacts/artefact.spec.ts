@@ -452,6 +452,27 @@ describe('Artefact', () => {
     ]).toEqual([true, false]);
   });
 
+  it('is titled by name and version and said to be a crate when a Cargo repository holds it', async () => {
+    const fixture = await opened(
+      artefact({
+        mediaType: 'application/vnd.vauban.cargo.crate+gzip',
+        placements: [
+          placement('crates-io', {
+            tags: [],
+            package: { name: 'serde', version: '1.0.219' },
+            links: {},
+          }),
+        ],
+      }),
+    );
+
+    expect([
+      heading(fixture),
+      page(fixture).includes('Rust crate'),
+      page(fixture).includes('application/vnd.vauban.cargo.crate+gzip'),
+    ]).toEqual(['serde@1.0.219', true, false]);
+  });
+
   /** A Maven release that holds only its pom: there is nothing else to read of it. */
   function pomAlone() {
     return artefact({

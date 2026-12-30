@@ -9,7 +9,7 @@ use crate::application::port::TraversalError;
 use crate::contract::Limit;
 use crate::domain::{
     EscapesRoot, LARGEST_COMPOSITION, LanguageManifest, LayerEntry, PackageDatabases, Reading,
-    SAME_FILE_TWICE, TraversalLimits, installed_path, is_elf, read_embedded_list,
+    SAME_FILE_TWICE, TraversalLimits, crate_manifest, installed_path, is_elf, read_embedded_list,
 };
 
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
@@ -26,9 +26,18 @@ pub struct Traversal {
     started: Instant,
     entries: usize,
     databases: PackageDatabases,
-    /// For an npm tarball, the paths its files were installed at so far.
-    installed: Option<HashSet<String>>,
-    installed_path_bytes: u64,
+    packing: Packing,
+    /// For a package, the paths its files were read at so far.
+    read_at: HashSet<String>,
+    read_at_bytes: u64,
+}
+
+/// How what is traversed packs its files.
+enum Packing {
+    /// Each where the image has it.
+    Layer,
+    NpmTarball,
+    Crate,
 }
 
 impl Traversal {
@@ -39,15 +48,24 @@ impl Traversal {
             started: Instant::now(),
             entries: 0,
             databases: PackageDatabases::default(),
-            installed: None,
-            installed_path_bytes: 0,
+            packing: Packing::Layer,
+            read_at: HashSet::new(),
+            read_at_bytes: 0,
         }
     }
 
     /// An npm tarball's traversal: each file is read where npm installs it.
     pub fn of_npm_tarball(limits: TraversalLimits) -> Self {
         Self {
-            installed: Some(HashSet::new()),
+            packing: Packing::NpmTarball,
+            ..Self::new(limits)
+        }
+    }
+
+    /// A `.crate`'s traversal: its own manifest is read, and nothing else it packs.
+    pub fn of_crate(limits: TraversalLimits) -> Self {
+        Self {
+            packing: Packing::Crate,
             ..Self::new(limits)
         }
     }
@@ -129,10 +147,14 @@ impl Traversal {
         if !kind.is_file() {
             return Ok(());
         }
-        let Some(path) = self.installed(layer, path)? else {
+        let Some(path) = self.read_where(layer, path)? else {
             return Ok(());
         };
-        if let Some(manifest) = LanguageManifest::at(&path) {
+        let manifest = match self.packing {
+            Packing::Crate => Some(LanguageManifest::Crate),
+            Packing::Layer | Packing::NpmTarball => LanguageManifest::at(&path),
+        };
+        if let Some(manifest) = manifest {
             return self.apply_manifest(layer, path, manifest, entry);
         }
         if !PackageDatabases::is_kept(&path) {
@@ -161,21 +183,24 @@ impl Traversal {
 
 impl Traversal {
     /// Where the file written at `path` is read: in an npm tarball, where npm installs it, and
-    /// nowhere when it is at the tarball's top or installed there once already.
-    fn installed(&mut self, layer: usize, path: String) -> Result<Option<String>, TraversalError> {
-        let Some(installed) = &mut self.installed else {
-            return Ok(Some(path));
+    /// nowhere when it is at the tarball's top; in a crate, nowhere but its own manifest. A
+    /// package's file is read at one path once.
+    fn read_where(&mut self, layer: usize, path: String) -> Result<Option<String>, TraversalError> {
+        let path = match self.packing {
+            Packing::Layer => return Ok(Some(path)),
+            Packing::NpmTarball => installed_path(&path),
+            Packing::Crate => crate_manifest::is_its_own(&path).then_some(path),
         };
-        let Some(path) = installed_path(&path) else {
+        let Some(path) = path else {
             return Ok(None);
         };
-        if !installed.insert(path.clone()) {
+        if !self.read_at.insert(path.clone()) {
             let reading = Reading::unreadable(&path, SAME_FILE_TWICE);
             self.keep_reading(layer, path, reading)?;
             return Ok(None);
         }
-        self.installed_path_bytes += path.len() as u64;
-        if self.installed_path_bytes > self.limits.package_database_bytes {
+        self.read_at_bytes += path.len() as u64;
+        if self.read_at_bytes > self.limits.package_database_bytes {
             return Err(TraversalError::LimitCrossed {
                 layer,
                 limit: Limit::PackageDatabaseBytes,

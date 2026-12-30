@@ -27,7 +27,9 @@ use vauban_composition::infrastructure::{
     StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
 };
 use vauban_outbox::Handler;
-use vauban_registry::contract::{ArtefactHeldAs, ArtefactIngested, HeldAs, MAVEN_JAR, NPM_TARBALL};
+use vauban_registry::contract::{
+    ArtefactHeldAs, ArtefactIngested, CARGO_CRATE, HeldAs, MAVEN_JAR, NPM_TARBALL,
+};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const ONE_PACKAGE: &[u8] =
@@ -1427,4 +1429,90 @@ async fn a_file_at_a_tarball_s_top_is_skipped_as_npm_skips_it() {
             "package/package.json".to_owned()
         )]
     );
+}
+
+/// `pad-tools@1.0.0` as Cargo packs it, holding `files` besides a file of this spec's own.
+fn crate_held_as_pad_tools(files: &[(&str, &str)]) -> Pushed {
+    let mut pushed = tarball_held_as_left_pad(files);
+    pushed.payload["media_type"] = CARGO_CRATE.into();
+    pushed.payload["held_as"] =
+        serde_json::to_value(HeldAs::cargo("pad-tools", "1.0.0")).expect("a value");
+    pushed
+}
+
+/// Each component of `digest`, where it was found, and its licence.
+async fn licensed(pool: &PgPool, digest: &str) -> Vec<(String, String, Licence)> {
+    compositions(pool)
+        .occurrences(digest)
+        .await
+        .expect("the read model is readable")
+        .into_iter()
+        .map(|found| (found.component.purl, found.path, found.component.licence))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_ingested_crate_has_its_name_version_and_licence_recorded_from_its_own_manifest_alone() {
+    let pool = pool().await;
+    let pushed = crate_held_as_pad_tools(&[
+        (
+            "pad-tools-1.0.0/tests/fixture/Cargo.toml",
+            "[package]\nname = \"fixture\"\nversion = \"9.0.0\"\n",
+        ),
+        (
+            "pad-tools-1.0.0/node_modules/pad/package.json",
+            r#"{"name":"pad","version":"1.0.0"}"#,
+        ),
+        (
+            "pad-tools-1.0.0/Cargo.toml",
+            "[package]\nname = \"pad-tools\"\nversion = \"1.0.0\"\nlicense = \"MIT OR Apache-2.0\"\n",
+        ),
+    ]);
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        (
+            licensed(&pool, &pushed.digest).await,
+            compositions(&pool)
+                .quality(&pushed.digest)
+                .await
+                .expect("readable")
+        ),
+        (
+            vec![(
+                "pkg:cargo/pad-tools@1.0.0".to_owned(),
+                "pad-tools-1.0.0/Cargo.toml".to_owned(),
+                Licence::Expression("MIT OR Apache-2.0".to_owned())
+            )],
+            Some(CompositionQuality::Complete)
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_crate_whose_manifest_cannot_be_read_is_undetermined_though_held_as_what_it_is() {
+    let pool = pool().await;
+    let unreadable = crate_held_as_pad_tools(&[("pad-tools-1.0.0/Cargo.toml", "[package\n")]);
+    let missing = crate_held_as_pad_tools(&[]);
+
+    for pushed in [unreadable, missing] {
+        deliver(&pushed, &pool).await;
+
+        let quality = compositions(&pool)
+            .quality(&pushed.digest)
+            .await
+            .expect("readable");
+        assert!(
+            matches!(quality, Some(CompositionQuality::Unknown { .. })),
+            "{quality:?}"
+        );
+        assert_eq!(
+            found(&pool, &pushed.digest).await,
+            [(
+                "pkg:cargo/pad-tools@1.0.0".to_owned(),
+                "pad-tools/1.0.0/download".to_owned()
+            )]
+        );
+    }
 }

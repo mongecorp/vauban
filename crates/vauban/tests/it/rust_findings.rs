@@ -98,7 +98,7 @@ async fn holding_a_rust_image() -> (ServedRegistry, String) {
 
 /// The crates.io record `id` on `package`, affecting every version below `fixed`, with `rest` of its
 /// fields.
-fn advisory(id: &str, package: &str, fixed: &str, rest: Value) -> Value {
+pub fn advisory(id: &str, package: &str, fixed: &str, rest: Value) -> Value {
     let mut record = json!({
         "id": id, "modified": "2026-11-30T10:00:00Z",
         "affected": [{
@@ -121,7 +121,7 @@ fn on_tokio_and_serde() -> [Value; 2] {
 }
 
 /// `maintain` importing `records` as the crates.io feed, then matching them: what it printed.
-fn maintained(registry: &ServedRegistry, records: &[Value]) -> String {
+pub fn maintained(registry: &ServedRegistry, records: &[Value]) -> String {
     let bundle = tempfile::tempdir().expect("a temporary directory");
     std::fs::create_dir(bundle.path().join("crates.io")).expect("a feed directory");
     let file = std::fs::File::create(bundle.path().join("crates.io/all.zip"));
@@ -150,7 +150,7 @@ fn maintained(registry: &ServedRegistry, records: &[Value]) -> String {
 }
 
 /// The (advisory, component) pairs found in `image`, sorted.
-async fn findings_of(registry: &ServedRegistry, image: &str) -> Vec<(String, String)> {
+pub async fn findings_of(registry: &ServedRegistry, image: &str) -> Vec<(String, String)> {
     sqlx::query_as(
         "SELECT advisory_id, component_purl FROM finding WHERE artefact_digest = $1
          ORDER BY advisory_id, component_purl",
@@ -196,7 +196,7 @@ async fn a_rebuild_finds_in_a_rust_binary_what_the_incremental_match_found() {
 }
 
 /// Refuses a finding of high severity or above.
-async fn refusing_from_high(registry: &ServedRegistry) {
+pub async fn refusing_from_high(registry: &ServedRegistry) {
     let policies = PostgresPolicies::new(registry.database.pool().await);
     let (version, _) = policies.current().await.expect("a policy is in force");
     let policy = Policy::new(vec![AuthoredRule {

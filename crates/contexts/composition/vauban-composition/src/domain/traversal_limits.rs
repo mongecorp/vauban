@@ -20,7 +20,7 @@ pub struct TraversalLimits {
 /// `work`'s memory.
 const LARGEST_JAVA_ARCHIVE: u64 = 128 << 20;
 
-const LARGEST_NPM_MANIFEST: u64 = 4 << 20;
+const LARGEST_PACKAGE_MANIFEST: u64 = 4 << 20;
 
 impl TraversalLimits {
     /// The largest Java archive read whole, and the largest jar inside it.
@@ -32,7 +32,7 @@ impl TraversalLimits {
     pub fn language_manifest_bytes(&self, manifest: LanguageManifest) -> u64 {
         match manifest {
             LanguageManifest::JavaArchive => self.java_archive_bytes(),
-            LanguageManifest::NpmPackage => LARGEST_NPM_MANIFEST,
+            LanguageManifest::NpmPackage | LanguageManifest::Crate => LARGEST_PACKAGE_MANIFEST,
         }
     }
 }

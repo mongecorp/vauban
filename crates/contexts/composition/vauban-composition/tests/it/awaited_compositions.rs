@@ -8,7 +8,7 @@ use vauban_composition::application::port::{
 };
 use vauban_composition::contract::{AwaitedCompositions, ReadModelError, Uncomposed};
 use vauban_composition::infrastructure::{StoredAwaitedCompositions, StoredImageManifests};
-use vauban_registry::contract::{MAVEN_JAR, NPM_TARBALL};
+use vauban_registry::contract::{CARGO_CRATE, MAVEN_JAR, NPM_TARBALL};
 use vauban_storage::contract::Digest;
 
 use crate::support::{
@@ -194,6 +194,12 @@ async fn an_npm_tarball_is_awaited_without_reading_it() {
 async fn a_deployed_jar_is_awaited_without_reading_it() {
     let jar = awaited(Held::As(MAVEN_JAR), b"not read yet".to_vec()).await;
     assert_eq!(jar.expect("readable"), Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn a_crate_is_awaited_without_reading_it() {
+    let held = awaited(Held::As(CARGO_CRATE), b"not read yet".to_vec()).await;
+    assert_eq!(held.expect("readable"), Uncomposed::Awaited);
 }
 
 #[tokio::test]

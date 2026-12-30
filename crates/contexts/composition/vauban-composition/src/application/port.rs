@@ -239,6 +239,13 @@ pub trait ExtractComposition: Send + Sync {
         &self,
         tarball: &Digest,
     ) -> impl Future<Output = Result<Composition, ExtractionError>> + Send;
+
+    /// The composition of a `.crate`: the crate its own manifest names, and unknown when that
+    /// manifest cannot be read.
+    fn extract_crate(
+        &self,
+        packed: &Digest,
+    ) -> impl Future<Output = Result<Composition, ExtractionError>> + Send;
 }
 
 /// The layers could not be read at all: the extraction is retried, never recorded.
@@ -272,6 +279,12 @@ pub trait LayerTraversal: Send + Sync {
     fn read_npm_tarball(
         &self,
         tarball: &Digest,
+    ) -> impl Future<Output = Result<PackageDatabases, TraversalError>> + Send;
+
+    /// Reads a `.crate`, as the one layer `packed`, for its own manifest alone.
+    fn read_crate(
+        &self,
+        packed: &Digest,
     ) -> impl Future<Output = Result<PackageDatabases, TraversalError>> + Send;
 }
 

@@ -14,7 +14,9 @@ use vauban_provenance::application::port::{
 use vauban_provenance::contract::{AttachmentsReading, ReadModelError};
 use vauban_provenance::domain::{Assurance, KeyChecks, SignatureRefusal, Signer, TrustPolicy};
 use vauban_provenance::infrastructure::http::{ArtefactSignaturesApi, artefact_signatures_router};
-use vauban_registry::contract::{ArtefactPlacements, NPM_TARBALL, Placement, PlacementsError};
+use vauban_registry::contract::{
+    ArtefactPlacements, CARGO_CRATE, NPM_TARBALL, Placement, PlacementsError,
+};
 use vauban_storage::contract::Digest;
 
 const SESSION: &str = "vauban_session=a-live-session";
@@ -367,18 +369,20 @@ async fn reads_an_unsigned_artefact_as_read_with_no_signature() {
 
 #[tokio::test]
 async fn never_reads_the_signatures_of_a_package() {
-    let (_, body) = get(
-        readable_as(NPM_TARBALL),
-        settled(Vec::new()),
-        Trusting(Vec::new()),
-        DIGEST,
-    )
-    .await;
+    for package in [NPM_TARBALL, CARGO_CRATE] {
+        let (_, body) = get(
+            readable_as(package),
+            settled(Vec::new()),
+            Trusting(Vec::new()),
+            DIGEST,
+        )
+        .await;
 
-    assert_eq!(
-        body,
-        json!({ "reading": "never-read-for-this-kind", "signatures": [] })
-    );
+        assert_eq!(
+            body,
+            json!({ "reading": "never-read-for-this-kind", "signatures": [] })
+        );
+    }
 }
 
 #[tokio::test]

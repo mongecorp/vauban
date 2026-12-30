@@ -4,9 +4,7 @@ use std::collections::BTreeMap;
 
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
-use vauban_registry::contract::{
-    ArtefactPlacements, MAVEN_JAR, NPM_TARBALL, Placement, PlacementsError,
-};
+use vauban_registry::contract::{ArtefactPlacements, PACKAGE_TYPES, Placement, PlacementsError};
 use vauban_storage::contract::{Digest, DigestError};
 
 use super::port::{KeptCheck, KeptSignature, KeptSignatures, TrustPolicies, TrustPoliciesError};
@@ -20,7 +18,7 @@ pub enum ArtefactSignatures {
     /// What was pushed is not read for its signatures yet, or a signature made with a key is not
     /// checked yet against a key a repository the caller may read trusts.
     NotReadYet,
-    /// Signatures are read for images alone; an npm or Maven package's never are.
+    /// Signatures are read for images alone; a package's never are.
     NeverReadForThisKind,
 }
 
@@ -75,7 +73,7 @@ pub async fn artefact_signatures(
     }
     let is_a_package = readable
         .iter()
-        .any(|placement| [NPM_TARBALL, MAVEN_JAR].contains(&placement.media_type.as_str()));
+        .any(|placement| PACKAGE_TYPES.contains(&placement.media_type.as_str()));
     if is_a_package {
         return Ok(Some(ArtefactSignatures::NeverReadForThisKind));
     }

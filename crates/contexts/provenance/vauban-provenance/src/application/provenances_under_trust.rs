@@ -1,4 +1,4 @@
-use vauban_registry::contract::{HeldMediaTypes, MAVEN_JAR, NPM_TARBALL};
+use vauban_registry::contract::{HeldMediaTypes, PACKAGE_TYPES};
 use vauban_storage::contract::Digest;
 
 use crate::contract::{HeldUnder, ProvenanceRead, ProvenanceStandings, ReadModelError};
@@ -27,7 +27,7 @@ impl<K: KeptProvenanceStandings, H: HeldMediaTypes> ProvenanceStandings
             .map_err(|error| ReadModelError(Box::new(error)))?;
         let is_a_package = media_types
             .iter()
-            .any(|media_type| [NPM_TARBALL, MAVEN_JAR].contains(&media_type.as_str()));
+            .any(|media_type| PACKAGE_TYPES.contains(&media_type.as_str()));
         if is_a_package {
             return Ok(ProvenanceRead::NotReadForPackages);
         }

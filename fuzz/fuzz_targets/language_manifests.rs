@@ -1,4 +1,5 @@
-//! The files that name application packages: npm's `package.json` and Java archives.
+//! The files that name application packages: npm's `package.json`, Java archives and a crate's
+//! `Cargo.toml`.
 #![no_main]
 
 use std::io::{Cursor, Write};
@@ -16,6 +17,7 @@ const NAMING_A_JAR: [&str; 2] = [
 fuzz_target!(|contents: &[u8]| {
     let _ = LanguageManifest::NpmPackage.read("package/package.json", contents, MOST_INFLATED);
     let _ = LanguageManifest::JavaArchive.read("app/library.jar", contents, MOST_INFLATED);
+    let _ = LanguageManifest::Crate.read("pad-1.0.0/Cargo.toml", contents, MOST_INFLATED);
     let _ = LanguageManifest::JavaArchive.read(
         "app/library.jar",
         &jar_named_by(contents),
