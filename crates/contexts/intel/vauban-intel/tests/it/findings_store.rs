@@ -255,8 +255,86 @@ async fn an_artefacts_findings_are_published_as_matching_kept_them() {
             scoring: Scoring::NotScoredYet,
             fixed_version: Some("1.0.1".to_owned()),
             is_version_compared: true,
+            is_informational: false,
         }]
     );
+}
+
+/// A crates.io record `id` standing for `alias` too, `informational` as RustSec says it.
+fn crate_advisory(id: &str, alias: &str, informational: Option<&str>) -> Advisory {
+    let record = serde_json::json!({
+        "id": id, "modified": "2026-11-30T10:00:00Z", "aliases": [alias],
+        "affected": [{
+            "package": { "ecosystem": "crates.io", "name": "rsa" },
+            "database_specific": { "informational": informational },
+        }],
+    });
+    Advisory::from_osv(record.to_string().as_bytes()).expect("an OSV record")
+}
+
+/// What is published of an artefact found affected by `found`, once `advisories` are kept in the
+/// feed they are found in.
+async fn published(advisories: &[Advisory], found: &[&str]) -> Vec<PublishedFinding> {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    let (feed, digest) = (unique("test"), unique("sha256:crates"));
+    let set = sets.open().await.unwrap();
+    sets.record(set, &feed, advisories).await.unwrap();
+    let findings = PostgresFindings::new(pool);
+    let found: Vec<Finding> = found
+        .iter()
+        .map(|id| Finding {
+            feed: feed.clone(),
+            ..finding(&digest, id)
+        })
+        .collect();
+    findings.replace(&digest, 1, &found).await.unwrap();
+    ArtefactFindings::of(&findings, &digest).await.unwrap()
+}
+
+fn advisories_of(published: &[PublishedFinding]) -> Vec<&str> {
+    published
+        .iter()
+        .map(|finding| finding.advisory.as_str())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_vulnerability_rustsec_and_github_both_file_is_published_once_as_github_files_it() {
+    let published = published(
+        &[
+            crate_advisory("RUSTSEC-2023-0071", "GHSA-c38w-74pg-36hr", None),
+            crate_advisory("GHSA-c38w-74pg-36hr", "RUSTSEC-2023-0071", None),
+        ],
+        &["RUSTSEC-2023-0071", "GHSA-c38w-74pg-36hr"],
+    )
+    .await;
+
+    assert_eq!(advisories_of(&published), ["GHSA-c38w-74pg-36hr"]);
+}
+
+#[tokio::test]
+async fn a_vulnerability_only_rustsec_finds_in_a_component_is_published_as_it_files_it() {
+    let published = published(
+        &[
+            crate_advisory("RUSTSEC-2023-0071", "GHSA-c38w-74pg-36hr", None),
+            crate_advisory("GHSA-c38w-74pg-36hr", "RUSTSEC-2023-0071", None),
+        ],
+        &["RUSTSEC-2023-0071"],
+    )
+    .await;
+
+    assert_eq!(advisories_of(&published), ["RUSTSEC-2023-0071"]);
+}
+
+#[tokio::test]
+async fn a_finding_is_published_as_informational_when_its_advisory_is() {
+    let unmaintained = crate_advisory("RUSTSEC-2026-0543", "none", Some("unmaintained"));
+
+    let published = published(&[unmaintained], &["RUSTSEC-2026-0543"]).await;
+
+    assert!(published[0].is_informational);
 }
 
 #[tokio::test]

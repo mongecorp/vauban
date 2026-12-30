@@ -446,6 +446,7 @@ fn critical_finding() -> PublishedFinding {
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
         is_version_compared: true,
+        is_informational: false,
     }
 }
 
@@ -1580,6 +1581,7 @@ fn judged_critical_finding() -> Finding {
         severity: Severity::Critical,
         is_severity_stated: true,
         is_version_compared: true,
+        is_informational: false,
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }

@@ -422,6 +422,7 @@ fn high_finding(waived_by: Option<Uuid>) -> JudgedFinding {
             severity: Severity::High,
             is_severity_stated: true,
             is_version_compared: true,
+            is_informational: false,
             scoring: Scoring::NotScoredYet,
             fixed_version: Some("3.0.9-2".to_owned()),
         },

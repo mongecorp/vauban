@@ -1,7 +1,7 @@
 use super::holding_ranges::holding_ranges;
-use super::port::{FiledRange, PackageKey, RangesInForce};
+use super::port::{PackageKey, RangeInForce, RangesInForce};
 use crate::contract::{ClaimedFindings, FindingsOfClaims, FindingsUnavailable, PublishedFinding};
-use crate::domain::Candidate;
+use crate::domain::{AliasedFinding, Candidate, each_vulnerability_once};
 
 /// Claims matched as an artefact's components are, against the ranges of the set in force.
 pub struct ClaimsMatching<R> {
@@ -40,14 +40,15 @@ impl<R: RangesInForce> ClaimedFindings for ClaimsMatching<R> {
             .filed_in_force(&keys)
             .await
             .map_err(|error| FindingsUnavailable(Box::new(error)))?;
-        let mut findings: Vec<PublishedFinding> = claimed
+        let found: Vec<AliasedFinding> = claimed
             .iter()
             .flat_map(|(purl, candidate, _)| {
                 holding_ranges(candidate, &in_force.ranges)
                     .into_iter()
-                    .map(|filed| finding(purl, filed, filed.range.compares(candidate)))
+                    .map(|held| finding(purl, held, held.filed.range.compares(candidate)))
             })
             .collect();
+        let mut findings = each_vulnerability_once(found);
         findings.sort_by(|one, other| ordered(one).cmp(&ordered(other)));
         findings.dedup();
         Ok(FindingsOfClaims {
@@ -66,9 +67,10 @@ fn comparable(purl: &str) -> Option<(Candidate, PackageKey)> {
     Some((candidate, PackageKey { ecosystem, package }))
 }
 
-/// What `filed` finds in a component claimed as `purl`, which no layer holds.
-fn finding(purl: &str, filed: &FiledRange, is_version_compared: bool) -> PublishedFinding {
-    PublishedFinding {
+/// What `held` finds in a component claimed as `purl`, which no layer holds.
+fn finding(purl: &str, held: &RangeInForce, is_version_compared: bool) -> AliasedFinding {
+    let filed = &held.filed;
+    let finding = PublishedFinding {
         advisory: filed.advisory_id.clone(),
         feed: filed.feed.clone(),
         component: purl.to_owned(),
@@ -77,6 +79,11 @@ fn finding(purl: &str, filed: &FiledRange, is_version_compared: bool) -> Publish
         scoring: filed.scoring,
         fixed_version: filed.range.upper.fixed_version().map(str::to_owned),
         is_version_compared,
+        is_informational: held.is_informational,
+    };
+    AliasedFinding {
+        finding,
+        aliases: held.aliases.clone(),
     }
 }
 

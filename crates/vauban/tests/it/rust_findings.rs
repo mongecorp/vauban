@@ -5,16 +5,22 @@ use std::io::Write;
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
-use serde_json::json;
+use serde_json::{Value, json};
+use time::OffsetDateTime;
+use vauban_policy::application::port::Policies;
+use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
+use vauban_policy::infrastructure::postgres::PostgresPolicies;
 
 use crate::components_not_compared::{APP, judged};
 use crate::served_registry::ServedRegistry;
 
 const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
 const CRATES: &str = r#"{"packages":[
-  {"name":"server","version":"0.3.0","source":"local","root":true,"dependencies":[1,2]},
+  {"name":"server","version":"0.3.0","source":"local","root":true,"dependencies":[1,2,3,4]},
   {"name":"tokio","version":"1.9.0","source":"crates.io","dependencies":[]},
-  {"name":"serde","version":"1.0.200","source":"crates.io","dependencies":[]}
+  {"name":"serde","version":"1.0.200","source":"crates.io","dependencies":[]},
+  {"name":"chrono","version":"0.4.45","source":"crates.io","dependencies":[]},
+  {"name":"rsa","version":"0.9.10","source":"crates.io","dependencies":[]}
 ]}"#;
 
 /// An ELF executable whose `.dep-v0` section holds `crates`, as `cargo auditable` embeds them.
@@ -51,10 +57,8 @@ fn auditable_binary(crates: &str) -> Vec<u8> {
     binary
 }
 
-/// The registry holding an image of one Rust binary, composed before any advisory is known, and
-/// the image's digest.
-async fn holding_a_rust_image() -> (ServedRegistry, String) {
-    let registry = ServedRegistry::holding(&[APP]).await;
+/// Pushes an image of one Rust binary into [`APP`], and answers its digest.
+fn rust_image(registry: &ServedRegistry) -> String {
     let binary = auditable_binary(CRATES);
     let mut archive = tar::Builder::new(Vec::new());
     let mut header = tar::Header::new_gnu();
@@ -77,7 +81,13 @@ async fn holding_a_rust_image() -> (ServedRegistry, String) {
             "digest": registry.uploads(APP, &layer), "size": layer.len(),
         }],
     });
-    let image = registry.pushes(APP, IMAGE, &manifest.to_string());
+    registry.pushes(APP, IMAGE, &manifest.to_string())
+}
+
+/// The registry holding a Rust image composed before any advisory is known, and its digest.
+async fn holding_a_rust_image() -> (ServedRegistry, String) {
+    let registry = ServedRegistry::holding(&[APP]).await;
+    let image = rust_image(&registry);
     judged(&registry, &image).await;
     registry
         .database
@@ -86,30 +96,43 @@ async fn holding_a_rust_image() -> (ServedRegistry, String) {
     (registry, image)
 }
 
-/// `maintain` importing a crates.io feed whose advisories are fixed in tokio 1.10.0 and in serde
-/// 1.0.200, then matching them: what it printed.
-fn maintained(registry: &ServedRegistry) -> String {
+/// The crates.io record `id` on `package`, affecting every version below `fixed`, with `rest` of its
+/// fields.
+fn advisory(id: &str, package: &str, fixed: &str, rest: Value) -> Value {
+    let mut record = json!({
+        "id": id, "modified": "2026-11-30T10:00:00Z",
+        "affected": [{
+            "package": { "ecosystem": "crates.io", "name": package },
+            "ranges": [{ "type": "SEMVER", "events": [{ "introduced": "0.0.0-0" }, { "fixed": fixed }] }],
+        }],
+    });
+    for (field, value) in rest.as_object().expect("fields") {
+        record[field] = value.clone();
+    }
+    record
+}
+
+/// Advisories fixed in tokio 1.10.0 and in serde 1.0.200.
+fn on_tokio_and_serde() -> [Value; 2] {
+    [
+        advisory("RUSTSEC-2026-0001", "tokio", "1.10.0", json!({})),
+        advisory("RUSTSEC-2026-0002", "serde", "1.0.200", json!({})),
+    ]
+}
+
+/// `maintain` importing `records` as the crates.io feed, then matching them: what it printed.
+fn maintained(registry: &ServedRegistry, records: &[Value]) -> String {
     let bundle = tempfile::tempdir().expect("a temporary directory");
     std::fs::create_dir(bundle.path().join("crates.io")).expect("a feed directory");
     let file = std::fs::File::create(bundle.path().join("crates.io/all.zip"));
     let mut archive = zip::ZipWriter::new(file.expect("an archive"));
-    for (id, name, fixed) in [
-        ("RUSTSEC-2026-0001", "tokio", "1.10.0"),
-        ("RUSTSEC-2026-0002", "serde", "1.0.200"),
-    ] {
+    for (index, record) in records.iter().enumerate() {
         archive
             .start_file(
-                format!("{id}.json"),
+                format!("record-{index}.json"),
                 zip::write::SimpleFileOptions::default(),
             )
             .expect("an entry");
-        let record = json!({
-            "id": id, "modified": "2026-11-30T10:00:00Z",
-            "affected": [{
-                "package": { "ecosystem": "crates.io", "name": name },
-                "ranges": [{ "type": "SEMVER", "events": [{ "introduced": "0.0.0-0" }, { "fixed": fixed }] }],
-            }],
-        });
         archive
             .write_all(record.to_string().as_bytes())
             .expect("a record");
@@ -149,7 +172,7 @@ fn the_tokio_finding() -> Vec<(String, String)> {
 async fn an_image_already_held_gains_the_findings_of_its_rust_binary_s_crates() {
     let (registry, image) = holding_a_rust_image().await;
 
-    maintained(&registry);
+    maintained(&registry, &on_tokio_and_serde());
 
     assert_eq!(findings_of(&registry, &image).await, the_tokio_finding());
 }
@@ -157,17 +180,78 @@ async fn an_image_already_held_gains_the_findings_of_its_rust_binary_s_crates() 
 #[tokio::test]
 async fn a_rebuild_finds_in_a_rust_binary_what_the_incremental_match_found() {
     let (registry, image) = holding_a_rust_image().await;
-    maintained(&registry);
+    maintained(&registry, &on_tokio_and_serde());
     registry
         .database
         .as_superuser("INSERT INTO vauban.findings_rebuild DEFAULT VALUES")
         .await;
 
-    let rebuilding = maintained(&registry);
+    let rebuilding = maintained(&registry, &on_tokio_and_serde());
 
     assert!(
         rebuilding.contains("vauban maintain: findings rebuilt"),
         "{rebuilding}"
     );
     assert_eq!(findings_of(&registry, &image).await, the_tokio_finding());
+}
+
+/// Refuses a finding of high severity or above.
+async fn refusing_from_high(registry: &ServedRegistry) {
+    let policies = PostgresPolicies::new(registry.database.pool().await);
+    let (version, _) = policies.current().await.expect("a policy is in force");
+    let policy = Policy::new(vec![AuthoredRule {
+        id: "nothing-high".to_owned(),
+        author: "alice".to_owned(),
+        modified_at: OffsetDateTime::now_utc(),
+        disabled_for: vec![],
+        rule: Rule::SeverityThreshold {
+            minimum: Severity::High,
+        },
+    }])
+    .expect("one rule");
+    policies
+        .supersede(version, &policy)
+        .await
+        .expect("the policy is in force");
+}
+
+#[tokio::test]
+async fn an_unmaintained_crate_and_a_moderate_one_filed_twice_are_shown_and_refuse_nothing() {
+    let registry = ServedRegistry::holding(&[APP]).await;
+    refusing_from_high(&registry).await;
+    let mut unmaintained = advisory("RUSTSEC-2026-0543", "chrono", "1.0.0", json!({}));
+    unmaintained["affected"][0]["database_specific"] = json!({ "informational": "unmaintained" });
+    let by_rustsec = json!({ "aliases": ["GHSA-c38w-74pg-36hr"] });
+    let by_github = json!({
+        "aliases": ["RUSTSEC-2023-0071"], "database_specific": { "severity": "MODERATE" },
+    });
+    maintained(
+        &registry,
+        &[
+            unmaintained,
+            advisory("RUSTSEC-2023-0071", "rsa", "1.0.0", by_rustsec),
+            advisory("GHSA-c38w-74pg-36hr", "rsa", "1.0.0", by_github),
+        ],
+    );
+
+    let image = rust_image(&registry);
+
+    let verdict = judged(&registry, &image).await;
+    let shown = registry
+        .reads_signed_in(&format!("/api/artefacts/{image}/findings"))
+        .json();
+    assert_eq!(
+        (
+            &verdict["verdict"],
+            &shown["findings"][0]["advisory"],
+            &shown["findings"][1]["advisory"],
+            &shown["findings"][2]
+        ),
+        (
+            &json!("compliant"),
+            &json!("RUSTSEC-2026-0543"),
+            &json!("GHSA-c38w-74pg-36hr"),
+            &Value::Null
+        )
+    );
 }

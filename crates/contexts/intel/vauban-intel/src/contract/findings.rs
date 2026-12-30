@@ -16,6 +16,9 @@ pub struct PublishedFinding {
     /// False where the component's version or the advisory's bounds could not be ordered: the
     /// advisory may affect it.
     pub is_version_compared: bool,
+    /// Whether its advisory reports no vulnerability, only that a package is no longer maintained or
+    /// a notice about it.
+    pub is_informational: bool,
 }
 
 /// What an advisory's CVSS vectors were read to state, and its findings carry.
