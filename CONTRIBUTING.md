@@ -90,7 +90,7 @@ fixed, or accepted there with its reason and the `analysis` job run again.
 | `golden-corpus` | the packages read in real images against their distribution's own tooling |
 | `e2e` · `screen-reader` · `provider-journey` | Playwright: journeys and AXE, on a dev server it starts; what a screen reader is told on each screen; sign-in through a real OIDC provider |
 | `conformance` | the OCI distribution suite: pull, push, content discovery and content management |
-| `oci-clients` · `npm-clients` · `gradle-clients` · `maven-clients` | podman and Helm; npm, pnpm and Yarn, classic and berry; Gradle; and mvn, each unmodified, publishing and reading back |
+| `oci-clients` · `npm-clients` · `gradle-clients` · `maven-clients` | podman and Helm; npm, pnpm and Yarn, classic and berry; Gradle; and mvn, each unmodified, publishing and reading back; all but podman and Helm also read what is public without an account |
 | `enforcement` | a pull refused by policy and one served through an outage, as docker and crane tell them apart |
 | `acceptance` | what a team meets, with crane and docker: a released image an advisory flips, its next promotion refused, and none of it read again from the store; a pull refused, answered 503 while it can't be judged, then served once waived |
 | `airgap-test` | `migrate`, `serve`, `work` and `maintain` with only the database and the store named: every `connect()` is recorded, and any other destination fails. A feed is imported from a bundle, a signature and a provenance are verified, and an image is refused and promoted, all the same |

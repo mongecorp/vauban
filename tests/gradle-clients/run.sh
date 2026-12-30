@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Gradle publishes a library with two variants to Vauban with the lines Get set up gives, Gradle
 # module metadata included, and a second build resolves the variant only that metadata names: read
-# by its POM alone, Gradle finds no variant offering it. Gradle is pinned to its content, and runs
-# on the JDK the host provides.
+# by its POM alone, Gradle finds no variant offering it. Without an account, Gradle resolves from a
+# public repository and is refused a private one. Gradle is pinned to its content, and runs on the
+# JDK the host provides.
 
 set -euo pipefail
 
@@ -11,6 +12,8 @@ cd "$(dirname "$0")/../.."
 PORT="${VAUBAN_GRADLE_CLIENTS_PORT:-18084}"
 PRINCIPAL="gradle-clients-$(date +%s)"
 REPOSITORY="clients/gradle-$(date +%s)"
+PUBLIC="clients/gradle-public-$(date +%s)"
+PUBLIC_VIRTUAL="clients/gradle-public-all-$(date +%s)"
 GRADLE_VERSION="8.14.3"
 GRADLE_SHA256="bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531"
 GRADLE_HOME_DIRECTORY="${GRADLE_CACHE:-${HOME}/.cache/gradle-distributions}/gradle-${GRADLE_VERSION}"
@@ -41,7 +44,11 @@ gradle() {
 }
 
 # The repositories this run declares, comma-separated as VAUBAN_REPOSITORIES takes them.
-DECLARED=("${REPOSITORY};ecosystem=maven;read=${PRINCIPAL};write=${PRINCIPAL}")
+DECLARED=(
+  "${REPOSITORY};ecosystem=maven;read=${PRINCIPAL};write=${PRINCIPAL}"
+  "${PUBLIC};ecosystem=maven;anonymous-read;write=${PRINCIPAL}"
+  "${PUBLIC_VIRTUAL}=[${PUBLIC}+${REPOSITORY}];ecosystem=maven;anonymous-read"
+)
 
 echo "→ serving on 127.0.0.1:${PORT}"
 serve_vauban "${PORT}" "$(IFS=,; echo "${DECLARED[*]}")"
@@ -139,4 +146,93 @@ if [[ "${resolved}" != "resolved lib-1.0-fast.jar" ]]; then
   exit 1
 fi
 
-echo "✓ Gradle publishes and resolves through its module metadata"
+# The library com.acme:open:1.0, in `directory`, publishing with the `publishing` lines given.
+open_library() {
+  local directory="$1" publishing="$2"
+  mkdir -p "${directory}/src/main/java/com/acme"
+  echo 'rootProject.name = "open"' >"${directory}/settings.gradle.kts"
+  echo 'package com.acme; public class Open {}' >"${directory}/src/main/java/com/acme/Open.java"
+  cat >"${directory}/build.gradle.kts" <<GRADLE
+plugins {
+    \`java-library\`
+    \`maven-publish\`
+}
+group = "com.acme"
+version = "1.0"
+publishing {
+    publications { create<MavenPublication>("library") { from(components["java"]) } }
+}
+${publishing}
+GRADLE
+}
+
+# Resolves com.acme:$1:1.0 from the repository $2 without an account, in a home no token or cached
+# artifact ever reached.
+resolve_without_account() {
+  local artifact="$1" repository="$2"
+  local directory="${WORK}/visitor-${repository##*/}-${artifact}"
+  mkdir -p "${directory}"
+  echo 'rootProject.name = "visitor"' >"${directory}/settings.gradle"
+  cat >"${directory}/build.gradle" <<GRADLE
+plugins { id "java-library" }
+repositories {
+    maven {
+        url = uri("${BASE}/maven/${repository}")
+        allowInsecureProtocol = true
+    }
+}
+dependencies { implementation("com.acme:${artifact}:1.0") }
+tasks.register("resolved") {
+    def classpath = configurations.runtimeClasspath
+    doLast { classpath.files.each { println("resolved " + it.name) } }
+}
+GRADLE
+  visitor_gradle "${directory}" resolved
+}
+
+visitor_gradle() {
+  local directory="$1"
+  shift
+  env -u VAUBAN_TOKEN GRADLE_USER_HOME="${WORK}/visitor-gradle-home" \
+    "${GRADLE_HOME_DIRECTORY}/bin/gradle" --no-daemon --quiet --project-dir "${directory}" "$@"
+}
+
+# The command given fails, saying `reason`.
+fails_saying() {
+  local reason="$1" said
+  shift
+  if said="$("$@" 2>&1)" || ! grep -qF "${reason}" <<<"${said}"; then
+    echo "${said}" >&2
+    echo "Gradle was expected to fail, saying: ${reason}" >&2
+    exit 1
+  fi
+}
+
+echo "→ without an account, Gradle resolves com.acme:open:1.0 from ${PUBLIC}, public"
+open_library "${WORK}/open" "$(get_set_up gradlePublishing "${BASE}/maven/${PUBLIC}" "${PRINCIPAL}")"
+gradle "${WORK}/open" publish
+resolved="$(resolve_without_account open "${PUBLIC}")"
+echo "${resolved}"
+if [[ "${resolved}" != "resolved open-1.0.jar" ]]; then
+  echo "Gradle did not resolve com.acme:open:1.0 without an account" >&2
+  exit 1
+fi
+
+echo "→ without an account, it is refused ${REPOSITORY}, private"
+fails_saying "Received status code 401" resolve_without_account lib "${REPOSITORY}"
+
+echo "→ without an account, it does not find through ${PUBLIC_VIRTUAL} what only the private member holds"
+fails_saying "Could not find com.acme:lib:1.0." resolve_without_account lib "${PUBLIC_VIRTUAL}"
+
+echo "→ without an account, it is refused a publish to ${PUBLIC}"
+open_library "${WORK}/visitor-open" "publishing {
+    repositories {
+        maven {
+            url = uri(\"${BASE}/maven/${PUBLIC}\")
+            isAllowInsecureProtocol = true
+        }
+    }
+}"
+fails_saying "Received status code 401" visitor_gradle "${WORK}/visitor-open" publish
+
+echo "✓ Gradle publishes and resolves through its module metadata, and reads what is public without an account"
