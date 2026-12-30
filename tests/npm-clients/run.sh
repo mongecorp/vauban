@@ -114,7 +114,7 @@ declare -A UNAUTHORIZED=(
   [npm]="code E401" [pnpm]="ERR_PNPM_FETCH_401" [yarn-classic]=": Unauthorized" [yarn-berry]="YN0041"
 )
 declare -A NOT_FOUND=(
-  [npm]="code E404" [pnpm]="ERR_PNPM_FETCH_404" [yarn-classic]=": Not found" [yarn-berry]="Response Code: 404"
+  [npm]="code E404" [pnpm]="ERR_PNPM_FETCH_404" [yarn-classic]=": Not found" [yarn-berry]="Package not found"
 )
 
 publish() {
