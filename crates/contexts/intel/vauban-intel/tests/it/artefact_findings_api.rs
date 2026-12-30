@@ -49,6 +49,7 @@ fn finding(severity: Option<&str>, fixed_version: Option<&str>) -> PublishedFind
         scoring: Scoring::NotScoredYet,
         fixed_version: fixed_version.map(str::to_owned),
         is_version_compared: true,
+        is_informational: false,
     }
 }
 

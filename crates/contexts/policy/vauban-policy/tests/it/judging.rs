@@ -111,6 +111,7 @@ fn finding(component: &str, severity: Severity) -> Finding {
         severity,
         is_severity_stated: true,
         is_version_compared: true,
+        is_informational: false,
         scoring: Scoring::read(BaseScore::new(7.5)),
         fixed_version: None,
     }
@@ -259,6 +260,37 @@ fn unstated(component: &str) -> Finding {
         is_severity_stated: false,
         ..finding(component, Severity::Critical)
     }
+}
+
+fn judged_informational(rule: Rule) -> Verdict {
+    let facts = with_finding(Finding {
+        is_informational: true,
+        fixed_version: Some("0.4.46".to_owned()),
+        ..unstated("pkg:cargo/chrono@0.4.45")
+    });
+    only(rule).judge(key(), &facts, NOW)
+}
+
+#[test]
+fn an_informational_finding_is_not_refused_by_a_severity_rule() {
+    let verdict = judged_informational(Rule::SeverityThreshold {
+        minimum: Severity::Low,
+    });
+    assert_eq!(verdict, Verdict::Compliant { key: key() });
+}
+
+#[test]
+fn an_informational_finding_is_not_refused_by_a_score_rule() {
+    let verdict = judged_informational(Rule::ScoreThreshold { minimum: 0.0 });
+    assert_eq!(verdict, Verdict::Compliant { key: key() });
+}
+
+#[test]
+fn an_informational_finding_is_not_refused_by_a_fix_rule() {
+    let verdict = judged_informational(Rule::FixAvailable {
+        minimum: Severity::Low,
+    });
+    assert_eq!(verdict, Verdict::Compliant { key: key() });
 }
 
 #[test]

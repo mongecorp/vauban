@@ -350,6 +350,38 @@ async fn an_artefact_whose_finding_is_scored_anew_is_judged_on_a_fresh_findings_
     assert_ne!(revision_of(&pool, &artefact).await, judged_on);
 }
 
+/// `advisory` modified to report no vulnerability, only that its package is unmaintained.
+fn unmaintained(advisory: &Advisory, modified: &str) -> Advisory {
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&advisory.document).expect("the record as built");
+    record["modified"] = modified.into();
+    record["affected"][0]["database_specific"] =
+        serde_json::json!({ "informational": "unmaintained" });
+    Advisory::from_osv(record.to_string().as_bytes()).expect("an OSV record")
+}
+
+#[tokio::test]
+async fn an_artefact_whose_advisory_turns_informational_is_judged_on_a_fresh_findings_revision() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&pool, &package).await;
+    let affecting = advisory("RUSTSEC-1", &package, "1.0.1", "2026-12-01T00:00:00Z");
+    committed(&pool, &feed, std::slice::from_ref(&affecting)).await;
+    rematched(&pool, &corpus).await;
+    let judged_on = revision_of(&pool, &artefact).await;
+    committed(
+        &pool,
+        &feed,
+        &[unmaintained(&affecting, "2026-12-02T00:00:00Z")],
+    )
+    .await;
+
+    rematched(&pool, &corpus).await;
+
+    assert_ne!(revision_of(&pool, &artefact).await, judged_on);
+}
+
 async fn compared(pool: &PgPool, artefact: &str) -> Vec<bool> {
     ArtefactFindings::of(&PostgresFindings::new(pool.clone()), artefact)
         .await

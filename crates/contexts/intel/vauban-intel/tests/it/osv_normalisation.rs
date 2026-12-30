@@ -158,6 +158,40 @@ fn keeps_the_severity_the_feed_states() {
     assert_eq!(advisory(json).unwrap().severity.as_deref(), Some("HIGH"));
 }
 
+fn is_informational(kind: &str) -> bool {
+    let record = format!(
+        r#"{{
+          "id": "RUSTSEC-2026-0001", "modified": "2026-11-30T10:00:00Z",
+          "affected": [{{
+            "package": {{ "ecosystem": "crates.io", "name": "tokio" }},
+            "ranges": [{{ "type": "SEMVER", "events": [{{ "introduced": "0.0.0-0" }}] }}],
+            "database_specific": {{ "informational": {kind} }}
+          }}]
+        }}"#
+    );
+    advisory(&record).unwrap().is_informational
+}
+
+#[test]
+fn an_advisory_that_a_crate_is_unmaintained_is_informational() {
+    assert!(is_informational(r#""unmaintained""#));
+}
+
+#[test]
+fn a_notice_is_informational() {
+    assert!(is_informational(r#""notice""#));
+}
+
+#[test]
+fn an_advisory_that_a_crate_is_unsound_is_not_informational() {
+    assert!(!is_informational(r#""unsound""#));
+}
+
+#[test]
+fn a_vulnerability_is_not_informational() {
+    assert!(!is_informational("null"));
+}
+
 #[test]
 fn a_feed_stating_no_severity_leaves_it_unknown() {
     assert_eq!(advisory(ONE_FIXED_RANGE).unwrap().severity, None);

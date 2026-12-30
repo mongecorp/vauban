@@ -22,7 +22,7 @@ use crate::contract::{
     FindingsChanged, FindingsCount, FindingsMatched, FindingsUnavailable, MatchedFactsVersions,
     Matching, NamedRecord, PublishedFinding, Scoring,
 };
-use crate::domain::Finding;
+use crate::domain::{AliasedFinding, Finding, each_vulnerability_once};
 use crate::infrastructure::components_extracted::INTEL;
 
 pub struct PostgresFindings {
@@ -201,7 +201,8 @@ async fn fan_out(
 }
 
 /// Recounts the advisories named and announces the artefacts whose findings differ from those set
-/// aside, answering them in digest order.
+/// aside, answering them in digest order. A RustSec advisory's aliases and kind decide what is
+/// published of its finding and are not kept with it, so one that changed counts as differing.
 async fn settled(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     feeds: &[&str],
@@ -224,7 +225,9 @@ async fn settled(
          SELECT DISTINCT artefact_digest
            FROM ((SELECT * FROM current EXCEPT SELECT * FROM replaced)
                  UNION ALL
-                 (SELECT * FROM replaced EXCEPT SELECT * FROM current)) AS differing
+                 (SELECT * FROM replaced EXCEPT SELECT * FROM current)
+                 UNION ALL
+                 (SELECT * FROM current WHERE advisory_id LIKE 'RUSTSEC-%')) AS differing
           ORDER BY artefact_digest",
     )
     .bind(feeds)
@@ -476,64 +479,106 @@ fn unavailable(error: sqlx::Error) -> MatchingError {
     MatchingError::Unavailable(Box::new(error))
 }
 
+/// A finding kept, beside what its advisory says of itself while it is kept too.
+struct FindingRow {
+    artefact_digest: String,
+    advisory: String,
+    feed: String,
+    component: String,
+    path: String,
+    severity: Option<String>,
+    is_scored: bool,
+    score: Option<f64>,
+    fixed_version: Option<String>,
+    is_version_compared: bool,
+    aliases: Vec<String>,
+    is_informational: bool,
+}
+
+impl FindingRow {
+    fn aliased(self) -> AliasedFinding {
+        AliasedFinding {
+            finding: PublishedFinding {
+                advisory: self.advisory,
+                feed: self.feed,
+                component: self.component,
+                path: self.path,
+                severity: self.severity,
+                scoring: scoring_kept(self.is_scored, self.score),
+                fixed_version: self.fixed_version,
+                is_version_compared: self.is_version_compared,
+                is_informational: self.is_informational,
+            },
+            aliases: self.aliases,
+        }
+    }
+}
+
 impl ArtefactFindings for PostgresFindings {
     async fn of(&self, digest: &str) -> Result<Vec<PublishedFinding>, FindingsUnavailable> {
-        let rows = sqlx::query!(
-            r#"SELECT advisory_id AS advisory, feed, component_purl AS component, path,
-                      severity, is_scored, score, fixed_version, is_version_compared
-               FROM finding WHERE artefact_digest = $1
-               ORDER BY component_purl, path, feed, advisory_id"#,
+        let rows = sqlx::query_as!(
+            FindingRow,
+            r#"SELECT finding.artefact_digest, finding.advisory_id AS advisory, finding.feed,
+                      finding.component_purl AS component, finding.path, finding.severity,
+                      finding.is_scored, finding.score, finding.fixed_version,
+                      finding.is_version_compared,
+                      coalesce((SELECT aliases FROM advisory
+                                 WHERE advisory.feed = finding.feed
+                                   AND advisory.id = finding.advisory_id), '{}') AS "aliases!",
+                      coalesce((SELECT is_informational FROM advisory
+                                 WHERE advisory.feed = finding.feed
+                                   AND advisory.id = finding.advisory_id), false)
+                        AS "is_informational!"
+               FROM finding
+               WHERE finding.artefact_digest = $1
+               ORDER BY finding.component_purl, finding.path, finding.feed, finding.advisory_id"#,
             digest,
         )
         .fetch_all(&self.pool)
         .await
         .map_err(|error| FindingsUnavailable(Box::new(error)))?;
-        Ok(rows
-            .into_iter()
-            .map(|row| PublishedFinding {
-                advisory: row.advisory,
-                feed: row.feed,
-                component: row.component,
-                path: row.path,
-                severity: row.severity,
-                scoring: scoring_kept(row.is_scored, row.score),
-                fixed_version: row.fixed_version,
-                is_version_compared: row.is_version_compared,
-            })
-            .collect())
+        Ok(each_vulnerability_once(
+            rows.into_iter().map(FindingRow::aliased).collect(),
+        ))
     }
 
     async fn of_among(
         &self,
         digests: &[String],
     ) -> Result<HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
-        let rows = sqlx::query!(
-            r#"SELECT artefact_digest, advisory_id AS advisory, feed, component_purl AS component,
-                      path, severity, is_scored, score, fixed_version, is_version_compared
-               FROM finding WHERE artefact_digest = ANY($1)
-               ORDER BY artefact_digest, component_purl, path, feed, advisory_id"#,
+        let rows = sqlx::query_as!(
+            FindingRow,
+            r#"SELECT finding.artefact_digest, finding.advisory_id AS advisory, finding.feed,
+                      finding.component_purl AS component, finding.path, finding.severity,
+                      finding.is_scored, finding.score, finding.fixed_version,
+                      finding.is_version_compared,
+                      coalesce((SELECT aliases FROM advisory
+                                 WHERE advisory.feed = finding.feed
+                                   AND advisory.id = finding.advisory_id), '{}') AS "aliases!",
+                      coalesce((SELECT is_informational FROM advisory
+                                 WHERE advisory.feed = finding.feed
+                                   AND advisory.id = finding.advisory_id), false)
+                        AS "is_informational!"
+               FROM finding
+               WHERE finding.artefact_digest = ANY($1)
+               ORDER BY finding.artefact_digest, finding.component_purl, finding.path,
+                        finding.feed, finding.advisory_id"#,
             digests,
         )
         .fetch_all(&self.pool)
         .await
         .map_err(|error| FindingsUnavailable(Box::new(error)))?;
-        let mut findings: HashMap<String, Vec<PublishedFinding>> = HashMap::new();
+        let mut found: HashMap<String, Vec<AliasedFinding>> = HashMap::new();
         for row in rows {
-            findings
-                .entry(row.artefact_digest)
+            found
+                .entry(row.artefact_digest.clone())
                 .or_default()
-                .push(PublishedFinding {
-                    advisory: row.advisory,
-                    feed: row.feed,
-                    component: row.component,
-                    path: row.path,
-                    severity: row.severity,
-                    scoring: scoring_kept(row.is_scored, row.score),
-                    fixed_version: row.fixed_version,
-                    is_version_compared: row.is_version_compared,
-                });
+                .push(row.aliased());
         }
-        Ok(findings)
+        Ok(found
+            .into_iter()
+            .map(|(digest, found)| (digest, each_vulnerability_once(found)))
+            .collect())
     }
 
     async fn matching_of(&self, digest: &str) -> Result<Matching, FindingsUnavailable> {

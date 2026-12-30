@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT artefact_digest, advisory_id AS advisory, feed, component_purl AS component,\n                      path, severity, is_scored, score, fixed_version, is_version_compared\n               FROM finding WHERE artefact_digest = ANY($1)\n               ORDER BY artefact_digest, component_purl, path, feed, advisory_id",
+  "query": "SELECT finding.artefact_digest, finding.advisory_id AS advisory, finding.feed,\n                      finding.component_purl AS component, finding.path, finding.severity,\n                      finding.is_scored, finding.score, finding.fixed_version,\n                      finding.is_version_compared,\n                      coalesce((SELECT aliases FROM advisory\n                                 WHERE advisory.feed = finding.feed\n                                   AND advisory.id = finding.advisory_id), '{}') AS \"aliases!\",\n                      coalesce((SELECT is_informational FROM advisory\n                                 WHERE advisory.feed = finding.feed\n                                   AND advisory.id = finding.advisory_id), false)\n                        AS \"is_informational!\"\n               FROM finding\n               WHERE finding.artefact_digest = $1\n               ORDER BY finding.component_purl, finding.path, finding.feed, finding.advisory_id",
   "describe": {
     "columns": [
       {
@@ -112,11 +112,23 @@
             "name": "is_version_compared"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "aliases!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "is_informational!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "TextArray"
+        "Text"
       ]
     },
     "nullable": [
@@ -129,8 +141,10 @@
       false,
       true,
       true,
-      false
+      false,
+      null,
+      null
     ]
   },
-  "hash": "762706d52c48021ab358f12c0da65292faf55cb2c9814080e86cea5d7c5940dc"
+  "hash": "af44b66f89b9812b2efa199ddbc375a715255d72b8b68127ce001cd75f1f50ee"
 }

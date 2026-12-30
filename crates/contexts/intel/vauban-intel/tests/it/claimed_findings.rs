@@ -164,6 +164,7 @@ async fn matched(pool: &PgPool, component: Component) -> Vec<PublishedFinding> {
             scoring: finding.scoring,
             fixed_version: finding.fixed_version,
             is_version_compared: finding.is_version_compared,
+            is_informational: false,
         })
         .collect()
 }
@@ -191,6 +192,31 @@ async fn a_claim_finds_what_matching_records_for_a_component_of_the_same_purl() 
 }
 
 #[tokio::test]
+async fn a_claim_finds_once_a_vulnerability_rustsec_and_github_both_file() {
+    let pool = pool().await;
+    let package = unique("claimed");
+    let (rustsec, github) = (unique("RUSTSEC"), unique("GHSA"));
+    let standing_for = |alias: &str| serde_json::json!({ "aliases": [alias] });
+    kept(
+        &pool,
+        &[
+            filed(&rustsec, &package, "2.0.0", standing_for(&github)),
+            filed(&github, &package, "2.0.0", standing_for(&rustsec)),
+        ],
+    )
+    .await;
+
+    let claimed = claimed(&pool, &[format!("pkg:npm/{package}@1.0.0")]).await;
+
+    let advisories: Vec<&str> = claimed
+        .findings
+        .iter()
+        .map(|finding| finding.advisory.as_str())
+        .collect();
+    assert_eq!(advisories, [github.as_str()]);
+}
+
+#[tokio::test]
 async fn a_claim_is_found_with_the_severity_and_fix_the_record_states() {
     let pool = pool().await;
     let package = unique("claimed");
@@ -214,6 +240,7 @@ async fn a_claim_is_found_with_the_severity_and_fix_the_record_states() {
             scoring: Scoring::NoneStated,
             fixed_version: Some("2.0.0".to_owned()),
             is_version_compared: true,
+            is_informational: false,
         }]
     );
 }

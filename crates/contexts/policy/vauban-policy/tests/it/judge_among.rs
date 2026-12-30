@@ -87,6 +87,7 @@ fn critical(advisory: &str) -> PublishedFinding {
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
         is_version_compared: true,
+        is_informational: false,
     }
 }
 
