@@ -71,11 +71,21 @@ pub enum CrateFile {
         size: u64,
         content: Pin<Box<dyn AsyncRead + Send>>,
     },
-    Refused,
-    /// Not decided by policy yet; asked again after `retry_after`.
-    Undecided {
-        retry_after: Option<Duration>,
+    /// Refused by policy, under `rule`; `denial` is the reference people look the refusal up by,
+    /// and `explanation` what the client is told beyond the rule, where policy words more.
+    Refused {
+        rule: String,
+        denial: String,
+        explanation: Option<String>,
     },
+    /// Not decided by policy yet, as it is still evaluating the crate.
+    BeingEvaluated,
+    /// Never to be decided until an operator acts: reading the crate's composition failed.
+    CompositionGivenUp,
+    /// The same, matching the crate against the advisories having failed.
+    MatchingGivenUp,
+    /// Not decided by policy yet, as it cannot be asked.
+    PolicyUnavailable,
     /// Alike for a repository the caller may not read and a version it does not hold.
     NotKept,
 }

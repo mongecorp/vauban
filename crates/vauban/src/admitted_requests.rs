@@ -46,6 +46,7 @@ mod tests {
     use axum::body::Body;
     use axum::routing::get;
     use tower::ServiceExt;
+    use vauban_policy::application::PULLS_WAITING_AT_ONCE;
 
     use super::*;
 
@@ -93,6 +94,11 @@ mod tests {
         let refused = asked(&app, "/answered").await;
 
         assert_eq!(refused, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[test]
+    fn pulls_waiting_for_an_evaluation_leave_a_quarter_of_the_places_to_other_requests() {
+        assert_eq!(PULLS_WAITING_AT_ONCE, HANDLED_AT_ONCE / 4 * 3);
     }
 
     #[tokio::test]

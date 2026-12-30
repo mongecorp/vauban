@@ -8,6 +8,7 @@ use std::time::Duration;
 use time::OffsetDateTime;
 use time::macros::datetime;
 use tokio::sync::watch;
+use tokio::task::JoinSet;
 use tokio::time::Instant;
 use uuid::Uuid;
 use vauban_policy::application::port::{
@@ -346,6 +347,27 @@ async fn one_pull_more_than_may_be_held_is_refused_at_once() {
             (PullDecision::RefuseUnjudged, Duration::ZERO)
         )
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_package_of_a_first_install_is_held_when_a_client_asks_for_them_all_at_once() {
+    let artefact = Artefact::lacking(UnevaluableReason::FindingsNotMatched);
+    let gate = Arc::new(gate(&artefact));
+    let mut pulls = JoinSet::new();
+    for _ in 0..700 {
+        let gate = Arc::clone(&gate);
+        pulls.spawn(async move { pull(&gate).await.0 });
+    }
+    tokio::time::sleep(LIMIT / 2).await;
+    artefact.moves_on_to(None);
+
+    let answered = pulls.join_all().await;
+
+    let refused = answered
+        .iter()
+        .filter(|decision| **decision != PullDecision::Serve)
+        .count();
+    assert_eq!(refused, 0);
 }
 
 #[tokio::test(start_paused = true)]

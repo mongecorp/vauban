@@ -488,6 +488,23 @@ async fn a_crate_is_served_or_refused_on_the_advisories_of_its_version_where_pol
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_refused_crate_tells_cargo_its_rule_and_the_denial_people_look_up() {
+    let upstream = Upstream::listening().await;
+    let registry = enforcing_with_a_finding_below("0.11.5", &upstream).await;
+
+    let refused = registry.reads_anonymously(&format!("{DOWNLOADS}/Inflector/0.11.4/download"));
+
+    let denial: String = sqlx::query_scalar("SELECT ref FROM denial")
+        .fetch_one(&registry.database.pool().await)
+        .await
+        .expect("the denial is kept");
+    assert_eq!(
+        refused.body,
+        format!("The download is refused by policy: rule `nothing-high`, denial {denial}\n")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_crate_that_cannot_be_read_is_judged_unevaluable_for_want_of_its_composition() {
     let upstream = Upstream::listening().await;
     let registry = declaring(&format!(

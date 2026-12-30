@@ -23,7 +23,7 @@ use vauban_policy_contract::{
 pub const PULLS_JUDGED_AT_ONCE: usize = 8;
 
 /// How many pulls wait for their artefact to be evaluated at once, unless told otherwise.
-pub const PULLS_WAITING_AT_ONCE: usize = 64;
+pub const PULLS_WAITING_AT_ONCE: usize = 768;
 
 /// How long a pull held for what is attached to its artefact waits before it asks again: progress on
 /// an attachment is told about the attachment, not about the artefact.
