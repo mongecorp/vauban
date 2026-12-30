@@ -1,0 +1,5 @@
+target
+corpus
+artifacts
+# `just fuzz` takes the one Vauban is built with.
+Cargo.lock
