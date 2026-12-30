@@ -16,6 +16,7 @@ mod answers;
 mod frame;
 mod getting_started;
 mod home;
+mod inert;
 mod malformed;
 mod overview;
 mod protocols;
@@ -295,7 +296,8 @@ pub fn assembled(router: Router) -> Router {
             .layer(middleware::from_fn(malformed::malformed_as_problem))
             .layer(middleware::from_fn(
                 vauban_same_origin::refuse_another_origin,
-            )),
+            ))
+            .layer(middleware::from_fn(inert::run_nothing_served)),
     )
 }
 
@@ -452,6 +454,41 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content_type.as_deref(), Some("application/javascript"));
+    }
+
+    async fn served_as(path: &str, content_type: &'static str) -> HeaderMap {
+        let page = move || async move { ([(header::CONTENT_TYPE, content_type)], "<script/>") };
+        let pushed = Router::new().route("/v2/{*path}", axum::routing::get(page));
+        assembled(pushed.merge(reference()))
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response")
+            .headers()
+            .clone()
+    }
+
+    #[tokio::test]
+    async fn a_browser_runs_nothing_an_artefact_holds_whatever_type_it_was_pushed_as() {
+        let headers = served_as("/v2/app/manifests/page", "text/html").await;
+
+        assert_eq!(
+            headers[header::CONTENT_SECURITY_POLICY],
+            "default-src 'none'; frame-ancestors 'none'; sandbox"
+        );
+        assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    }
+
+    #[tokio::test]
+    async fn the_reference_still_runs_its_viewer() {
+        let headers = served_as("/api/reference", "text/html").await;
+
+        assert!(!headers.contains_key(header::CONTENT_SECURITY_POLICY));
+        assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
     }
 
     #[tokio::test]
