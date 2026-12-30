@@ -30,3 +30,8 @@ overrides:
   undici@>=7.0.0 <7.30.1: ^7.30.1
 
 minimumReleaseAge: 1440
+
+# osv-scanner.toml says why each is accepted: change both together.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-mrhx-c7xc-m3w5
