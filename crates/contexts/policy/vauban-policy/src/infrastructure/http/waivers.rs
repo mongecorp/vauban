@@ -13,10 +13,10 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
-use vauban_identity_contract::{Audit, Authorisation, Caller, Sessions};
+use vauban_identity_contract::{Audit, Authorisation, Caller, PrincipalId, Sessions};
 use vauban_intel::contract::{AdvisoryRecords, ArtefactFindings};
 
-use super::denials::{Affordance, Problem};
+use super::denials::{Affordance, Problem, session_required};
 use crate::application::port::{RepositoryNames, WaiverAccess, WaiverRegister, Waivers};
 use crate::application::{
     self, RegisterError, VisibleWaiver, WaiverError, authority_named, readable_waiver,
@@ -407,8 +407,9 @@ async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Option<Caller>
     path = WAIVERS,
     tag = "waivers",
     responses(
-        (status = 200, description = "The register as the caller may read it; without a session, \
-         what anonymous read reaches", body = WaiversView)
+        (status = 200, description = "The register as the caller may read it", body = WaiversView),
+        (status = 401, description = "No live session", body = Problem,
+         content_type = "application/problem+json")
     )
 )]
 pub async fn register<W, A, N, F, Z, U, S>(
@@ -424,6 +425,9 @@ where
     let Some(caller) = caller(&api.sessions, &headers).await else {
         return unavailable();
     };
+    if caller.principal() == PrincipalId::ANONYMOUS {
+        return session_required();
+    }
     let now = OffsetDateTime::now_utc();
     let visible = readable_waivers(&api.waivers, &api.access, &api.names, &caller).await;
     let grantable = waivable_repositories(&api.access, &api.names, &caller).await;

@@ -56,7 +56,7 @@ mod tests {
     ];
 
     /// What a signed-out caller is refused with "sign in" when following.
-    const SIGNED_IN_ONLY: [(&str, &str); 10] = [
+    const SIGNED_IN_ONLY: [(&str, &str); 11] = [
         ("affected", "/api/advisories/{id}/affected"),
         ("artefact", "/api/artefacts/{digest}"),
         ("artefacts", "/api/artefacts"),
@@ -67,6 +67,7 @@ mod tests {
         ("policyPreviews", "/api/policy-previews"),
         ("repositories", "/api/repositories"),
         ("repositoryTrust", "/api/repository-trust/{+name}"),
+        ("waivers", "/api/waivers"),
     ];
 
     fn as_json(affordances: HomeAffordances) -> Value {

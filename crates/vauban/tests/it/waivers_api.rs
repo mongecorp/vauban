@@ -203,6 +203,7 @@ fn finding(component: &str, path: &str) -> PublishedFinding {
 /// One repository of its own, an author who may read and waive there, and a stranger.
 struct Install {
     app: Router,
+    authority: Uuid,
     repository: String,
     author: PrincipalId,
     stranger: PrincipalId,
@@ -242,6 +243,7 @@ async fn install() -> Install {
     );
     Install {
         app: waivers_router(api),
+        authority,
         repository,
         author,
         stranger: PrincipalId::from_uuid(Uuid::now_v7()),
@@ -286,6 +288,17 @@ impl Install {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    /// Anyone may read its repository, as `anonymous-read` declares it.
+    async fn opened_to_anyone(&self) {
+        let repository = Resource::repository(self.authority);
+        let grant = Grant::new(PrincipalId::ANONYMOUS, Action::Read, repository)
+            .expect("reading a repository can be granted to anyone");
+        PostgresGrants::new(pool().await)
+            .give(&grant)
+            .await
+            .expect("the grant is kept");
     }
 
     async fn considered(&self, advisory: &str, scope: Value) -> (StatusCode, Value) {
@@ -469,11 +482,24 @@ async fn the_register_hides_a_waiver_from_whoever_may_not_read_its_repository() 
 }
 
 #[tokio::test]
-async fn without_a_session_the_register_shows_only_what_anonymous_read_reaches() {
+async fn asks_a_visitor_to_sign_in_before_reading_the_waivers_of_a_public_repository() {
     let install = install().await;
     install.granted().await;
+    install.opened_to_anyone().await;
 
-    assert_eq!(install.listed(None).await, Vec::<Value>::new());
+    let (status, body) = install.send(Method::GET, "/api/waivers", None, None).await;
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["type"], "urn:vauban:problem:session-required");
+}
+
+#[tokio::test]
+async fn lists_the_waivers_of_a_public_repository_to_whoever_is_signed_in() {
+    let install = install().await;
+    install.granted().await;
+    install.opened_to_anyone().await;
+
+    assert_eq!(install.listed(Some(install.stranger)).await.len(), 1);
 }
 
 #[tokio::test]
