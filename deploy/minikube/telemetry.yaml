@@ -359,7 +359,7 @@ spec:
             - { name: GF_AUTH_ANONYMOUS_ENABLED, value: "true" }
             - { name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: Editor }
             - { name: GF_AUTH_DISABLE_LOGIN_FORM, value: "true" }
-            - { name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /var/lib/grafana/dashboards/vauban.json }
+            - { name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /var/lib/grafana/dashboards/grafana-dashboard.json }
             # Nothing is downloaded or reported at start.
             - { name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true" }
             - { name: GF_ANALYTICS_REPORTING_ENABLED, value: "false" }
@@ -373,7 +373,7 @@ spec:
             - { name: dashboard, mountPath: /var/lib/grafana/dashboards }
       volumes:
         - { name: configuration, configMap: { name: grafana } }
-        - { name: dashboard, configMap: { name: vauban-dashboard } }
+        - { name: dashboard, configMap: { name: grafana-dashboard } }
 ---
 apiVersion: v1
 kind: Service

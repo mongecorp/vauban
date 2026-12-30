@@ -48,6 +48,7 @@ when a machine of ours runs it, in `scripts/` when only CI does, and never in a 
 | a step only CI runs — publishing, signing, pruning | `scripts/release/` or `scripts/ci/`, called by the workflow, with no recipe |
 | a test of such a step | beside its script, as `<script>.test.sh` — `just scripts-test`, which CI runs only on a pull request that changes `scripts/` |
 | a Kubernetes object Vauban ships | `deploy/chart/vauban/templates/`, with the first change that needs it |
+| what an operator loads into their own monitoring — the Grafana dashboard | `observability/`, never the chart |
 | how one cluster runs Vauban | not here — the repository that defines that cluster installs the published chart |
 
 `contract/` and `web/libs/ui/` are generated: regenerate them, never edit them.

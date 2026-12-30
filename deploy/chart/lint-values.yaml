@@ -67,8 +67,6 @@ monitoring:
     enabled: true
     tokenSecret:
       name: vauban-metrics
-  dashboard:
-    enabled: true
   alerts:
     enabled: true
 
