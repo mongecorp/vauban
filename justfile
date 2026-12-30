@@ -31,6 +31,7 @@ default: lint test
 # ── gates ────────────────────────────────────────────────────────────────────
 lint:
     cargo fmt --all -- --check
+    cargo fmt --manifest-path fuzz/Cargo.toml -- --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cd web && pnpm exec prettier --check "src/**/*.{ts,html,css}"
     cd web && node --test lint/*.test.mjs
@@ -181,6 +182,18 @@ empty-outbox-test:
 advisories:
     cargo deny check advisories
     cd web && pnpm audit --prod --audit-level high
+
+# What reads bytes a stranger wrote, on inputs made up to break it: each target of `fuzz/` for that many
+# seconds, on the dependencies Vauban ships. libFuzzer needs flags the pinned toolchain only takes when told.
+fuzz seconds="60":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export RUSTC_BOOTSTRAP=1
+    cp Cargo.lock fuzz/Cargo.lock
+    cargo fuzz build
+    for target in $(cargo fuzz list); do
+      cargo fuzz run "$target" -- -max_total_time={{ quote(seconds) }} -timeout=10 -print_final_stats=1
+    done
 
 # ── the architecture checks ────────────────────────────────────────────
 licence-check:

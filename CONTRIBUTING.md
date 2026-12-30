@@ -106,6 +106,7 @@ fixed, or accepted there with its reason and the `analysis` job run again.
 | By hand or on a schedule | What it does |
 | --- | --- |
 | `advisories` · `secret-check` | nightly: the locked dependencies against the day's advisories, and every branch for a secret |
+| `fuzz [seconds]` | what reads the files and documents strangers push, on inputs libFuzzer makes up: each target of `fuzz/`, for a minute unless told otherwise. It needs `cargo install --locked cargo-fuzz`. Nightly, for ten minutes each |
 | `scripts-test` | what `scripts/` does, script by script; for a release, signed with a throwaway key against a local registry: what is published verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused, as is a chart without its signed SBOM. CI runs it on a pull request that changes `scripts/`, the justfile or the images the scripts run, and nowhere else |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest. Given a namespace, it fails on a `serve` pod that ended by itself, was evicted or restarted, and not on one the cluster deleted. Nightly for four hours where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, its log masked by `soak-masks` |
 | `minikube-up [helm arguments]` · `minikube-down` | this tree on a minikube of your machine ([below](#on-a-cluster-of-your-machine)), and its removal |
@@ -154,6 +155,7 @@ web/                     the SPA — its own pnpm workspace and its own image
 └─ e2e/                  journeys, scenarios, and AXE over every route. Mandatory
 tests/                   the suites that drive Vauban, or a recipe or script, from outside: one directory
                          each, and support/, which serves the binary for them
+fuzz/                    the targets of `just fuzz`, one file each: a workspace of its own
 deploy/
 ├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
 ├─ ci/compose.yaml       the images the gates and the release run, pinned where Dependabot bumps them
