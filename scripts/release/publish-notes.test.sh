@@ -23,15 +23,15 @@ expect() {
 }
 published_as() {
   : > "${GH_CALLS}"
-  (cd "${WORK}/tree" && "${ROOT}/scripts/release/publish-notes.sh" "$1") >/dev/null 2>&1 && grep -qE -- "$2" "${GH_CALLS}"
+  (cd "${WORK}/tree" && "${ROOT}/scripts/release/publish-notes.sh" "$1" vauban.tgz vauban.tgz.sigstore.json) >/dev/null 2>&1 && grep -qE -- "$2" "${GH_CALLS}"
 }
 
-expect "a version is published with its notes" \
-  published_as v1.0.0 '^gh release create v1\.0\.0 --verify-tag --title .* --notes-file releases/v1\.0\.0\.md$'
+expect "a version is published with its notes and its files" \
+  published_as v1.0.0 '^gh release create v1\.0\.0 --verify-tag --title .* --notes-file releases/v1\.0\.0\.md vauban\.tgz vauban\.tgz\.sigstore\.json$'
 expect "a pre-release version is published as one" \
-  published_as v1.1.0-rc.1 '^gh release create v1\.1\.0-rc\.1 .* --prerelease$'
+  published_as v1.1.0-rc.1 '^gh release create v1\.1\.0-rc\.1 .* --prerelease vauban\.tgz vauban\.tgz\.sigstore\.json$'
 export PUBLISHED=1
-expect "a release run again corrects the notes it published" \
+expect "a release run again corrects the notes it published, and leaves its files" \
   published_as v1.0.0 '^gh release edit v1\.0\.0 .*--notes-file releases/v1\.0\.0\.md$'
 
 (( failures == 0 ))

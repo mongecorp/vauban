@@ -37,7 +37,7 @@ stub() {
   printf '#!/usr/bin/env bash\necho "%s $*" >> "%s/steps"\nexit %s\n' "$1" "${WORK}" "$2" > "${WORK}/release/$1.sh"
   chmod +x "${WORK}/release/$1.sh"
 }
-for step in check-version check-notes check-unpublished promote move-tags publish-notes; do stub "${step}" 0; done
+for step in check-version check-notes check-unpublished promote move-tags sign-file publish-notes; do stub "${step}" 0; done
 refused_by() {
   local status=0
   rm -f "${WORK}/steps"
@@ -49,7 +49,8 @@ refused_by() {
 released_as() {
   rm -f "${WORK}/steps"
   "${WORK}/release/release.sh" "$1" \
-    && diff <(printf '%s\n' "check-version $2" "check-notes $1" "check-unpublished $2" "promote $2 $2" "move-tags $2" "publish-notes $1") "${WORK}/steps"
+    && diff <(printf '%s\n' "check-version $2" "check-notes $1" "check-unpublished $2" "promote $2 $2" "sign-file dist/vauban-$2.tgz" "move-tags $2" \
+      "publish-notes $1 dist/vauban-$2.tgz dist/vauban-$2.tgz.sigstore.json dist/vauban-$2.tgz.intoto.jsonl") "${WORK}/steps"
 }
 expect "a version tag is released under its version, checked first" released_as v1.2.3 1.2.3
 expect "a pre-release version tag too" released_as v1.2.3-rc.1 1.2.3-rc.1
