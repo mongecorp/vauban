@@ -5,7 +5,8 @@
 # virtual repository. Both read Vauban with the settings the documentation gives, and mvn deploys with the
 # lines Get set up gives. The remote's upstream serves the Central files central.sha256 lists,
 # fetched once and checked against their digests, so the run never meets Central itself, and limits
-# the first plugin a build needs once. Maven is pinned to its content, and both run on the JDK the
+# the first plugin a build needs once. Without an account, mvn resolves from a public repository and
+# is refused a private one. Maven is pinned to its content, and both run on the JDK the
 # host provides.
 
 set -euo pipefail
@@ -19,6 +20,8 @@ RUN="$(date +%s)"
 LOCAL="clients/maven-${RUN}"
 CENTRAL="clients/central-${RUN}"
 VIRTUAL="clients/all-${RUN}"
+PUBLIC="clients/maven-public-${RUN}"
+PUBLIC_VIRTUAL="clients/maven-public-all-${RUN}"
 CACHE="${MAVEN_CLIENTS_CACHE:-${HOME}/.cache/vauban-maven-clients}"
 MAVEN_VERSION="3.9.11"
 MAVEN_SHA512="bcfe4fe305c962ace56ac7b5fc7a08b87d5abd8b7e89027ab251069faebee516b0ded8961445d6d91ec1985dfe30f8153268843c89aa392733d1a3ec956c9978"
@@ -110,6 +113,8 @@ DECLARED=(
   "${LOCAL};ecosystem=maven;read=${PRINCIPAL};write=${PRINCIPAL}"
   "${CENTRAL}=http://127.0.0.1:${UPSTREAM_PORT};ecosystem=maven;read=${PRINCIPAL}"
   "${VIRTUAL}=[${LOCAL}+${CENTRAL}];ecosystem=maven;read=${PRINCIPAL}"
+  "${PUBLIC};ecosystem=maven;anonymous-read;write=${PRINCIPAL}"
+  "${PUBLIC_VIRTUAL}=[${PUBLIC}+${LOCAL}];ecosystem=maven;anonymous-read"
 )
 
 echo "→ serving on 127.0.0.1:${PORT}"
@@ -168,18 +173,20 @@ mvn() {
     --file "${directory}/pom.xml" "$@"
 }
 
+# The POM of com.acme:$2, lib unless given, at version $1, deployed to $3, the private repository
+# unless given.
 library_pom() {
   cat <<XML
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.acme</groupId>
-  <artifactId>lib</artifactId>
+  <artifactId>${2:-lib}</artifactId>
   <version>$1</version>
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
-$(get_set_up mavenDistribution "${BASE}/maven/${LOCAL}")
+$(get_set_up mavenDistribution "${BASE}/maven/${3:-${LOCAL}}")
 </project>
 XML
 }
@@ -272,4 +279,54 @@ if [[ "$(grep -c '^limited ' "${WORK}/upstream.log")" -ne 2 ]]; then
   echo "the upstream did not limit the resources plugin's pom and jar once each" >&2
   exit 1
 fi
+echo "→ mvn deploys com.acme:open:1.0 to ${PUBLIC}, public"
+library_pom "1.0" open "${PUBLIC}" >"${library}/pom.xml"
+mvn "${library}" deploy
+rm -rf "${WORK}/repository/com/acme"
+
+# Runs mvn in $2 without an account, against the repository $1 alone: the documentation's settings
+# less the server, over a copy of the plugins the run has already pulled.
+visitor_mvn() {
+  local repository="$1" directory="$2"
+  local home="${WORK}/visitor-${repository##*/}"
+  shift 2
+  mkdir -p "${home}"
+  cp -r "${WORK}/repository" "${home}/"
+  sed -e '/<servers>/,/<\/servers>/d' -e "s|/maven/${VIRTUAL}<|/maven/${repository}<|" \
+    -e "s|${WORK}/repository<|${home}/repository<|" "${WORK}/settings.xml" >"${home}/settings.xml"
+  "${MAVEN_HOME_DIRECTORY}/bin/mvn" --batch-mode --quiet \
+    --settings "${home}/settings.xml" --global-settings "${home}/settings.xml" \
+    --file "${directory}/pom.xml" "$@"
+}
+
+# The command given fails, saying `reason` of `subject`.
+fails_saying() {
+  local subject="$1" reason="$2" said
+  shift 2
+  if said="$("$@" 2>&1)" || ! grep -F "${subject}" <<<"${said}" | grep -qF "${reason}"; then
+    echo "${said}" >&2
+    echo "mvn was expected to fail, saying of ${subject}: ${reason}" >&2
+    exit 1
+  fi
+}
+
+echo "→ without an account, mvn resolves com.acme:open:1.0 from ${PUBLIC}"
+visitor_mvn "${PUBLIC}" "${consumer}" dependency:get -Dartifact=com.acme:open:1.0 -Dtransitive=false
+if [[ ! -f "${WORK}/visitor-${PUBLIC##*/}/repository/com/acme/open/1.0/open-1.0.jar" ]]; then
+  echo "mvn did not resolve com.acme:open:1.0 without an account" >&2
+  exit 1
+fi
+
+echo "→ without an account, it is refused ${LOCAL}, private"
+fails_saying "com.acme:lib" "status code: 401" \
+  visitor_mvn "${LOCAL}" "${consumer}" dependency:get -Dartifact=com.acme:lib:1.0 -Dtransitive=false
+
+echo "→ without an account, it does not find through ${PUBLIC_VIRTUAL} what only the private member holds"
+fails_saying "com.acme:lib" "Could not find artifact" \
+  visitor_mvn "${PUBLIC_VIRTUAL}" "${consumer}" dependency:get -Dartifact=com.acme:lib:1.0 -Dtransitive=false
+
+echo "→ without an account, it is refused a deploy to ${PUBLIC}"
+library_pom "2.0" open "${PUBLIC}" >"${library}/pom.xml"
+fails_saying "com.acme:open" "status code: 401" visitor_mvn "${PUBLIC}" "${library}" deploy
+
 echo "✓ mvn and Gradle deploy and resolve through Vauban, unmodified, waiting where its upstream limits requests"

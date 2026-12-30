@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # npm, pnpm and yarn, classic and berry, each publish a package to Vauban and install it again
 # unmodified: their own commands and configuration, a Vauban token, versions pinned by corepack to
-# their content. npm, pnpm 11 and 12 and yarn berry then audit what they installed. Real installs
-# use TLS: the plain HTTP berry is let use here is the test's alone.
+# their content. npm, pnpm 11 and 12 and yarn berry then audit what they installed. Without an
+# account, each installs from a public repository and is refused a private one. Real installs use
+# TLS: the plain HTTP berry is let use here is the test's alone.
 
 set -euo pipefail
 
@@ -11,6 +12,8 @@ cd "$(dirname "$0")/../.."
 PORT="${VAUBAN_NPM_CLIENTS_PORT:-18083}"
 PRINCIPAL="npm-clients-$(date +%s)"
 REPOSITORY="clients/npm-$(date +%s)"
+PUBLIC="clients/npm-public-$(date +%s)"
+PUBLIC_VIRTUAL="clients/npm-public-all-$(date +%s)"
 CLIENTS=(npm pnpm yarn-classic yarn-berry)
 AUDITORS=(npm pnpm-11 pnpm-12 yarn-berry)
 source tests/support/serve.sh
@@ -39,7 +42,12 @@ WORK="$(mktemp -d)"
 trap 'stop_vauban; rm -rf "${WORK}"' EXIT
 
 echo "→ serving on 127.0.0.1:${PORT}"
-serve_vauban "${PORT}" "${REPOSITORY};ecosystem=npm;read=${PRINCIPAL};write=${PRINCIPAL}"
+DECLARED=(
+  "${REPOSITORY};ecosystem=npm;read=${PRINCIPAL};write=${PRINCIPAL}"
+  "${PUBLIC};ecosystem=npm;anonymous-read;write=${PRINCIPAL}"
+  "${PUBLIC_VIRTUAL}=[${PUBLIC}+${REPOSITORY}];ecosystem=npm;anonymous-read"
+)
+serve_vauban "${PORT}" "$(IFS=,; echo "${DECLARED[*]}")"
 TOKEN="$(mint_token)"
 REGISTRY="${BASE}/npm/${REPOSITORY}/"
 MARK="published-$(date +%s%N)"
@@ -48,7 +56,7 @@ MARK="published-$(date +%s%N)"
 run() {
   local client="$1"
   shift
-  local home="${WORK}/home-${client}"
+  local home="${HOMES:-${WORK}}/home-${client}"
   mkdir -p "${home}"
   case "${client}" in
     npm) HOME="${home}" npm_config_cache="${home}/cache" npm "$@" ;;
@@ -70,7 +78,7 @@ project() {
 
 # The configuration each client reads its registry and token from, written into `directory`.
 configure() {
-  local client="$1" directory="$2"
+  local client="$1" directory="$2" registry="${3:-${REGISTRY}}"
   if [[ "${client}" = yarn-berry ]]; then
     cat >"${directory}/.yarnrc.yml" <<YARNRC
 enableGlobalCache: false
@@ -80,27 +88,42 @@ nodeLinker: node-modules
 unsafeHttpWhitelist: ["127.0.0.1"]
 npmScopes:
   clients:
-    npmRegistryServer: "${REGISTRY}"
-    npmPublishRegistry: "${REGISTRY}"
+    npmRegistryServer: "${registry}"
+    npmPublishRegistry: "${registry}"
     npmAuthToken: "${TOKEN}"
     npmAlwaysAuth: true
 YARNRC
     touch "${directory}/yarn.lock"
   else
     cat >"${directory}/.npmrc" <<NPMRC
-@clients:registry=${REGISTRY}
-//127.0.0.1:${PORT}/npm/${REPOSITORY}/:_authToken=${TOKEN}
+@clients:registry=${registry}
+${registry#http:}:_authToken=${TOKEN}
 NPMRC
   fi
 }
 
+# The configuration of a client that has no account: the registry alone.
+configure_without_account() {
+  local client="$1" directory="$2" registry="$3"
+  configure "${client}" "${directory}" "${registry}"
+  sed -i -E '/_authToken=|npmAuthToken:|npmAlwaysAuth:/d' "${directory}"/.*rc*
+}
+
+# How each client says its registry answered 401, and 404.
+declare -A UNAUTHORIZED=(
+  [npm]="code E401" [pnpm]="ERR_PNPM_FETCH_401" [yarn-classic]=": Unauthorized" [yarn-berry]="YN0041"
+)
+declare -A NOT_FOUND=(
+  [npm]="code E404" [pnpm]="ERR_PNPM_FETCH_404" [yarn-classic]=": Not found" [yarn-berry]="Response Code: 404"
+)
+
 publish() {
-  local client="$1" package="$2"
+  local client="$1" package="$2" registry="${3:-${REGISTRY}}"
   local directory="${WORK}/${client}-publishes-${package##*/}"
   mkdir -p "${directory}"
   project "${client}" "\"name\":\"${package}\",\"version\":\"1.0.0\",\"main\":\"index.js\"" "${directory}"
   printf 'module.exports = "%s %s";\n' "${client}" "${MARK}" >"${directory}/index.js"
-  configure "${client}" "${directory}"
+  configure "${client}" "${directory}" "${registry}"
   case "${client}" in
     npm) (cd "${directory}" && run "${client}" publish) ;;
     pnpm) (cd "${directory}" && run "${client}" publish --no-git-checks) ;;
@@ -120,6 +143,53 @@ install() {
   (cd "${directory}" && run "${client}" install)
   grep -q "${publisher} ${MARK}" "${directory}/node_modules/${package}/index.js"
   locked "${client}" "${package}" "${directory}"
+}
+
+# Installs `package` from `repository` with `client`, which has no account and a home no token or
+# cached package ever reached.
+install_without_account() {
+  local client="$1" package="$2" repository="$3"
+  local directory="${WORK}/visitors/${client}-${repository##*/}-${package##*/}"
+  mkdir -p "${directory}"
+  project "${client}" "\"name\":\"visitor\",\"private\":true,\"dependencies\":{\"${package}\":\"1.0.0\"}" \
+    "${directory}"
+  configure_without_account "${client}" "${directory}" "${BASE}/npm/${repository}/"
+  (cd "${directory}" && HOMES="${WORK}/visitors" run "${client}" install)
+  grep -q "${MARK}" "${directory}/node_modules/${package}/index.js"
+}
+
+# `client`, without an account, fails to install `package` from `repository`, saying `reason`.
+install_without_account_fails() {
+  local client="$1" package="$2" repository="$3" reason="$4"
+  local said="${WORK}/visitors-${client}-${repository##*/}.log"
+  install_without_account "${client}" "${package}" "${repository}" >"${said}" 2>&1 && return 1
+  cat "${said}"
+  grep -qF "${reason}" "${said}"
+}
+
+# The status Vauban answers to the publication in `file`, put to the public repository.
+put_publication() {
+  local file="$1"
+  shift
+  curl -sS -o /dev/stderr -w '%{http_code}' -X PUT -H 'content-type: application/json' \
+    --data-binary "@${file}" "$@" "${BASE}/npm/${PUBLIC}/@clients%2fvisitor-pad"
+}
+
+# Every client stops before it publishes without a token, so the publication npm would send is put
+# with curl: refused without an account, taken with one.
+publish_without_account_is_refused() {
+  local directory="${WORK}/visitors/publishes" tarball
+  mkdir -p "${directory}"
+  project npm '"name":"@clients/visitor-pad","version":"1.0.0"' "${directory}"
+  tarball="${directory}/$(cd "${directory}" && HOMES="${WORK}/visitors" run npm pack --silent)"
+  jq -n --arg data "$(base64 -w0 "${tarball}")" --argjson length "$(stat -c %s "${tarball}")" \
+    --arg integrity "sha512-$(openssl dgst -sha512 -binary "${tarball}" | base64 -w0)" \
+    '{name: "@clients/visitor-pad",
+      versions: {"1.0.0": {name: "@clients/visitor-pad", version: "1.0.0", dist: {integrity: $integrity}}},
+      _attachments: {"@clients/visitor-pad-1.0.0.tgz": {data: $data, length: $length}}}' \
+    >"${directory}/publication.json"
+  [[ "$(put_publication "${directory}/publication.json")" = "401" ]] || return 1
+  [[ "$(put_publication "${directory}/publication.json" -H "authorization: Bearer ${TOKEN}")" = "201" ]]
 }
 
 # Whether the lockfile `client` wrote locks `package` as Vauban serves it: the integrity Vauban
@@ -266,5 +336,19 @@ for client in "${AUDITORS[@]}"; do
   check "${WORK}/${client}-audits-clean.log" "${client} audit passes a tree no advisory names" \
     audit_passes_a_clean_tree "${client}"
 done
+
+check "${WORK}/public-publish.log" "npm publishes @clients/public-pad to a public repository" \
+  publish npm "@clients/public-pad" "${BASE}/npm/${PUBLIC}/"
+for client in "${CLIENTS[@]}"; do
+  check "${WORK}/${client}-public.log" "${client} installs from a public repository without an account" \
+    install_without_account "${client}" "@clients/public-pad" "${PUBLIC}"
+  check "${WORK}/${client}-private.log" "${client} is refused a private repository without an account" \
+    install_without_account_fails "${client}" "@clients/npm-pad" "${REPOSITORY}" "${UNAUTHORIZED[${client}]}"
+  check "${WORK}/${client}-public-virtual.log" \
+    "${client} does not find, through a public virtual repository, what its private member holds" \
+    install_without_account_fails "${client}" "@clients/npm-pad" "${PUBLIC_VIRTUAL}" "${NOT_FOUND[${client}]}"
+done
+check "${WORK}/public-refused.log" "Vauban refuses a publish to a public repository without an account" \
+  publish_without_account_is_refused
 
 exit "${failed}"
