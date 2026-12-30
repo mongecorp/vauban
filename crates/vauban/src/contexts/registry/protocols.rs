@@ -198,7 +198,7 @@ pub async fn protocols(
         upstream,
     };
     let bearers = shared.bearers();
-    let cargo = ecosystem::cargo_protocol(&shared, origin.clone());
+    let cargo = ecosystem::cargo_protocol(&shared, memory.clone(), origin.clone());
     let maven = ecosystem::maven_protocol(&shared, proxies, origin.clone());
     let npm = ecosystem::npm_protocol(
         &shared,

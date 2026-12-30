@@ -71,6 +71,15 @@ pub struct Answer {
 }
 
 impl Answer {
+    /// The value of the header `name`, in lowercase; empty when it is not sent.
+    pub fn header(&self, name: &str) -> &str {
+        self.head
+            .lines()
+            .filter_map(|line| line.split_once(": "))
+            .find_map(|(sent, value)| (sent == name).then_some(value))
+            .unwrap_or_default()
+    }
+
     pub fn json(&self) -> serde_json::Value {
         serde_json::from_str(&self.body).expect("a JSON body")
     }
@@ -135,6 +144,11 @@ impl ServedRegistry {
     pub fn reads_as_cargo(&self, path: &str) -> Answer {
         let credential = format!("Authorization: {}", self.bearer);
         self.asks_with(&credential, "GET", path, "application/json", b"")
+    }
+
+    /// A `GET` of `path` by nobody in particular, sending `header` too.
+    pub fn reads_sending(&self, header: &str, path: &str) -> Answer {
+        self.asks_with(header, "GET", path, "application/json", b"")
     }
 
     /// A `GET` of `path` as the holder signed in to the web interface asks it.

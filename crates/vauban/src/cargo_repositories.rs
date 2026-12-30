@@ -1,11 +1,16 @@
 //! The registry's declared repositories, as the Cargo protocol reads them.
 
+use axum::body::Bytes;
 use vauban_ecosystem::application::port::{
-    CargoRepositories, CargoRepositoriesUnavailable, CargoRepository, FoundCargoRepository,
+    CargoIndex, CargoRepositories, CargoRepositoriesUnavailable, CargoRepository,
+    CratesUnavailable, FoundCargoRepository,
 };
-use vauban_ecosystem::contract::Ecosystem;
+use vauban_ecosystem::contract::{CrateName, Ecosystem};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
-use vauban_registry::application::port::{Repositories, RepositoryReading};
+use vauban_registry::application::port::{
+    CrateUpstream, IndexFiles, Repositories, RepositoryAccess, RepositoryReading,
+};
+use vauban_registry::application::{IndexReading, PackageReadingUnavailable};
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
 
@@ -48,6 +53,49 @@ impl<Z: Authorisation + Reach> CargoRepositories for RegistryCargoRepositories<Z
             }),
             false => FoundCargoRepository::Unreadable,
         }))
+    }
+}
+
+/// The index files of the registry's Cargo repositories.
+pub struct RegistryCargoIndex<R, G, U, K>(pub IndexReading<R, G, U, K>);
+
+impl<R, G, U, K> CargoIndex for RegistryCargoIndex<R, G, U, K>
+where
+    R: Repositories,
+    G: RepositoryAccess,
+    U: CrateUpstream,
+    K: IndexFiles,
+{
+    async fn index_file(
+        &self,
+        caller: &Caller,
+        repository: &CargoRepository,
+        crate_name: &CrateName,
+    ) -> Result<Option<Bytes>, CratesUnavailable> {
+        let repository = repository
+            .name
+            .parse()
+            .map_err(|error| CratesUnavailable::Unavailable(Box::new(error)))?;
+        self.0
+            .index_file(caller, &repository, crate_name)
+            .await
+            .map_err(crates_unavailable)
+    }
+}
+
+/// The registry's reading failure as Cargo is answered it: an upstream's apart from Vauban's own.
+fn crates_unavailable(failed: PackageReadingUnavailable) -> CratesUnavailable {
+    match failed {
+        PackageReadingUnavailable::UpstreamFailed(upstream) => {
+            CratesUnavailable::UpstreamFailed(upstream)
+        }
+        PackageReadingUnavailable::UpstreamLimited { retry_after } => {
+            CratesUnavailable::UpstreamLimited { retry_after }
+        }
+        PackageReadingUnavailable::UpstreamTooLarge(upstream) => {
+            CratesUnavailable::UpstreamFailed(Box::new(upstream))
+        }
+        PackageReadingUnavailable::Unavailable(error) => CratesUnavailable::Unavailable(error),
     }
 }
 

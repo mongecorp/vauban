@@ -5,6 +5,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use time::OffsetDateTime;
+use vauban_ecosystem::contract::CrateName;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Action, Caller, PrincipalId};
 use vauban_memory_budget::{MIB, ShareRefused};
@@ -972,6 +973,65 @@ pub enum PackageUpstreamError {
     #[error("the upstream names a tarball on another origin")]
     ElsewhereServed,
 }
+
+/// A crate's index file as an upstream wrote it, and the entity tag it gave it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexFile {
+    pub content: Bytes,
+    pub entity_tag: Option<String>,
+}
+
+/// What an upstream answers for a crate's index file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IndexRead {
+    Read(IndexFile),
+    /// It is still the one held.
+    Unchanged,
+    /// The upstream files no such crate.
+    Unknown,
+}
+
+/// The Cargo registry a remote repository pulls through from.
+pub trait CrateUpstream: Send + Sync {
+    /// The index file of `crate_name`, unless it is still the one `held` tags.
+    fn index_file(
+        &self,
+        upstream: &Upstream,
+        crate_name: &CrateName,
+        held: Option<&str>,
+    ) -> impl Future<Output = Result<IndexRead, PackageUpstreamError>> + Send;
+}
+
+/// The index files a remote repository keeps from its upstream.
+pub trait IndexFiles: Send + Sync {
+    /// None when its upstream was never read for `crate_name`.
+    fn kept(
+        &self,
+        repository: &RepositoryName,
+        crate_name: &CrateName,
+    ) -> impl Future<Output = Result<Option<IndexFile>, IndexFilesError>> + Send;
+
+    /// Keeps `file` as the one read last for `crate_name`, asked for now.
+    fn keep(
+        &self,
+        repository: &RepositoryName,
+        crate_name: &CrateName,
+        file: &IndexFile,
+    ) -> impl Future<Output = Result<(), IndexFilesError>> + Send;
+
+    /// Whether the upstream was last asked for `crate_name` longer ago than `fresh_for`: true for
+    /// one caller alone, which asks it now.
+    fn claim_read(
+        &self,
+        repository: &RepositoryName,
+        crate_name: &CrateName,
+        fresh_for: Duration,
+    ) -> impl Future<Output = Result<bool, IndexFilesError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the index files cannot be read: {0}")]
+pub struct IndexFilesError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 /// The Maven repository a remote one pulls its files through from.
 pub trait MavenUpstream: Send + Sync {

@@ -25,6 +25,7 @@ mod pull_activity;
 mod pull_through_maven_file;
 mod pull_through_package;
 mod reached_repository;
+mod read_index_file;
 mod read_package_versions;
 mod read_repositories;
 mod readable_placements;
@@ -69,6 +70,7 @@ pub use pull_through_maven_file::{
 };
 pub use pull_through_package::{PackagePullThrough, PullThroughFailed, PulledThrough};
 pub use reached_repository::reached;
+pub use read_index_file::IndexReading;
 pub use read_package_versions::{PackageReading, PackageReadingUnavailable};
 pub use read_repositories::{
     ListedRepository, ReadRepositoriesError, RepositorySettings, readable_repositories,
