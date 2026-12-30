@@ -122,7 +122,24 @@ named="$(oras blob fetch --plain-http --output - "${chart%:*}@${layer}" | jq -r 
 [[ "${named//"127.0.0.1:${PORT}/"/}" == "${images}" ]] ||
   { echo "the chart's SBOM names ${named}, and not ${images}" >&2; exit 1; }
 
+echo "→ a file a release's page offers verifies offline, its provenance with it, and once changed is refused"
+file="${WORK}/vauban-1.0.0.tgz"
+echo "a chart" > "${file}"
+SIGNING_KEY="${WORK}/release.key" ./scripts/release/sign-file.sh "${file}" >> "${WORK}/signing.out" 2>&1 \
+  || { cat "${WORK}/signing.out" >&2; exit 1; }
+verifies() {
+  docker run --rm --network none -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work -v "${WORK}:/work" -w /work \
+    -v "${PWD}/scripts/release/trusted_root.json:/trusted_root.json:ro" "${COSIGN_IMAGE}" "$@" \
+    --trusted-root /trusted_root.json --key release.pub --rekor-threshold=0 vauban-1.0.0.tgz >> "${WORK}/file.out" 2>&1
+}
+signature=(verify-blob --bundle vauban-1.0.0.tgz.sigstore.json)
+provenance=(verify-blob-attestation --type slsaprovenance1 --bundle vauban-1.0.0.tgz.intoto.jsonl)
+verifies "${signature[@]}" && verifies "${provenance[@]}" ||
+  { cat "${WORK}/file.out" >&2; echo "cosign refused the file" >&2; exit 1; }
+echo "another chart" > "${file}"
+if verifies "${signature[@]}" || verifies "${provenance[@]}"; then echo "cosign accepted a changed file" >&2; exit 1; fi
+
 echo "→ publishing and verifying use nothing deprecated"
-if grep -i "deprecated" "${WORK}/signing.out" "${WORK}/signed.out" "${WORK}/chart.out" >&2; then exit 1; fi
+if grep -i "deprecated" "${WORK}/signing.out" "${WORK}/signed.out" "${WORK}/chart.out" "${WORK}/file.out" >&2; then exit 1; fi
 
 echo "✓ release artefacts verify offline, and only those sign published"
