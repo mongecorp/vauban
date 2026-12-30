@@ -549,6 +549,15 @@ pub(super) fn problem(
         .into_response()
 }
 
+/// Answered to a visitor where only whoever is signed in may read.
+pub(super) fn session_required() -> Response {
+    problem(
+        StatusCode::UNAUTHORIZED,
+        "urn:vauban:problem:session-required",
+        "Sign in to continue.",
+    )
+}
+
 /// One answer for a reference never minted and one the caller may not read, so the existence of a
 /// refusal is never revealed.
 fn unknown() -> Response {
