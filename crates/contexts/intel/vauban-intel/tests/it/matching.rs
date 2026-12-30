@@ -122,6 +122,24 @@ fn affects_an_npm_package_by_semver_precedence() {
 }
 
 #[test]
+fn affects_a_crate_by_semver_precedence() {
+    let range = range("crates.io", "tokio", "0.0.0-0", fixed("1.10.0"));
+    assert!(range.affects(&candidate("cargo", None, "tokio", "1.9.0", None)));
+}
+
+#[test]
+fn spares_a_crate_at_the_fixed_version() {
+    let range = range("crates.io", "tokio", "0.0.0-0", fixed("1.10.0"));
+    assert!(!range.affects(&candidate("cargo", None, "tokio", "1.10.0", None)));
+}
+
+#[test]
+fn reads_a_crate_s_bound_of_two_parts_with_its_patch_at_zero() {
+    let range = range("crates.io", "tokio", "0", fixed("1.10"));
+    assert!(!range.affects(&candidate("cargo", None, "tokio", "1.10.0", None)));
+}
+
+#[test]
 fn names_a_scoped_npm_package_with_its_scope() {
     let range = range("npm", "@angular/core", "0", fixed("17.0.0"));
     assert!(range.affects(&candidate("npm", Some("@angular"), "core", "16.2.0", None)));

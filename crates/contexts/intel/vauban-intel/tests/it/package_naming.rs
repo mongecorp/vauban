@@ -52,6 +52,14 @@ fn a_maven_key_names_the_group_as_the_namespace() {
 }
 
 #[test]
+fn a_crates_io_key_names_no_namespace() {
+    assert_eq!(
+        package_named("crates.io", "serde_json"),
+        named("cargo", None, "serde_json")
+    );
+}
+
+#[test]
 fn an_ecosystem_no_comparator_orders_names_nothing() {
     assert_eq!(package_named("PyPI", "requests"), None);
 }

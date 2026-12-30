@@ -68,7 +68,7 @@ It is EUPL-1.2, free permanently.
 | Proxy and cache a public registry, and serve what is cached when it is down | Yes | Yes | Yes |
 | One name over several repositories, your own artefacts first | Yes | Yes | Yes |
 | Read what is inside | OS packages (Debian, Ubuntu, Alpine, Fedora, openSUSE), npm and Java packages, Go and Rust binaries | The package and what it bundles | The jar's coordinates |
-| Match against advisories | Debian, Alpine, npm and Maven packages | Yes | Yes |
+| Match against advisories | Debian, Alpine, npm and Maven packages, Rust crates | Yes | Yes |
 | Refuse a download that policy refuses | Yes | Yes | Yes |
 | Promote from one repository to another | Yes, one image or every platform of a multi-arch one | Not yet | Not yet |
 
@@ -92,8 +92,8 @@ Helm charts and other OCI artefacts are stored, signed and judged as images are.
 - Promotion of npm packages and Maven artefacts.
 - Provenance of npm and Maven packages: Vauban reads it for images, charts and other OCI artefacts, so a
   rule requiring one refuses every package.
-- Advisories for Go modules, Rust crates, RPM-based distributions, and Debian- or Alpine-like ones such as
-  Ubuntu and Wolfi: their packages are read inside images, but not compared with any advisory. An
+- Advisories for Go modules, RPM-based distributions, and Debian- or Alpine-like ones such as Ubuntu and
+  Wolfi: their packages are read inside images, but not compared with any advisory. An
   artefact's findings and its verdict say how many of its components that is.
 - Python and Ruby packages inside an image: they are not read, so its composition leaves them out.
 - Federation between installs.
