@@ -22,3 +22,8 @@ affects and what to do.
 
 [vauban.openvex.json](./vauban.openvex.json) names each one Vauban ships, and says why it can't be exploited there, in
 a form scanners read.
+
+## What we think could go wrong
+
+[SECURITY-ASSESSMENT.md](./SECURITY-ASSESSMENT.md) says who may attack Vauban and how, what stops them, and what doesn't
+yet.
