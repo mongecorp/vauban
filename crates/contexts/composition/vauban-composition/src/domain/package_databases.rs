@@ -76,6 +76,19 @@ impl PackageDatabases {
         self.files.keys().map(String::as_str)
     }
 
+    /// What the package databases kept weigh, their paths included.
+    pub fn database_bytes(&self) -> u64 {
+        let bytes = |(path, written): (&String, &Written)| match &written.kept {
+            Kept::Database(contents) => (path.len() + contents.len()) as u64,
+            Kept::Read(_) => 0,
+        };
+        self.files.iter().map(bytes).sum()
+    }
+
+    pub fn reading_bytes(&self) -> usize {
+        self.readings().map(|(_, reading)| reading.bytes()).sum()
+    }
+
     /// Applies an entry of `layer` to what the layers beneath it left.
     pub fn apply(&mut self, layer: usize, entry: &LayerEntry) {
         match entry {

@@ -20,7 +20,7 @@ pub fn read(databases: &PackageDatabases) -> Option<Reading> {
         .filter(|record| !record.is_empty());
     for (index, record) in records.enumerate() {
         match read_record(record) {
-            Ok(package) => reading.packages.push((path.to_owned(), package)),
+            Ok(package) => reading.push(path, package),
             Err(reason) => reading.push_unreadable(path, format!("record {index}: {reason}")),
         }
     }

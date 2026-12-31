@@ -138,7 +138,7 @@ fn read_archive(
             continue;
         }
         if let Some(package) = coordinates(&inflated) {
-            reading.packages.push((path.to_owned(), package));
+            reading.push(path, package);
             is_identified = true;
         }
     }
@@ -150,7 +150,7 @@ fn read_archive(
             if let Some(package) =
                 jar_manifest::coordinates(&manifest).map_err(|_| Crossed::ManifestLine)?
             {
-                reading.packages.push((path.to_owned(), package));
+                reading.push(path, package);
                 return Ok(());
             }
         }

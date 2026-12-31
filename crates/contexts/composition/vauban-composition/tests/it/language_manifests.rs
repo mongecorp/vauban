@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use support::{DPKG_STATUS, Entry, MemoryStore, jar, layer, pom_properties};
 use vauban_composition::application::port::ExtractComposition;
-use vauban_composition::contract::{CompositionQuality, PartialReason};
+use vauban_composition::contract::{CompositionQuality, Limit, PartialReason, UnknownReason};
 use vauban_composition::domain::{Composition, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{StoredLayerTraversal, TemporaryRpmSqlite};
 
@@ -482,4 +482,43 @@ async fn node_modules_whited_out_by_an_upper_layer_contribute_nothing() {
     ];
     let composition = composition_of(&layers, TraversalLimits::default()).await;
     assert_eq!(composition.occurrences.len(), 1);
+}
+
+#[tokio::test]
+async fn an_npm_manifest_larger_than_is_read_is_named_in_a_partial_composition() {
+    let mut manifest = br#"{"name":"express","version":"4.18.2"}"#.to_vec();
+    manifest.resize(5 << 20, b' ');
+    let path = "app/node_modules/express/package.json";
+    let composition = composition_of_image(&[Entry::File(path, &manifest)]).await;
+    assert_eq!(
+        composition.quality,
+        partial(path, "a package.json larger than is read")
+    );
+}
+
+#[tokio::test]
+async fn a_deployed_jar_that_names_more_than_a_composition_holds_is_unknown() {
+    let properties = pom_properties("com.acme", "shop", &"9".repeat(100 << 10));
+    let paths: Vec<String> = (0..1_500)
+        .map(|index| format!("META-INF/maven/com.acme/{index}/pom.properties"))
+        .collect();
+    let entries: Vec<(&str, &[u8])> = paths
+        .iter()
+        .map(|path| (path.as_str(), properties.as_bytes()))
+        .collect();
+    let (store, digests) = MemoryStore::of(&[jar(&entries)]);
+    let traversal = StoredLayerTraversal::new(Arc::new(store), TraversalLimits::default());
+    let composition = Extractor::new(traversal, TemporaryRpmSqlite::default())
+        .extract_java_archive(&digests[0])
+        .await
+        .expect("the jar is in the store");
+    assert_eq!(
+        composition.quality,
+        CompositionQuality::Unknown {
+            reason: UnknownReason::LimitCrossed {
+                layer: digests[0].to_string(),
+                limit: Limit::CompositionBytes,
+            }
+        }
+    );
 }

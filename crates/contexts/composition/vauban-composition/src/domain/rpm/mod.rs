@@ -48,7 +48,7 @@ fn read_blobs(path: &str, blobs: Result<Vec<Result<Vec<u8>, String>>, String>) -
     let mut reading = Reading::default();
     for (index, blob) in blobs.into_iter().enumerate() {
         match blob.and_then(|blob| header::package(&blob)) {
-            Ok(package) => reading.packages.push((path.to_owned(), package)),
+            Ok(package) => reading.push(path, package),
             Err(reason) => reading.push_unreadable(path, format!("header {index}: {reason}")),
         }
     }

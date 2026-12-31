@@ -150,3 +150,12 @@ async fn a_debian_package_takes_the_licence_of_the_paragraph_covering_every_file
     .await;
     assert_eq!(licences(&composition), [expression("Zlib")]);
 }
+
+#[tokio::test]
+async fn a_licence_longer_than_is_read_is_undetermined() {
+    let licence = format!("MIT{}", " OR MIT".repeat(10_000));
+    let installed = format!("P:musl\nV:1.2.5\nL:{licence}\n");
+    let composition =
+        composition_of_image(&[Entry::File("lib/apk/db/installed", installed.as_bytes())]).await;
+    assert_eq!(licences(&composition), [Licence::Undetermined]);
+}

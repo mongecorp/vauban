@@ -1,5 +1,6 @@
 //! Go 1.18+'s `.go.buildinfo`: the toolchain and the modules a binary was built from.
 
+use super::embedded_list::{LARGEST_LIST, TOO_LARGE};
 use super::{Package, PackageType, Reading};
 use crate::contract::Licence;
 
@@ -30,6 +31,9 @@ fn strings(section: &[u8]) -> Result<(String, String), &'static str> {
     let module_info = module_info
         .get(MODULE_INFO_FRAME..module_info.len().saturating_sub(MODULE_INFO_FRAME))
         .unwrap_or_default();
+    if go_version.len() + module_info.len() > LARGEST_LIST {
+        return Err(TOO_LARGE);
+    }
     let text = |bytes: &[u8]| String::from_utf8(bytes.to_vec()).map_err(|_| "not UTF-8 text");
     Ok((text(go_version)?, text(module_info)?))
 }
@@ -61,17 +65,15 @@ fn modules(path: &str, go_version: &str, module_info: &str) -> Reading {
         .next()
         .and_then(|toolchain| toolchain.strip_prefix("go"))
     {
-        reading
-            .packages
-            .push((path.to_owned(), module("stdlib", version)));
+        reading.push(path, module("stdlib", version));
     }
     for line in module_info.lines() {
-        let fields: Vec<&str> = line.split('\t').collect();
+        let fields: Vec<&str> = line.splitn(4, '\t').collect();
         match fields.as_slice() {
             ["mod", _, "(devel)", ..] => {}
-            ["mod" | "dep", module_path, version, ..] => reading
-                .packages
-                .push((path.to_owned(), module(module_path, version))),
+            ["mod" | "dep", module_path, version, ..] => {
+                reading.push(path, module(module_path, version));
+            }
             ["=>", module_path, version, ..] if !version.is_empty() => {
                 if let Some((_, replaced)) = reading.packages.last_mut() {
                     *replaced = module(module_path, version);

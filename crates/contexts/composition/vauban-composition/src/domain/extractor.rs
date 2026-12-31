@@ -3,12 +3,13 @@
 use vauban_storage::contract::Digest;
 
 use super::{
-    Component, Composition, Distribution, Occurrence, PackageDatabases, Reading, apk, dpkg, rpm,
+    Component, Composition, Distribution, LARGEST_COMPOSITION, Occurrence, PackageDatabases,
+    Reading, apk, dpkg, rpm,
 };
 use crate::application::port::{
     ExtractComposition, ExtractionError, LayerTraversal, RpmSqlite, TraversalError,
 };
-use crate::contract::{CompositionQuality, UnknownReason};
+use crate::contract::{CompositionQuality, Limit, UnknownReason};
 
 pub struct Extractor<T, S> {
     traversal: T,
@@ -86,6 +87,12 @@ fn compose(
     if readings.is_empty() && databases.readings().next().is_none() {
         return Composition::unknown(UnknownReason::NoPackageDatabase);
     }
+    if let Some(layer) = layer_past_the_largest_composition(databases, &readings) {
+        return Composition::unknown(UnknownReason::LimitCrossed {
+            layer: layers[layer].to_string(),
+            limit: Limit::CompositionBytes,
+        });
+    }
     let distribution = databases
         .os_release()
         .and_then(Distribution::from_os_release);
@@ -119,6 +126,20 @@ fn compose(
         quality,
         occurrences,
     }
+}
+
+/// The layer of the database whose reading makes the composition too large.
+fn layer_past_the_largest_composition(
+    databases: &PackageDatabases,
+    readings: &[Reading],
+) -> Option<usize> {
+    let mut bytes = databases.reading_bytes();
+    let crossing = readings.iter().find(|reading| {
+        bytes += reading.bytes();
+        bytes > LARGEST_COMPOSITION
+    })?;
+    let path = crossing.paths().next()?;
+    databases.layer_of(path)
 }
 
 /// A database with no readable record at all is not evidence of an empty image.
