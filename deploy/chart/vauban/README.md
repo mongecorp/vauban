@@ -951,6 +951,31 @@ kubectl -n vauban create secret generic vauban-metrics --from-literal=token=…
 That token can also pull from those repositories: keep it as you would any other. When it expires or is revoked,
 the scrape goes on, and the names stop.
 
+## Confining the network
+
+On a cluster that enforces network policies, `networkPolicy.enabled` ships one for Vauban. Off, each
+operator works out alone what every pod has to reach.
+
+With it on, ingress is confined: only the peers `networkPolicy.edge` names reach `serve` and the web
+interface on 8080, and only the peers `networkPolicy.scraper` names reach `serve`'s and `work`'s
+`/metrics`. `work` and the `maintain`, `migrate` and `declare` jobs take no other ingress. Name your
+gateway or ingress controller in `edge`, and your monitoring in `scraper`, as NetworkPolicy peers; an
+empty `edge` lets any pod in the cluster reach the edge.
+
+Egress always allows cluster DNS (name it in `networkPolicy.dns`). What each pod reaches beyond it:
+
+- `serve` reaches the database, the store, the collector, and the registries its remote repositories
+  proxy, with their sign-in and download hosts (for Docker Hub: `registry-1.docker.io`,
+  `auth.docker.io`, `production.cloudfront.docker.com`); an install that signs people in through a
+  provider or checks passwords against a public list reaches those hosts too.
+- `maintain` reaches the database, the store, the collector, and the source of its advisory feeds.
+- `work`, `migrate`, `declare` reach the database, the store and the collector.
+- the web interface reaches nothing.
+
+These destinations are named by hostname, which a NetworkPolicy cannot match, so egress is allowed to
+every destination unless `networkPolicy.egress` names the CIDRs and ports to confine it to — set it
+where your CNI resolves egress by address, or use your CNI's own hostname policy beside this one.
+
 ## Configuring
 
 Every value is described where it is set, in `values.yaml` (`helm show values

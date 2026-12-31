@@ -350,3 +350,23 @@ ingress:
   host: ""
   annotations: {}
   tlsSecret: ""
+
+# Confines who may reach Vauban's pods, for a cluster that enforces network policies
+# (https://monge.build/vauban/docs/operate/network-policy). Off by default.
+networkPolicy:
+  enabled: false
+  # The peers allowed to reach serve and the web interface on 8080 — your gateway or ingress
+  # controller, as NetworkPolicy peers (namespaceSelector, podSelector or ipBlock). Empty with the
+  # policy on: any pod in the cluster may reach them.
+  edge: []
+  # The peers allowed to scrape serve's and work's /metrics on 8080 — your monitoring. Empty: none.
+  scraper: []
+  # The peers Vauban's pods may reach, besides cluster DNS. Empty: every destination is allowed,
+  # because the database, store, collector, proxy and upstreams are named by hostname, which a
+  # NetworkPolicy cannot match. Set it to the CIDRs and ports your CNI needs to confine egress.
+  egress: []
+  # The cluster DNS egress is always allowed to. Empty selectors: any pod answers DNS; narrow them
+  # to your kube-dns when egress is confined.
+  dns:
+    namespaceSelector: {}
+    podSelector: {}
