@@ -5,7 +5,8 @@ install its chart makes, as of 1.0.0-rc.3. The maintainer reads it again before 
 change adds a way in, a secret, or a file format strangers can send.
 
 A weakness you find goes through [SECURITY.md](./SECURITY.md), never in an issue. One the maintainer finds stays private
-too until its fix is released, then is published as an advisory if a stable release had it.
+until its fix is proposed; a public issue then says what it was, and the fix closes it. An advisory follows if a stable
+release had it.
 
 ## What is worth protecting
 
