@@ -66,7 +66,10 @@ for package in charts/vauban:0 vauban:1 vauban-web:1; do
   doomed+=("${expired[@]/#/$versions/}")
 done
 [[ "$delete" == true ]] || exit 0
+refused=0
 for version in "${doomed[@]:0:most}"; do
-  gh api -X DELETE "$version"
+  gh api -X DELETE "$version" || refused=$((refused + 1))
+  ((refused < 10)) || exit 1
   sleep 0.5
 done
+echo "→ $refused could not be deleted, and are left to the next run"

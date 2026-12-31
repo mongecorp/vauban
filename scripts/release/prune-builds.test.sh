@@ -10,7 +10,10 @@ mkdir "${WORK}/bin" "${WORK}/manifests" "${WORK}/packages"
 
 cat > "${WORK}/bin/gh" <<'STUB'
 #!/usr/bin/env bash
-if [[ "$*" == *DELETE* ]]; then echo "${*: -1}" >> "${DELETED:?}"; exit 0; fi
+if [[ "$*" == *DELETE* ]]; then
+  [[ -z "${REFUSED:-}" || "${*: -1}" != */sha256:${REFUSED} ]] || { echo "gh: Internal server error. (HTTP 500)" >&2; exit 1; }
+  echo "${*: -1}" >> "${DELETED:?}"; exit 0
+fi
 path="${*: -1}"; package="${path#*/container/}"; package="${package%%/versions*}"
 [[ "${path}" == *page=1 ]] && jq -s . "${PACKAGES:?}/${package}" || echo '[]'
 STUB
@@ -105,6 +108,16 @@ expect "a build loses its name before its parts" test "$(grep -n 'sha256:image1$
 
 prune true 5
 expect "a run deletes no more than it is told to" test "$(wc -l < "${DELETED}")" = 5
+
+REFUSED=chart1 prune true || true
+expect "a version the registry fails to delete is left to the next run" eval '! grep -q "sha256:chart1$" "${DELETED}"'
+expect "and the others still go" gone vauban image4
+expect "it is counted" grep -q "1 could not be deleted" "${WORK}/said"
+
+export REFUSED='*'
+expect "a registry that deletes nothing stops the run" eval '! prune true'
+expect "after ten tries" test "$(grep -c 'HTTP 500' "${WORK}/said")" = 10
+unset REFUSED
 
 export UNREADABLE=true
 expect "a manifest that can't be read stops the run" eval '! prune true'
