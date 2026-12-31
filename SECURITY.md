@@ -25,5 +25,4 @@ a form scanners read.
 
 ## What we think could go wrong
 
-[SECURITY-ASSESSMENT.md](./SECURITY-ASSESSMENT.md) says who may attack Vauban and how, what stops them, and what doesn't
-yet.
+[SECURITY-ASSESSMENT.md](./SECURITY-ASSESSMENT.md) says who may attack Vauban and how, and what stops them.

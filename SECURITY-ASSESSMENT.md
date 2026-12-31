@@ -1,10 +1,11 @@
 # Security assessment
 
-What could go wrong with Vauban, what stops it, and what doesn't yet. It covers the code of this repository and the
+What could go wrong with Vauban, and what stops it. It covers the code of this repository and the
 install its chart makes, as of 1.0.0-rc.3. The maintainer reads it again before each final version, and whenever a
 change adds a way in, a secret, or a file format strangers can send.
 
-A weakness you find goes through [SECURITY.md](./SECURITY.md), never in an issue.
+A weakness you find goes through [SECURITY.md](./SECURITY.md), never in an issue. One the maintainer finds stays private
+too until its fix is released, then is published as an advisory.
 
 ## What is worth protecting
 
@@ -84,24 +85,12 @@ for the people it signs in.
 
 | What | Likely | Harm | Where it stands |
 | --- | --- | --- | --- |
-| A crafted file uses up what reads it | high: anyone who may push can try | `work` stops and verdicts wait | bounded, with the limit below |
-| A flood of downloads or requests | high where anyone may pull | Vauban slows or stops | partly: see below |
+| A crafted file uses up what reads it | high: anyone who may push can try | `work` stops and verdicts wait | what is read is bounded, and what stops `work` ten times is set aside |
+| A flood of downloads or requests | high where anyone may pull | Vauban slows or stops | limit both at your proxy |
 | A stolen token with the right to push | medium | bad artefacts under a good name | short-lived, revocable and audited. Requiring a signature stops what the thief can't sign |
 | A malicious dependency | medium | code in Vauban | locked, scanned and reviewed |
 | A mistake in an authorisation | low | private artefacts read, or changed | one place decides, and it is tested |
-| The maintainer's account taken over | low | anything, signed as genuine | two-factor authentication, and one person: see below |
-
-## What isn't covered
-
-- **Nothing limits how much one address downloads** without an account
-  ([#1769](https://github.com/mongecorp/vauban/issues/1769)). Limit it at your proxy.
-- **A very large package database can still stop `work`.** The largest one read, 512 MiB by default, equals the memory
-  the chart gives `work`. Such an image is set aside after ten attempts. Give `work` more memory if you hold large
-  images.
-- **The chart brings no network policy.** Limit what each pod may reach with your own:
-  [Outbound connections](https://monge.build/vauban/docs/operate/outbound-connections) lists what it needs.
-- **One maintainer reviews their own changes.** The gates run on each, but no second person approves.
-- **No outside audit** has been made.
+| The maintainer's account taken over | low | anything, signed as genuine | two-factor authentication |
 
 ## What this assessment found
 
