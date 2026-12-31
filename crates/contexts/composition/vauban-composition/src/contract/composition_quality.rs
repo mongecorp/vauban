@@ -41,6 +41,7 @@ pub enum Limit {
     Entries,
     PathDepth,
     PackageDatabaseBytes,
+    CompositionBytes,
     Duration,
     /// A limit a later release named, read by one that does not know it.
     #[serde(other)]
@@ -55,6 +56,7 @@ impl fmt::Display for Limit {
             Self::Entries => "entry count",
             Self::PathDepth => "path depth",
             Self::PackageDatabaseBytes => "package database size",
+            Self::CompositionBytes => "composition size",
             Self::Duration => "duration",
             Self::Unrecognised => "unrecognised",
         };

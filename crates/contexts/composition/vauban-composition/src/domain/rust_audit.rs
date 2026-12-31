@@ -4,6 +4,7 @@ use std::io::Read;
 
 use serde::Deserialize;
 
+use super::embedded_list::{LARGEST_LIST, TOO_LARGE};
 use super::{Package, PackageType, Reading};
 use crate::contract::Licence;
 
@@ -23,29 +24,29 @@ struct Crate {
 }
 
 /// Crates linked into the binary; build dependencies ran at compile time and are not in it.
-pub fn read(path: &str, section: &[u8], inflated_limit: u64) -> Reading {
+pub fn read(path: &str, section: &[u8]) -> Reading {
     let mut json = Vec::new();
     let inflated = flate2::read::ZlibDecoder::new(section)
-        .take(inflated_limit.saturating_add(1))
+        .take(LARGEST_LIST as u64 + 1)
         .read_to_end(&mut json);
     if inflated.is_err() {
         return Reading::unreadable(path, "the dependency list is not zlib data");
     }
-    if json.len() as u64 > inflated_limit {
-        return Reading::unreadable(
-            path,
-            "the dependency list inflates past the package database size limit",
-        );
+    if json.len() > LARGEST_LIST {
+        return Reading::unreadable(path, TOO_LARGE);
     }
     let Ok(audit) = serde_json::from_slice::<AuditData>(&json) else {
         return Reading::unreadable(path, "the dependency list is not cargo auditable JSON");
     };
-    let packages = audit
+    let mut reading = Reading::default();
+    let linked = audit
         .packages
         .into_iter()
-        .filter(|krate| krate.kind.as_deref() != Some("build"))
-        .map(|krate| {
-            let package = Package {
+        .filter(|krate| krate.kind.as_deref() != Some("build"));
+    for krate in linked {
+        reading.push(
+            path,
+            Package {
                 package_type: PackageType::Cargo,
                 namespace: None,
                 name: krate.name,
@@ -53,12 +54,8 @@ pub fn read(path: &str, section: &[u8], inflated_limit: u64) -> Reading {
                 architecture: None,
                 licence: Licence::Undetermined,
                 source: None,
-            };
-            (path.to_owned(), package)
-        })
-        .collect();
-    Reading {
-        packages,
-        unreadable: Vec::new(),
+            },
+        );
     }
+    reading
 }

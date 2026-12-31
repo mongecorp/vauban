@@ -31,7 +31,7 @@ impl LanguageManifest {
     /// Why a manifest of this kind larger than its limit is not read.
     pub fn too_large(self) -> &'static str {
         match self {
-            Self::NpmPackage => "a file larger than the package database size limit is not read",
+            Self::NpmPackage => "a package.json larger than is read",
             Self::JavaArchive => "a jar larger than the Java archive size limit is not read",
         }
     }

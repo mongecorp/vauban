@@ -44,6 +44,8 @@ pub struct ExtractionSettings {
     extraction_path_depth: Option<usize>,
     #[arg(long, env = "VAUBAN_EXTRACTION_PACKAGE_DATABASE_BYTES")]
     extraction_package_database_bytes: Option<u64>,
+    #[arg(long, env = "VAUBAN_EXTRACTION_EXECUTABLE_BYTES")]
+    extraction_executable_bytes: Option<u64>,
     #[arg(long, env = "VAUBAN_EXTRACTION_DURATION_SECONDS")]
     extraction_duration_seconds: Option<u64>,
 }
@@ -63,6 +65,9 @@ impl ExtractionSettings {
             package_database_bytes: self
                 .extraction_package_database_bytes
                 .unwrap_or(default.package_database_bytes),
+            executable_bytes: self
+                .extraction_executable_bytes
+                .unwrap_or(default.executable_bytes),
             duration: self
                 .extraction_duration_seconds
                 .map_or(default.duration, Duration::from_secs),

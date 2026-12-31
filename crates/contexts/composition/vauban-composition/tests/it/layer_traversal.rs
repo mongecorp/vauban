@@ -200,6 +200,103 @@ async fn an_oversized_package_database_is_refused_before_it_is_read() {
 }
 
 #[tokio::test]
+async fn the_package_databases_of_an_image_share_one_size_limit() {
+    let half = vec![b'x'; 600 << 10];
+    let limits = TraversalLimits {
+        package_database_bytes: 1 << 20,
+        ..TraversalLimits::default()
+    };
+    let layers = [
+        layer(&[Entry::File("var/lib/dpkg/status.d/libc6", &half)]),
+        layer(&[Entry::File("var/lib/dpkg/status.d/zlib1g", &half)]),
+    ];
+    assert_eq!(
+        crossed_limit(&layers, limits).await,
+        Limit::PackageDatabaseBytes
+    );
+}
+
+#[tokio::test]
+async fn a_database_an_upper_layer_replaced_counts_no_more_towards_the_size_limit() {
+    let half = vec![b'x'; 600 << 10];
+    let limits = TraversalLimits {
+        package_database_bytes: 1 << 20,
+        ..TraversalLimits::default()
+    };
+    let layers = [
+        layer(&[Entry::File(DPKG_STATUS, &half)]),
+        layer(&[Entry::File(DPKG_STATUS, &half)]),
+    ];
+    assert!(traverse(&layers, limits).await.is_ok());
+}
+
+#[tokio::test]
+async fn an_entry_whose_headers_are_larger_than_are_read_leaves_its_layer_unreadable() {
+    let layers = [layer_naming_its_file_in(2 << 20)];
+    let refused = traverse(&layers, TraversalLimits::default()).await;
+    assert!(matches!(
+        refused,
+        Err(TraversalError::UnreadableLayer { layer: 0, source })
+            if source.to_string() == "an entry's headers are larger than are read"
+    ));
+}
+
+#[tokio::test]
+async fn an_entry_after_a_large_file_is_read_whatever_that_file_weighs() {
+    let large = vec![0u8; 5 << 20];
+    let layers = [layer(&[
+        Entry::File("var/tmp/padding", &large),
+        Entry::File(DPKG_STATUS, ONE_PACKAGE),
+    ])];
+    assert_eq!(
+        databases_of(&layers).await.get(DPKG_STATUS),
+        Some(ONE_PACKAGE)
+    );
+}
+
+#[tokio::test]
+async fn the_paths_of_an_npm_tarball_share_the_size_limit_of_what_is_held() {
+    let limits = TraversalLimits {
+        package_database_bytes: 40,
+        ..TraversalLimits::default()
+    };
+    let tarball = layer(&[
+        Entry::File("package/first-of-the-files.js", b""),
+        Entry::File("package/second-of-the-files.js", b""),
+    ]);
+    let (store, digests) = MemoryStore::of(&[tarball]);
+    let refused = StoredLayerTraversal::new(Arc::new(store), limits)
+        .read_npm_tarball(&digests[0])
+        .await;
+    assert!(matches!(
+        refused,
+        Err(TraversalError::LimitCrossed {
+            limit: Limit::PackageDatabaseBytes,
+            ..
+        })
+    ));
+}
+
+/// A layer whose one file has a name of `length` bytes, written ahead of it as GNU tar does.
+fn layer_naming_its_file_in(length: usize) -> Vec<u8> {
+    let mut builder = tar::Builder::new(Vec::new());
+    let mut name = tar::Header::new_gnu();
+    name.set_entry_type(tar::EntryType::GNULongName);
+    name.set_size(length as u64);
+    name.set_cksum();
+    builder
+        .append(&name, vec![b'a'; length].as_slice())
+        .expect("appending to memory");
+    let mut file = tar::Header::new_gnu();
+    file.set_size(0);
+    file.set_cksum();
+    builder
+        .append(&file, std::io::empty())
+        .expect("appending to memory");
+    builder.into_inner().expect("finishing the archive")
+}
+
+#[tokio::test]
 async fn a_traversal_that_outlasts_its_time_is_stopped_at_the_duration_limit() {
     let limits = TraversalLimits {
         duration: Duration::ZERO,

@@ -1,5 +1,6 @@
 //! A layer's tar archive, inflated under T1's limits; only package databases are kept, in memory.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::io::{self, Cursor, Read};
 use std::time::Instant;
@@ -7,12 +8,16 @@ use std::time::Instant;
 use crate::application::port::TraversalError;
 use crate::contract::Limit;
 use crate::domain::{
-    EscapesRoot, LanguageManifest, LayerEntry, PackageDatabases, Reading, SAME_FILE_TWICE,
-    TraversalLimits, installed_path, is_elf, read_embedded_list,
+    EscapesRoot, LARGEST_COMPOSITION, LanguageManifest, LayerEntry, PackageDatabases, Reading,
+    SAME_FILE_TWICE, TraversalLimits, installed_path, is_elf, read_embedded_list,
 };
 
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
+
+/// The most an entry's headers take, its long names and extensions included.
+const LARGEST_HEADERS: u64 = 1 << 20;
+const TAR_BLOCK: u64 = 512;
 
 /// One image's traversal: its limits span every layer, applied in order.
 pub struct Traversal {
@@ -23,6 +28,7 @@ pub struct Traversal {
     databases: PackageDatabases,
     /// For an npm tarball, the paths its files were installed at so far.
     installed: Option<HashSet<String>>,
+    installed_path_bytes: u64,
 }
 
 impl Traversal {
@@ -34,6 +40,7 @@ impl Traversal {
             entries: 0,
             databases: PackageDatabases::default(),
             installed: None,
+            installed_path_bytes: 0,
         }
     }
 
@@ -54,13 +61,15 @@ impl Traversal {
         let budget = self
             .image_bytes_left
             .min(self.limits.inflated_bytes_per_layer);
+        let position = Position::default();
         let mut inflated = Inflated {
+            position: &position,
             inner: decompress(compressed).map_err(|source| unreadable(layer, source))?,
             remaining: budget,
             is_exhausted: false,
         };
         let crossed = |limit| TraversalError::LimitCrossed { layer, limit };
-        let result = self.apply_archive(layer, tar::Archive::new(&mut inflated));
+        let result = self.apply_archive(layer, tar::Archive::new(&mut inflated), &position);
         self.image_bytes_left -= budget - inflated.remaining;
         match result {
             Err(TraversalError::UnreadableLayer { .. }) if inflated.is_exhausted => {
@@ -78,12 +87,16 @@ impl Traversal {
         &mut self,
         layer: usize,
         mut archive: tar::Archive<impl Read>,
+        position: &Position,
     ) -> Result<(), TraversalError> {
         let entries = archive
             .entries()
             .map_err(|source| unreadable(layer, source))?;
         for entry in entries {
             let entry = entry.map_err(|source| unreadable(layer, source))?;
+            position
+                .expect_headers_past(&entry)
+                .map_err(|source| unreadable(layer, source))?;
             self.apply_entry(layer, entry)?;
         }
         Ok(())
@@ -116,7 +129,7 @@ impl Traversal {
         if !kind.is_file() {
             return Ok(());
         }
-        let Some(path) = self.installed(layer, path) else {
+        let Some(path) = self.installed(layer, path)? else {
             return Ok(());
         };
         if let Some(manifest) = LanguageManifest::at(&path) {
@@ -129,7 +142,12 @@ impl Traversal {
             }
             return Ok(());
         }
-        if entry.size() > self.limits.package_database_bytes {
+        let held = self
+            .databases
+            .database_bytes()
+            .saturating_add(path.len() as u64)
+            .saturating_add(entry.size());
+        if held > self.limits.package_database_bytes {
             return Err(crossed(Limit::PackageDatabaseBytes));
         }
         let mut contents = Vec::with_capacity(entry.size() as usize);
@@ -144,17 +162,43 @@ impl Traversal {
 impl Traversal {
     /// Where the file written at `path` is read: in an npm tarball, where npm installs it, and
     /// nowhere when it is at the tarball's top or installed there once already.
-    fn installed(&mut self, layer: usize, path: String) -> Option<String> {
+    fn installed(&mut self, layer: usize, path: String) -> Result<Option<String>, TraversalError> {
         let Some(installed) = &mut self.installed else {
-            return Some(path);
+            return Ok(Some(path));
         };
-        let path = installed_path(&path)?;
-        if installed.insert(path.clone()) {
-            return Some(path);
+        let Some(path) = installed_path(&path) else {
+            return Ok(None);
+        };
+        if !installed.insert(path.clone()) {
+            let reading = Reading::unreadable(&path, SAME_FILE_TWICE);
+            self.keep_reading(layer, path, reading)?;
+            return Ok(None);
         }
-        let reading = Reading::unreadable(&path, SAME_FILE_TWICE);
+        self.installed_path_bytes += path.len() as u64;
+        if self.installed_path_bytes > self.limits.package_database_bytes {
+            return Err(TraversalError::LimitCrossed {
+                layer,
+                limit: Limit::PackageDatabaseBytes,
+            });
+        }
+        Ok(Some(path))
+    }
+
+    /// Keeps a file's reading, unless the image's readings then outweigh a composition.
+    fn keep_reading(
+        &mut self,
+        layer: usize,
+        path: String,
+        reading: Reading,
+    ) -> Result<(), TraversalError> {
         self.databases.record_reading(layer, path, reading);
-        None
+        if self.databases.reading_bytes() > LARGEST_COMPOSITION {
+            return Err(TraversalError::LimitCrossed {
+                layer,
+                limit: Limit::CompositionBytes,
+            });
+        }
+        Ok(())
     }
 
     /// A language manifest is read whole, within the size limit, for the components it names.
@@ -168,16 +212,14 @@ impl Traversal {
         let limit = self.limits.language_manifest_bytes(manifest);
         if entry.size() > limit {
             let reading = Reading::unreadable(&path, manifest.too_large());
-            self.databases.record_reading(layer, path, reading);
-            return Ok(());
+            return self.keep_reading(layer, path, reading);
         }
         let mut contents = Vec::with_capacity(entry.size() as usize);
         entry
             .read_to_end(&mut contents)
             .map_err(|source| unreadable(layer, source))?;
         let reading = manifest.read(&path, &contents, limit);
-        self.databases.record_reading(layer, path, reading);
-        Ok(())
+        self.keep_reading(layer, path, reading)
     }
 
     /// An ELF executable is read whole, within the size limit, for the list it may embed.
@@ -193,22 +235,20 @@ impl Traversal {
         if !is_elf(&magic[..read]) {
             return Ok(());
         }
-        let limit = self.limits.package_database_bytes;
-        if entry.size() > limit {
+        if entry.size() > self.limits.executable_bytes {
             let reading = Reading::unreadable(
                 &path,
-                "an executable larger than the package database size limit is not read",
+                "an executable larger than the executable size limit is not read",
             );
-            self.databases.record_reading(layer, path, reading);
-            return Ok(());
+            return self.keep_reading(layer, path, reading);
         }
         let mut executable = Vec::with_capacity(entry.size() as usize);
         executable.extend_from_slice(&magic);
         entry
             .read_to_end(&mut executable)
             .map_err(|source| unreadable(layer, source))?;
-        if let Some(reading) = read_embedded_list(&path, &executable, limit) {
-            self.databases.record_reading(layer, path, reading);
+        if let Some(reading) = read_embedded_list(&path, &executable) {
+            self.keep_reading(layer, path, reading)?;
         }
         Ok(())
     }
@@ -245,23 +285,68 @@ fn read_up_to(source: &mut impl Read, buffer: &mut [u8]) -> io::Result<usize> {
 }
 
 /// Counts inflated bytes and fails the read once the budget is spent, so a bomb is never inflated.
-struct Inflated<R> {
+struct Inflated<'p, R> {
+    position: &'p Position,
     inner: R,
     remaining: u64,
     is_exhausted: bool,
 }
 
-impl<R: Read> Read for Inflated<R> {
+impl<R: Read> Read for Inflated<'_, R> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if self.remaining == 0 {
             self.is_exhausted = true;
             return Err(io::Error::other("the inflated size limit was reached"));
+        }
+        if self.position.is_past_the_headers() {
+            return Err(io::Error::other(
+                "an entry's headers are larger than are read",
+            ));
         }
         let allowed = buffer
             .len()
             .min(usize::try_from(self.remaining).unwrap_or(usize::MAX));
         let read = self.inner.read(&mut buffer[..allowed])?;
         self.remaining -= read as u64;
+        self.position.advance(read as u64);
         Ok(read)
+    }
+}
+
+/// How far an archive is read, and how far its next entry's headers may go.
+struct Position {
+    read: Cell<u64>,
+    headers_end: Cell<u64>,
+}
+
+impl Default for Position {
+    fn default() -> Self {
+        Self {
+            read: Cell::new(0),
+            headers_end: Cell::new(LARGEST_HEADERS),
+        }
+    }
+}
+
+impl Position {
+    fn advance(&self, read: u64) {
+        self.read.set(self.read.get() + read);
+    }
+
+    fn is_past_the_headers(&self) -> bool {
+        self.read.get() >= self.headers_end.get()
+    }
+
+    /// Lets the headers that follow `entry`, whose own were just read, take their share.
+    fn expect_headers_past(&self, entry: &tar::Entry<impl Read>) -> io::Result<()> {
+        let header = entry.header();
+        let stored = match header.entry_type().is_gnu_sparse() {
+            true => header.entry_size()?,
+            false => entry.size(),
+        };
+        let headers_start = self.read.get().saturating_add(stored);
+        self.headers_end
+            .set(headers_start.saturating_add(TAR_BLOCK + LARGEST_HEADERS));
+        Ok(())
     }
 }

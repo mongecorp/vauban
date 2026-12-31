@@ -96,6 +96,12 @@ fn java_archive_databases(
         });
     }
     let reading = manifest.read(&path, contents, limit);
+    if reading.is_larger_than_a_composition() {
+        return Err(TraversalError::LimitCrossed {
+            layer: 0,
+            limit: Limit::CompositionBytes,
+        });
+    }
     let mut databases = PackageDatabases::default();
     databases.record_reading(0, path, reading);
     Ok(databases)
