@@ -86,6 +86,7 @@ pub fn reader() -> Caller {
 pub struct Declared {
     pub anonymous: &'static [&'static str],
     pub readers: &'static [&'static str],
+    pub writers: &'static [&'static str],
 }
 
 impl NpmRepositories for Declared {
@@ -106,6 +107,14 @@ impl NpmRepositories for Declared {
             false => FoundRepository::Unreadable,
         }))
     }
+
+    async fn writable(
+        &self,
+        caller: &Caller,
+        name: &str,
+    ) -> Result<bool, NpmRepositoriesUnavailable> {
+        Ok(caller.principal() != PrincipalId::ANONYMOUS && self.writers.contains(&name))
+    }
 }
 
 /// Repositories that cannot be read.
@@ -117,6 +126,10 @@ impl NpmRepositories for Unreachable {
         _: &Caller,
         _: &str,
     ) -> Result<Option<FoundRepository>, NpmRepositoriesUnavailable> {
+        Err(NpmRepositoriesUnavailable("the database is down".into()))
+    }
+
+    async fn writable(&self, _: &Caller, _: &str) -> Result<bool, NpmRepositoriesUnavailable> {
         Err(NpmRepositoriesUnavailable("the database is down".into()))
     }
 }
@@ -663,7 +676,8 @@ impl MavenDownloads for Downloads {
 pub fn declared() -> Declared {
     Declared {
         anonymous: &["open/js"],
-        readers: &["team/js"],
+        readers: &["team/js", "read/js"],
+        writers: &["team/js"],
     }
 }
 

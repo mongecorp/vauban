@@ -12,7 +12,7 @@ use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_policy_contract::{Enforcement, EvaluationStep, Undecided};
 use vauban_registry::application::port::{
     AuditTrail, PackageUpstream, PackageVersions, Repositories, RepositoryAccess,
-    RepositoryReading, UpstreamPackuments,
+    RepositoryReading, UpstreamPackuments, Writing,
 };
 use vauban_registry::application::{
     DeprecationRefused, Downloaded, PackageDeprecation, PackageDownload, PackagePublication,
@@ -63,6 +63,24 @@ impl<Z: Authorisation + Reach> NpmRepositories for RegistryNpmRepositories<Z> {
             }),
             false => FoundRepository::Unreadable,
         }))
+    }
+
+    async fn writable(
+        &self,
+        caller: &Caller,
+        name: &str,
+    ) -> Result<bool, NpmRepositoriesUnavailable> {
+        let Ok(name) = name.parse() else {
+            return Ok(false);
+        };
+        let found = self.repositories.find(&name).await.map_err(unavailable)?;
+        let Some(repository) = found.filter(|found| found.ecosystem() == Ecosystem::Npm) else {
+            return Ok(false);
+        };
+        self.reading
+            .may_write(caller, repository.authority())
+            .await
+            .map_err(unavailable)
     }
 }
 
@@ -386,6 +404,13 @@ mod tests {
             .expect("the repositories answer")
     }
 
+    async fn writable(pool: &PgPool, name: &str) -> bool {
+        npm_repositories(pool)
+            .writable(&Caller::anonymous(), name)
+            .await
+            .expect("the repositories answer")
+    }
+
     #[tokio::test]
     async fn finds_an_npm_repository_the_caller_may_read() {
         let pool = pool().await;
@@ -420,6 +445,24 @@ mod tests {
             ),
             (None, None)
         );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_write_to_an_npm_repository_nobody_may_write() {
+        let pool = pool().await;
+        let readable_only = kept(&pool, "npm", true).await;
+
+        assert!(!writable(&pool, &readable_only).await);
+    }
+
+    #[tokio::test]
+    async fn refuses_a_write_alike_to_an_unnamed_repository_no_repository_and_an_oci_one() {
+        let pool = pool().await;
+        let oci = kept(&pool, "oci", true).await;
+
+        assert!(!writable(&pool, "Not A Name").await);
+        assert!(!writable(&pool, "npm/undeclared").await);
+        assert!(!writable(&pool, &oci).await);
     }
 
     #[test]

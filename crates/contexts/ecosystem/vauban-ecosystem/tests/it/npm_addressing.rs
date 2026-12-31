@@ -37,6 +37,14 @@ impl NpmRepositories for Nested {
             false => FoundRepository::Unreadable,
         }))
     }
+
+    async fn writable(
+        &self,
+        caller: &Caller,
+        name: &str,
+    ) -> Result<bool, NpmRepositoriesUnavailable> {
+        Ok(caller.principal() != PrincipalId::ANONYMOUS && name == "team")
+    }
 }
 
 /// `js@1.0.0` kept in `team`.

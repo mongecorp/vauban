@@ -220,6 +220,14 @@ pub trait NpmRepositories: Send + Sync {
         caller: &Caller,
         name: &str,
     ) -> impl Future<Output = Result<Option<FoundRepository>, NpmRepositoriesUnavailable>> + Send;
+
+    /// Whether the caller may write to the declared repository `name`, decided before a
+    /// publication's body is read; false alike for a repository nobody declared.
+    fn writable(
+        &self,
+        caller: &Caller,
+        name: &str,
+    ) -> impl Future<Output = Result<bool, NpmRepositoriesUnavailable>> + Send;
 }
 
 /// A declared npm repository, as the caller asking for it may use it.
