@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use rusqlite::limits::Limit;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 use crate::application::port::RpmSqlite;
@@ -44,18 +45,60 @@ impl RpmSqlite for TemporaryRpmSqlite {
         }
         self.fold_write_ahead_log(&path)?;
         let connection = self.open(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        let mut statement = connection
-            .prepare("SELECT blob FROM Packages ORDER BY hnum")
-            .map_err(|error| self.reason(&error, format!("no readable Packages table: {error}")))?;
-        let rows = statement
-            .query_map([], |row| row.get::<_, Vec<u8>>(0))
-            .map_err(|error| self.reason(&error, error.to_string()))?;
-        rows.collect::<Result<_, _>>()
-            .map_err(|error| self.reason(&error, error.to_string()))
+        let held = database.len() + write_ahead_log.map_or(0, <[u8]>::len);
+        self.packages(&connection, held)
     }
 }
 
 impl TemporaryRpmSqlite {
+    /// The header blobs of a database of `held` bytes, in the order of their numbers: only what
+    /// it stores, never what it has SQLite compute.
+    fn packages(&self, connection: &Connection, held: usize) -> Result<Vec<Vec<u8>>, String> {
+        connection
+            .set_limit(
+                Limit::SQLITE_LIMIT_LENGTH,
+                held.try_into().unwrap_or(i32::MAX),
+            )
+            .map_err(|error| error.to_string())?;
+        if !self.is_table(connection)? {
+            return Err("its Packages is not a table".to_owned());
+        }
+        let mut statement = connection
+            .prepare("SELECT hnum, blob FROM Packages")
+            .map_err(|error| self.reason(&error, format!("no readable Packages table: {error}")))?;
+        let mut rows = statement
+            .query([])
+            .map_err(|error| self.reason(&error, error.to_string()))?;
+        let mut packages: Vec<(i64, Vec<u8>)> = Vec::new();
+        let mut read = 0;
+        while let Some(row) = rows
+            .next()
+            .map_err(|error| self.reason(&error, error.to_string()))?
+        {
+            let package: (i64, Vec<u8>) = row
+                .try_into()
+                .map_err(|error: rusqlite::Error| error.to_string())?;
+            read += package.1.len();
+            if read > held {
+                return Err("its Packages holds more than the database does".to_owned());
+            }
+            packages.push(package);
+        }
+        packages.sort_by_key(|(number, _)| *number);
+        Ok(packages.into_iter().map(|(_, blob)| blob).collect())
+    }
+
+    /// Whether `Packages` is a table, or missing: a view, or a virtual table, is computed.
+    fn is_table(&self, connection: &Connection) -> Result<bool, String> {
+        connection
+            .query_row(
+                "SELECT count(*) = 0 FROM pragma_table_list('Packages') WHERE type <> 'table'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|error| self.reason(&error, format!("no readable Packages table: {error}")))
+    }
+
     /// Moves the private copy's write-ahead log into it and back to a rollback journal, so it
     /// opens read-only.
     fn fold_write_ahead_log(&self, path: &Path) -> Result<(), String> {
