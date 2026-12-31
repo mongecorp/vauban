@@ -404,6 +404,13 @@ mod tests {
             .expect("the repositories answer")
     }
 
+    async fn writable(pool: &PgPool, name: &str) -> bool {
+        npm_repositories(pool)
+            .writable(&Caller::anonymous(), name)
+            .await
+            .expect("the repositories answer")
+    }
+
     #[tokio::test]
     async fn finds_an_npm_repository_the_caller_may_read() {
         let pool = pool().await;
@@ -438,6 +445,24 @@ mod tests {
             ),
             (None, None)
         );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_write_to_an_npm_repository_nobody_may_write() {
+        let pool = pool().await;
+        let readable_only = kept(&pool, "npm", true).await;
+
+        assert!(!writable(&pool, &readable_only).await);
+    }
+
+    #[tokio::test]
+    async fn refuses_a_write_alike_to_an_unnamed_repository_no_repository_and_an_oci_one() {
+        let pool = pool().await;
+        let oci = kept(&pool, "oci", true).await;
+
+        assert!(!writable(&pool, "Not A Name").await);
+        assert!(!writable(&pool, "npm/undeclared").await);
+        assert!(!writable(&pool, &oci).await);
     }
 
     #[test]
