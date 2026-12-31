@@ -73,6 +73,8 @@ pub enum UpstreamError {
     TokenAnswerTooLarge,
     #[error("the upstream names a token realm over plain HTTP")]
     InsecureRealm,
+    #[error("the upstream names a token realm at an address that is not public")]
+    RealmRefused,
     #[error("the upstream redirects to an address that is not public")]
     RedirectRefused,
 }
@@ -273,7 +275,8 @@ impl HttpUpstream {
             .into_iter()
             .filter_map(|key| parameters.get(key).map(|value| (key, value.as_str())))
             .collect();
-        let mut request = self.client.get(realm).query(&query);
+        let client = self.client_for_token(url, realm).await?;
+        let mut request = client.get(realm).query(&query);
         if let Some(basic) = &basic {
             request = request.header(reqwest::header::AUTHORIZATION, basic);
         }
@@ -289,6 +292,27 @@ impl HttpUpstream {
             .as_str()
             .or(granted["access_token"].as_str());
         Ok(token.map(|token| format!("Bearer {token}")))
+    }
+
+    /// The client that asks `realm` for a token: at a public address only, unless the upstream at
+    /// `url` is itself on a private one, or the operator named the realm's host.
+    async fn client_for_token(
+        &self,
+        url: &str,
+        realm: &str,
+    ) -> Result<&reqwest::Client, UpstreamError> {
+        let is_named = host_of(url) == host_of(realm) || self.credentials_for(realm).is_some();
+        if is_named || is_private(url).await {
+            return Ok(&self.client);
+        }
+        let is_followed = realm
+            .parse()
+            .is_ok_and(|realm| may_follow(&realm, self.proxy.as_ref()));
+        if !is_followed {
+            tracing::warn!(upstream = %url, %realm, "a token realm at a non-public address is not asked");
+            return Err(UpstreamError::RealmRefused);
+        }
+        Ok(&self.elsewhere)
     }
 
     /// The `Basic` authorization kept for the host `url` names, and for no other.
@@ -821,6 +845,20 @@ fn may_follow(url: &Url, proxy: Option<&OutboundProxy>) -> bool {
         Ok(address) => is_public(address),
         Err(_) => true,
     }
+}
+
+/// Whether the host `url` names has an address that is not public.
+async fn is_private(url: &str) -> bool {
+    let Ok(url) = url.parse::<Url>() else {
+        return false;
+    };
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    tokio::net::lookup_host((host, 0))
+        .await
+        .is_ok_and(|mut addresses| addresses.any(|address| !is_public(address.ip())))
 }
 
 /// Resolves a name to its public addresses only; none of them is an error.
