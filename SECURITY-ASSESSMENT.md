@@ -96,7 +96,8 @@ for the people it signs in.
 - **Nothing limits how much one address downloads** without an account
   ([#1769](https://github.com/mongecorp/vauban/issues/1769)). Limit it at your proxy.
 - **A very large package database can still stop `work`.** The largest one read, 512 MiB by default, equals the memory
-  the chart gives `work`. Such an image is set aside after ten attempts. Give `work` more memory if you hold large images.
+  the chart gives `work`. Such an image is set aside after ten attempts. Give `work` more memory if you hold large
+  images.
 - **The chart brings no network policy.** Limit what each pod may reach with your own:
   [Outbound connections](https://monge.build/vauban/docs/operate/outbound-connections) lists what it needs.
 - **One maintainer reviews their own changes.** The gates run on each, but no second person approves.
