@@ -277,3 +277,94 @@ async fn a_layer_missing_from_the_store_fails_the_extraction_rather_than_recordi
         .await;
     assert!(extracted.is_err());
 }
+
+/// More records than a composition holds, each as short as an apk database allows.
+const PAST_THE_LARGEST_COMPOSITION: usize = 300_000;
+
+fn past_the_largest_composition() -> UnknownReason {
+    UnknownReason::LimitCrossed {
+        layer: position_digest(0).to_string(),
+        limit: Limit::CompositionBytes,
+    }
+}
+
+#[tokio::test]
+async fn a_database_of_more_packages_than_a_composition_holds_is_unknown() {
+    let packages = "P:a\nV:1\n\n".repeat(PAST_THE_LARGEST_COMPOSITION);
+    let composition = composition_of(&[layer(&[Entry::File(
+        "lib/apk/db/installed",
+        packages.as_bytes(),
+    )])])
+    .await;
+    assert_eq!(
+        unknown_reason(&composition),
+        &past_the_largest_composition()
+    );
+}
+
+#[tokio::test]
+async fn a_database_of_more_unreadable_records_than_a_composition_holds_is_unknown() {
+    let records = "x\n\n".repeat(PAST_THE_LARGEST_COMPOSITION);
+    let composition = composition_of(&[layer(&[Entry::File(
+        "lib/apk/db/installed",
+        records.as_bytes(),
+    )])])
+    .await;
+    assert_eq!(
+        unknown_reason(&composition),
+        &past_the_largest_composition()
+    );
+}
+
+#[tokio::test]
+async fn databases_that_together_hold_more_than_a_composition_does_are_unknown() {
+    let half = PAST_THE_LARGEST_COMPOSITION / 2;
+    let apk = "P:a\nV:1\n\n".repeat(half);
+    let dpkg = "Package: a\nStatus: install ok installed\nVersion: 1\n\n".repeat(half);
+    let composition = composition_of(&[layer(&[
+        Entry::File("lib/apk/db/installed", apk.as_bytes()),
+        Entry::File(DPKG_STATUS, dpkg.as_bytes()),
+    ])])
+    .await;
+    assert_eq!(
+        unknown_reason(&composition),
+        &past_the_largest_composition()
+    );
+}
+
+#[tokio::test]
+async fn an_ndb_database_whose_slots_share_a_blob_past_its_size_is_unknown() {
+    let database = ndb_sharing_one_blob(100, 1 << 10);
+    let composition = composition_of(&[layer(&[Entry::File(
+        "usr/lib/sysimage/rpm/Packages.db",
+        &database,
+    )])])
+    .await;
+    assert_eq!(
+        unknown_reason(&composition),
+        &UnknownReason::UnreadableDatabase {
+            path: "usr/lib/sysimage/rpm/Packages.db".to_owned(),
+            detail: "its packages hold more than the database does".to_owned(),
+        }
+    );
+}
+
+/// An ndb database of one slot page, whose first `slots` slots name the same blob of `length`.
+fn ndb_sharing_one_blob(slots: usize, length: u32) -> Vec<u8> {
+    let mut database = vec![0u8; 4096];
+    database[..4].copy_from_slice(b"RpmP");
+    database[12..16].copy_from_slice(&1u32.to_le_bytes());
+    for (index, slot) in database.chunks_mut(16).enumerate().skip(2) {
+        slot[..4].copy_from_slice(b"Slot");
+        if index - 2 < slots {
+            slot[4..8].copy_from_slice(&1u32.to_le_bytes());
+            slot[8..12].copy_from_slice(&256u32.to_le_bytes());
+        }
+    }
+    database.extend(b"BlbS");
+    database.extend(1u32.to_le_bytes());
+    database.extend([0; 4]);
+    database.extend(length.to_le_bytes());
+    database.resize(database.len() + length as usize, 0);
+    database
+}

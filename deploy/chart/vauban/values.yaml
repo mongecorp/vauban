@@ -256,7 +256,7 @@ work:
   # The ephemeral storage is the 1Gi of scratch space and 64Mi of logs.
   resources:
     requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 1088Mi }
-    limits: { memory: 512Mi, ephemeral-storage: 1088Mi }
+    limits: { memory: 1Gi, ephemeral-storage: 1088Mi }
   # Scales work on its backlog, never on CPU. Both metrics are exported by work at
   # /metrics and must be served by the cluster's external metrics API, e.g. by a
   # prometheus-adapter rule over them. Every work exports the same backlog: the rule takes the

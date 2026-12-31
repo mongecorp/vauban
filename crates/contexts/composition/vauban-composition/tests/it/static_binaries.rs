@@ -9,7 +9,7 @@ use support::{
     DPKG_STATUS, Entry, MemoryStore, elf, go_build_info, layer, position_digest, rust_audit_data,
 };
 use vauban_composition::application::port::ExtractComposition;
-use vauban_composition::contract::{CompositionQuality, PartialReason, UnknownReason};
+use vauban_composition::contract::{CompositionQuality, Limit, PartialReason, UnknownReason};
 use vauban_composition::domain::{Composition, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{StoredLayerTraversal, TemporaryRpmSqlite};
 
@@ -169,22 +169,32 @@ async fn a_scratch_image_whose_only_binary_has_a_malformed_list_is_partial() {
 async fn a_compressed_list_that_inflates_past_the_limit_is_partial() {
     let huge = format!(
         r#"{{"packages":[{{"name":"x","version":"{}","dependencies":[]}}]}}"#,
-        "9".repeat(2 << 20)
+        "9".repeat(17 << 20)
     );
     let binary = elf(&[(".dep-v0", &rust_audit_data(&huge))]);
-    let limits = TraversalLimits {
-        package_database_bytes: 1 << 20,
-        ..TraversalLimits::default()
-    };
-    let composition =
-        composition_of(&[layer(&[Entry::Executable("server", &binary)])], limits).await;
+    let composition = composition_of_image(&[Entry::Executable("server", &binary)]).await;
     assert_eq!(
         composition.quality,
         CompositionQuality::Partial {
             reasons: vec![PartialReason {
                 path: "server".to_owned(),
-                detail: "the dependency list inflates past the package database size limit"
-                    .to_owned()
+                detail: "the dependency list is larger than is read".to_owned()
+            }]
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_go_module_list_larger_than_is_read_is_partial() {
+    let huge = format!("dep\tgithub.com/acme/server\t{}\n", "9".repeat(17 << 20));
+    let binary = elf(&[(".go.buildinfo", &go_build_info("go1.22.3", &huge))]);
+    let composition = composition_of_image(&[Entry::Executable("server", &binary)]).await;
+    assert_eq!(
+        composition.quality,
+        CompositionQuality::Partial {
+            reasons: vec![PartialReason {
+                path: "server".to_owned(),
+                detail: "the dependency list is larger than is read".to_owned()
             }]
         }
     );
@@ -196,7 +206,7 @@ async fn an_executable_too_large_to_read_is_named_in_a_partial_composition() {
     binary.resize(2 << 20, 0);
     let status = b"Package: zlib1g\nStatus: install ok installed\nVersion: 1.3\n";
     let limits = TraversalLimits {
-        package_database_bytes: 1 << 20,
+        executable_bytes: 1 << 20,
         ..TraversalLimits::default()
     };
     let layers = [layer(&[
@@ -209,7 +219,7 @@ async fn an_executable_too_large_to_read_is_named_in_a_partial_composition() {
         CompositionQuality::Partial {
             reasons: vec![PartialReason {
                 path: "server".to_owned(),
-                detail: "an executable larger than the package database size limit is not read"
+                detail: "an executable larger than the executable size limit is not read"
                     .to_owned()
             }]
         }
@@ -242,4 +252,24 @@ async fn a_file_that_is_not_executable_is_not_read_for_a_list() {
             reason: UnknownReason::NoPackageDatabase
         }
     );
+}
+
+#[tokio::test]
+async fn an_image_whose_files_name_more_than_a_composition_holds_is_unknown() {
+    let list = "dep\ta\t1\n".repeat(150_000);
+    let binary = elf(&[(".go.buildinfo", &go_build_info("go1.22.3", &list))]);
+    let composition = composition_of_image(&[
+        Entry::Executable("first", &binary),
+        Entry::Executable("second", &binary),
+    ])
+    .await;
+    assert!(matches!(
+        composition.quality,
+        CompositionQuality::Unknown {
+            reason: UnknownReason::LimitCrossed {
+                limit: Limit::CompositionBytes,
+                ..
+            }
+        }
+    ));
 }

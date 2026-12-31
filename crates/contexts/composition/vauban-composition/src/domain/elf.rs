@@ -64,7 +64,7 @@ pub fn section<'a>(binary: &'a [u8], name: &str) -> Option<&'a [u8]> {
     (0..count).find_map(|index| {
         let (name_at, contents) = header(index)?;
         let rest = names.get(usize::try_from(name_at).ok()?..)?;
-        let end = rest.iter().position(|&byte| byte == 0)?;
-        (&rest[..end] == name.as_bytes()).then_some(contents)
+        let is_named = rest.starts_with(name.as_bytes()) && rest.get(name.len()) == Some(&0);
+        is_named.then_some(contents)
     })
 }

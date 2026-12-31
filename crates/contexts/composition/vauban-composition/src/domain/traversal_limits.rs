@@ -9,14 +9,18 @@ pub struct TraversalLimits {
     pub inflated_bytes_per_image: u64,
     pub entries: usize,
     pub path_depth: usize,
-    /// The largest file read whole: a package database, or an executable read for its list.
+    /// The most bytes of package databases an image's reading holds.
     pub package_database_bytes: u64,
+    /// The largest executable read whole, for the list it embeds.
+    pub executable_bytes: u64,
     pub duration: Duration,
 }
 
 /// The largest Java archive read whole, deployed or found in a layer, so a reading stays within
 /// `work`'s memory.
 const LARGEST_JAVA_ARCHIVE: u64 = 128 << 20;
+
+const LARGEST_NPM_MANIFEST: u64 = 4 << 20;
 
 impl TraversalLimits {
     /// The largest Java archive read whole, and the largest jar inside it.
@@ -28,7 +32,7 @@ impl TraversalLimits {
     pub fn language_manifest_bytes(&self, manifest: LanguageManifest) -> u64 {
         match manifest {
             LanguageManifest::JavaArchive => self.java_archive_bytes(),
-            LanguageManifest::NpmPackage => self.package_database_bytes,
+            LanguageManifest::NpmPackage => LARGEST_NPM_MANIFEST,
         }
     }
 }
@@ -40,7 +44,8 @@ impl Default for TraversalLimits {
             inflated_bytes_per_image: 16 << 30,
             entries: 1_000_000,
             path_depth: 64,
-            package_database_bytes: 512 << 20,
+            package_database_bytes: 128 << 20,
+            executable_bytes: 512 << 20,
             duration: Duration::from_secs(120),
         }
     }
@@ -66,12 +71,10 @@ mod tests {
     }
 
     #[test]
-    fn reads_an_npm_manifest_in_a_layer_under_the_package_database_limit() {
-        let limits = TraversalLimits::default();
-
+    fn reads_an_npm_manifest_in_a_layer_up_to_4_mib() {
         assert_eq!(
-            limits.language_manifest_bytes(LanguageManifest::NpmPackage),
-            limits.package_database_bytes
+            TraversalLimits::default().language_manifest_bytes(LanguageManifest::NpmPackage),
+            4 << 20
         );
     }
 

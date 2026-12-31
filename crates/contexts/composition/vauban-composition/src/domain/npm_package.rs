@@ -40,8 +40,5 @@ pub fn read(path: &str, contents: &[u8]) -> Reading {
         ),
         source: None,
     };
-    Reading {
-        packages: vec![(path.to_owned(), package)],
-        unreadable: Vec::new(),
-    }
+    Reading::of(path, package)
 }

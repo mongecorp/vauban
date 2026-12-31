@@ -19,8 +19,17 @@ fn u32_at(bytes: &[u8], offset: usize) -> Option<u32> {
 
 /// The header blobs of every occupied slot, or why the slot table cannot be read.
 pub fn header_blobs(database: &[u8]) -> Result<Vec<Result<Vec<u8>, String>>, String> {
-    let slots = slots(database)?;
-    Ok(slots.into_iter().map(|slot| blob(database, slot)).collect())
+    let mut blobs = Vec::new();
+    let mut read = 0;
+    for slot in slots(database)? {
+        let blob = blob(database, slot);
+        read += blob.as_ref().map_or(0, Vec::len);
+        if read > database.len() {
+            return Err("its packages hold more than the database does".to_owned());
+        }
+        blobs.push(blob);
+    }
+    Ok(blobs)
 }
 
 struct Slot {

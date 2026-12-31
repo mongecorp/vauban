@@ -40,7 +40,7 @@ pub use layer_entry::{EscapesRoot, LayerEntry};
 pub use lineage_key::{LineageKey, NotAPurl};
 pub use npm_tarball::{SAME_FILE_TWICE, installed_path};
 pub use package_databases::PackageDatabases;
-pub use reading::Reading;
+pub use reading::{LARGEST_COMPOSITION, Reading};
 pub use reconciliation::reconcile;
 pub use sbom::Sbom;
 pub use sbom_attachment::SbomAttachment;
