@@ -291,3 +291,29 @@ the collector, and trusting the operator's certificate authority beside the imag
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{- define "vauban.dnsEgress" -}}
+- to:
+  {{- with .dns.namespaceSelector }}
+    - namespaceSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- with $.dns.podSelector }}
+      podSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  {{- else }}
+    - {}
+  {{- end }}
+  ports:
+    - { protocol: UDP, port: 53 }
+    - { protocol: TCP, port: 53 }
+{{- end -}}
+
+{{- define "vauban.egress" -}}
+{{- include "vauban.dnsEgress" . }}
+{{- with .egress }}
+{{ toYaml . }}
+{{- else }}
+- {}
+{{- end }}
+{{- end -}}
