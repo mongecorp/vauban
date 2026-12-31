@@ -190,7 +190,26 @@ async fn answer<
         return not_found();
     };
     match method {
-        Method::PUT => publish(&npm.packages, &caller, &addressed.repository, package, body).await,
+        Method::PUT => {
+            match npm
+                .repositories
+                .writable(&caller, &addressed.repository.name)
+                .await
+            {
+                Ok(true) => {
+                    publish(&npm.packages, &caller, &addressed.repository, package, body).await
+                }
+                Ok(false) if is_anonymous(&caller) => unauthorized(),
+                Ok(false) => error(
+                    StatusCode::FORBIDDEN,
+                    "the caller may not publish to the repository",
+                ),
+                Err(error) => {
+                    tracing::error!(%error, "the npm repositories failed a write check");
+                    unavailable()
+                }
+            }
+        }
         Method::GET => {
             let peer = peer.ok().map(|ConnectInfo(peer)| peer.ip());
             let tarballs = format!(
