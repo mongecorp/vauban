@@ -232,6 +232,15 @@ pub trait PolicySetting: Send + Sync {
     ) -> impl Future<Output = Result<bool, ReadingError>> + Send;
 }
 
+/// Whether a caller may write into a repository, decided before its body is read.
+pub trait Writing: Send + Sync {
+    fn may_write(
+        &self,
+        caller: &Caller,
+        authority: RepositoryId,
+    ) -> impl Future<Output = Result<bool, ReadingError>> + Send;
+}
+
 /// Whether a caller may promote an artefact into a repository.
 pub trait Promoting: Send + Sync {
     fn may_promote(

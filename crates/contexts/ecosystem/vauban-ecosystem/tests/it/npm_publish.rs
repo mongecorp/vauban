@@ -147,6 +147,41 @@ async fn refuses_a_caller_who_may_not_publish() {
 }
 
 #[tokio::test]
+async fn refuses_a_reader_who_may_not_write_before_reading_the_publication() {
+    let packages = Packages::answering(Answering::Kept);
+
+    let answer = put(
+        &packages,
+        "/npm/read/js/left-pad",
+        Some(TOKEN),
+        vec![b' '; MAX_PUBLICATION_BYTES + 1],
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    assert!(packages.kept().is_empty());
+}
+
+#[tokio::test]
+async fn asks_an_anonymous_client_to_authenticate_before_reading_the_publication() {
+    let packages = Packages::answering(Answering::Kept);
+
+    let answer = put(
+        &packages,
+        "/npm/open/js/left-pad",
+        None,
+        vec![b' '; MAX_PUBLICATION_BYTES + 1],
+    )
+    .await;
+
+    assert_eq!(
+        (answer.status, answer.authenticate.as_deref()),
+        (StatusCode::UNAUTHORIZED, Some("Bearer"))
+    );
+    assert!(packages.kept().is_empty());
+}
+
+#[tokio::test]
 async fn refuses_a_publication_into_a_retired_repository() {
     let (answer, _) = published(Answering::Retired, left_pad()).await;
 

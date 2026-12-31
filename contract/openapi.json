@@ -4,7 +4,7 @@
     "title": "Vauban",
     "description": "Supply chain and registry. OCI, npm and Maven, with policy enforced at promotion and on the pull path.",
     "contact": {
-      "name": "Thomas V."
+      "name": "Vauban maintainers"
     },
     "license": {
       "name": "EUPL-1.2",

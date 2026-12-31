@@ -267,16 +267,24 @@ impl HttpUpstream {
         let Some(realm) = parameters.get("realm") else {
             return Ok(None);
         };
-        if is_downgraded(url, realm) {
+        let Ok(realm) = realm.parse::<Url>() else {
+            tracing::warn!(upstream = %url, realm, "a token realm is not a valid URL");
+            return Err(UpstreamError::RealmRefused);
+        };
+        let Some(realm_authority) = realm_authority(&realm) else {
+            tracing::warn!(upstream = %url, %realm, "a token realm names no host or carries credentials");
+            return Err(UpstreamError::RealmRefused);
+        };
+        if is_downgraded(url, &realm) {
             return Err(UpstreamError::InsecureRealm);
         }
-        let basic = self.basic_for(realm);
+        let basic = self.basic_for_host(&realm_authority);
         let query: Vec<(&str, &str)> = ["service", "scope"]
             .into_iter()
             .filter_map(|key| parameters.get(key).map(|value| (key, value.as_str())))
             .collect();
-        let client = self.client_for_token(url, realm).await?;
-        let mut request = client.get(realm).query(&query);
+        let client = self.client_for_token(url, &realm, &realm_authority).await?;
+        let mut request = client.get(realm.clone()).query(&query);
         if let Some(basic) = &basic {
             request = request.header(reqwest::header::AUTHORIZATION, basic);
         }
@@ -299,16 +307,16 @@ impl HttpUpstream {
     async fn client_for_token(
         &self,
         url: &str,
-        realm: &str,
+        realm: &Url,
+        realm_authority: &str,
     ) -> Result<&reqwest::Client, UpstreamError> {
-        let is_named = host_of(url) == host_of(realm) || self.credentials_for(realm).is_some();
+        let upstream_authority = url.parse::<Url>().ok().and_then(|url| authority_of(&url));
+        let is_named = upstream_authority.as_deref() == Some(realm_authority)
+            || self.credentials_for_host(realm_authority).is_some();
         if is_named || is_private(url).await {
             return Ok(&self.client);
         }
-        let is_followed = realm
-            .parse()
-            .is_ok_and(|realm| may_follow(&realm, self.proxy.as_ref()));
-        if !is_followed {
+        if !may_follow(realm, self.proxy.as_ref()) {
             tracing::warn!(upstream = %url, %realm, "a token realm at a non-public address is not asked");
             return Err(UpstreamError::RealmRefused);
         }
@@ -317,14 +325,18 @@ impl HttpUpstream {
 
     /// The `Basic` authorization kept for the host `url` names, and for no other.
     fn basic_for(&self, url: &str) -> Option<String> {
-        self.credentials_for(url).map(|(user, password)| {
+        self.basic_for_host(&host_of(url))
+    }
+
+    /// The `Basic` authorization kept for `host`, and for no other.
+    fn basic_for_host(&self, host: &str) -> Option<String> {
+        self.credentials_for_host(host).map(|(user, password)| {
             format!("Basic {}", BASE64.encode(format!("{user}:{password}")))
         })
     }
 
-    fn credentials_for(&self, url: &str) -> Option<&(String, String)> {
-        let host = host_of(url);
-        self.credentials.get(&host).or_else(|| match host.as_str() {
+    fn credentials_for_host(&self, host: &str) -> Option<&(String, String)> {
+        self.credentials.get(host).or_else(|| match host {
             "registry-1.docker.io" | "auth.docker.io" => self.credentials.get("index.docker.io"),
             _ => None,
         })
@@ -577,9 +589,33 @@ fn host_of(registry: &str) -> String {
         .to_owned()
 }
 
-/// Whether `realm` is reached over plain HTTP although the upstream at `url` is not.
-fn is_downgraded(url: &str, realm: &str) -> bool {
-    realm.starts_with("http://") && !url.starts_with("http://")
+/// The host and port a URL names, as the client that fetches it resolves them, `host[:port]`;
+/// none when it names no host.
+fn authority_of(url: &Url) -> Option<String> {
+    let host = url.host_str()?;
+    Some(match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
+    })
+}
+
+/// The host and port a token `realm` names, read as the client resolves them; none when it
+/// names no host or carries credentials, which a token realm never does.
+fn realm_authority(realm: &Url) -> Option<String> {
+    if !realm.username().is_empty() || realm.password().is_some() {
+        return None;
+    }
+    authority_of(realm)
+}
+
+/// Whether `realm` is reached over plain HTTP although the upstream at `url` is not; an upstream
+/// that is not a valid URL is treated as secure, so a plain-HTTP realm beside it is still refused.
+fn is_downgraded(url: &str, realm: &Url) -> bool {
+    let upstream_is_secure = url
+        .parse::<Url>()
+        .map(|url| url.scheme() != "http")
+        .unwrap_or(true);
+    realm.scheme() == "http" && upstream_is_secure
 }
 
 fn credentials_in(entry: &serde_json::Value) -> Option<(String, String)> {
@@ -722,6 +758,37 @@ mod tests {
     }
 
     #[test]
+    fn reads_a_crafted_token_realm_as_the_client_resolves_its_host() {
+        let crafted: Url = "https://evil.example?@auth.docker.io/token"
+            .parse()
+            .unwrap();
+        assert_eq!(realm_authority(&crafted).as_deref(), Some("evil.example"));
+    }
+
+    #[test]
+    fn refuses_a_token_realm_that_carries_credentials() {
+        let realm: Url = "https://robot:s3cret@auth.docker.io/token".parse().unwrap();
+        assert_eq!(realm_authority(&realm), None);
+    }
+
+    #[test]
+    fn holds_no_other_host_s_credentials_for_a_crafted_token_realm() {
+        let config = r#"{"auths":{"https://index.docker.io/v1/":{"auth":"cm9ib3Q6czNjcmV0"}}}"#;
+        let upstream = HttpUpstream::with_docker_config(config).unwrap();
+        let crafted: Url = "https://evil.example?@auth.docker.io/token"
+            .parse()
+            .unwrap();
+        let authority = realm_authority(&crafted).expect("a host");
+        assert_eq!(upstream.credentials_for_host(&authority), None);
+    }
+
+    #[test]
+    fn reads_a_plain_http_token_realm_as_insecure_whatever_the_scheme_s_case() {
+        let realm: Url = "HTTP://169.254.169.254/token".parse().unwrap();
+        assert!(is_downgraded("https://upstream.example/v2/", &realm));
+    }
+
+    #[test]
     fn sends_no_credentials_where_its_upstream_redirects_to_another_origin() {
         let config = r#"{"auths":{"repo.example":{"username":"robot","password":"s3cret"},"objects.example":{"username":"robot","password":"s3cret"}}}"#;
         let upstream = HttpUpstream::with_docker_config(config).unwrap();
@@ -755,8 +822,9 @@ mod tests {
         let config = r#"{"auths":{"https://index.docker.io/v1/":{"auth":"cm9ib3Q6czNjcmV0"}}}"#;
         let upstream = HttpUpstream::with_docker_config(config).unwrap();
         assert_eq!(
-            upstream
-                .credentials_for("https://registry-1.docker.io/v2/library/nginx/manifests/latest"),
+            upstream.credentials_for_host(&host_of(
+                "https://registry-1.docker.io/v2/library/nginx/manifests/latest"
+            )),
             Some(&("robot".to_owned(), "s3cret".to_owned()))
         );
     }
@@ -779,7 +847,7 @@ mod tests {
         let config = r#"{"auths":{"https://index.docker.io/v1/":{"auth":"cm9ib3Q6czNjcmV0"}}}"#;
         let upstream = HttpUpstream::with_docker_config(config).unwrap();
         assert_eq!(
-            upstream.credentials_for("https://auth.docker.io/token"),
+            upstream.credentials_for_host(&host_of("https://auth.docker.io/token")),
             Some(&("robot".to_owned(), "s3cret".to_owned()))
         );
     }
@@ -790,7 +858,7 @@ mod tests {
         let upstream = HttpUpstream::with_docker_config(config).unwrap();
         assert!(
             upstream
-                .credentials_for("https://nexus.corp:8443/v2/")
+                .credentials_for_host(&host_of("https://nexus.corp:8443/v2/"))
                 .is_some()
         );
     }
