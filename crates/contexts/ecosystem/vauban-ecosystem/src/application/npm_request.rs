@@ -59,6 +59,10 @@ mod tests {
                 })
             }))
         }
+
+        async fn writable(&self, _: &Caller, _: &str) -> Result<bool, NpmRepositoriesUnavailable> {
+            Ok(false)
+        }
     }
 
     async fn addressed_among(
@@ -112,6 +116,10 @@ mod tests {
         ) -> Result<Option<FoundRepository>, NpmRepositoriesUnavailable> {
             self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(None)
+        }
+
+        async fn writable(&self, _: &Caller, _: &str) -> Result<bool, NpmRepositoriesUnavailable> {
+            Ok(false)
         }
     }
 

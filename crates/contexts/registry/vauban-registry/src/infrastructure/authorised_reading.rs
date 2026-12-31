@@ -3,7 +3,9 @@
 
 use vauban_identity_contract::{Action, Authorisation, Caller, Outcome, Reach, Resource};
 
-use crate::application::port::{PolicySetting, Promoting, ReadingError, RepositoryReading};
+use crate::application::port::{
+    PolicySetting, Promoting, ReadingError, RepositoryReading, Writing,
+};
 use crate::contract::{ReadableAuthorities, ReadableAuthoritiesUnavailable};
 use crate::domain::RepositoryId;
 
@@ -69,6 +71,16 @@ impl<Z: Authorisation + Reach> PolicySetting for AuthorisedReading<Z> {
         authority: RepositoryId,
     ) -> Result<bool, ReadingError> {
         self.may(caller, Action::SetPolicy, authority).await
+    }
+}
+
+impl<Z: Authorisation + Reach> Writing for AuthorisedReading<Z> {
+    async fn may_write(
+        &self,
+        caller: &Caller,
+        authority: RepositoryId,
+    ) -> Result<bool, ReadingError> {
+        self.may(caller, Action::Write, authority).await
     }
 }
 

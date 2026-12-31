@@ -12,7 +12,7 @@ use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_policy_contract::{Enforcement, EvaluationStep, Undecided};
 use vauban_registry::application::port::{
     AuditTrail, PackageUpstream, PackageVersions, Repositories, RepositoryAccess,
-    RepositoryReading, UpstreamPackuments,
+    RepositoryReading, UpstreamPackuments, Writing,
 };
 use vauban_registry::application::{
     DeprecationRefused, Downloaded, PackageDeprecation, PackageDownload, PackagePublication,
@@ -63,6 +63,24 @@ impl<Z: Authorisation + Reach> NpmRepositories for RegistryNpmRepositories<Z> {
             }),
             false => FoundRepository::Unreadable,
         }))
+    }
+
+    async fn writable(
+        &self,
+        caller: &Caller,
+        name: &str,
+    ) -> Result<bool, NpmRepositoriesUnavailable> {
+        let Ok(name) = name.parse() else {
+            return Ok(false);
+        };
+        let found = self.repositories.find(&name).await.map_err(unavailable)?;
+        let Some(repository) = found.filter(|found| found.ecosystem() == Ecosystem::Npm) else {
+            return Ok(false);
+        };
+        self.reading
+            .may_write(caller, repository.authority())
+            .await
+            .map_err(unavailable)
     }
 }
 
