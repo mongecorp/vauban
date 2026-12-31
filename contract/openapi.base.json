@@ -1067,6 +1067,16 @@
               }
             }
           },
+          "401": {
+            "description": "No live session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No artefact the caller may read is known under this digest",
             "content": {
@@ -8031,11 +8041,21 @@
         "operationId": "register",
         "responses": {
           "200": {
-            "description": "The register as the caller may read it; without a session, what anonymous read reaches",
+            "description": "The register as the caller may read it",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WaiversView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
