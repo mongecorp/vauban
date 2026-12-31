@@ -169,6 +169,7 @@ scripts/                 what only CI runs, called by its workflows: ci/ for its
 releases/                the notes of each release, written before its tag
 deny.toml                the licence boundary, as cargo-deny reads it
 osv-scanner.toml         the advisories deny.toml accepts, as OSV scanners read them; web/ has its own
+SECURITY-ASSESSMENT.md   what could go wrong with Vauban, and what stops it
 vauban.openvex.json      the vulnerabilities of what Vauban ships that don't affect it, as OpenVEX
 sonar-project.properties what SonarQube Cloud reads as code, reads as tests, and leaves out
 .bestpractices.json      the answers proposed for the OpenSSF Best Practices badge, which its site reads
