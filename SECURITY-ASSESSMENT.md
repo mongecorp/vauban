@@ -5,7 +5,7 @@ install its chart makes, as of 1.0.0-rc.3. The maintainer reads it again before 
 change adds a way in, a secret, or a file format strangers can send.
 
 A weakness you find goes through [SECURITY.md](./SECURITY.md), never in an issue. One the maintainer finds stays private
-too until its fix is released, then is published as an advisory.
+too until its fix is released, then is published as an advisory if a stable release had it.
 
 ## What is worth protecting
 
@@ -92,7 +92,8 @@ for the people it signs in.
 | A mistake in an authorisation | low | private artefacts read, or changed | one place decides, and it is tested |
 | The maintainer's account taken over | low | anything, signed as genuine | two-factor authentication |
 
-## What this assessment found
+## Keeping it up to date
 
-Three weaknesses, fixed in 1.0.0-rc.3: a stored page that ran in a browser, an RPM database that exhausted `work`, and a
-token address that led `serve` to an internal one.
+The maintainer and the contributors work to keep Vauban's security at the state of the art. Every change is scanned
+before it merges, dependencies are checked every night against the vulnerabilities known that day, and what an attack or
+a report teaches us goes into the code, its tests and this page.

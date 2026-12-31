@@ -212,7 +212,7 @@
   "osps_vm_03_01_status": "Met",
   "osps_vm_03_01_justification": "GitHub private vulnerability reporting. https://github.com/mongecorp/vauban/blob/main/SECURITY.md",
   "osps_vm_04_01_status": "Met",
-  "osps_vm_04_01_justification": "Published as GitHub security advisories; there has been none so far. https://github.com/mongecorp/vauban/blob/main/SECURITY.md",
+  "osps_vm_04_01_justification": "Published as GitHub security advisories when a stable release is affected; there is no stable release yet. https://github.com/mongecorp/vauban/blob/main/SECURITY.md",
   "osps_ac_04_02_status": "Met",
   "osps_ac_04_02_justification": "Each workflow starts from no permission or read-only, and a job names what more it needs; zizmor checks it on each pull request. https://github.com/mongecorp/vauban/blob/main/.github/workflows/ci.yml",
   "osps_br_01_04_status": "Met",
