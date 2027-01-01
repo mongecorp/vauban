@@ -93,6 +93,7 @@ The migrate hook's preflight refuses to migrate until all of it is there, and na
 PostgreSQL must take 200 connections: set its `max_connections`, 100 by default. More replicas, or
 autoscaling, need more: the chart refuses an install that needs more than `database.maxConnections` says, and
 keeps `database.otherConnections` of them for your administration, monitoring and backups.
+[Autoscaling](#autoscaling), which is recommended, needs 285.
 
 **2. Create the Secrets.** Each database Secret holds that role's URL under the key `uri`; add
 `?sslmode=verify-full` to check the server's certificate:
@@ -951,6 +952,66 @@ kubectl -n vauban create secret generic vauban-metrics --from-literal=token=…
 That token can also pull from those repositories: keep it as you would any other. When it expires or is revoked,
 the scrape goes on, and the names stop.
 
+## Autoscaling
+
+**Turn it on, for `serve` and for `work`.** With a fixed number of pods, a burst of downloads fills the memory of
+the `serve` you have, and a burst of pushes leaves images waiting for `work` to read and judge them. It's off by
+default only because it needs metrics your cluster may not serve yet.
+
+| | Adds a pod when | From, to |
+| --- | --- | --- |
+| `serve` | its pods use more than half of their memory limit, on average | 2 to 3 |
+| | each pod sends more than 100 MB/s | |
+| `work` | more than 100 events per pod wait in the outbox | 2 to 4 |
+| | the oldest event has waited more than 5 minutes | |
+
+Half of the limit is what keeps room for a burst: as much memory is free as is used, so one pod's worth of two, and
+two of four. A new pod takes about a minute to help, and that room is what serves the requests until then. At
+`maxReplicas` nothing more is added: raise it if `serve` stays there.
+
+**1. Serve the metrics.** You need Prometheus, scraping Vauban and the kubelets, and an adapter that hands its
+metrics to Kubernetes. `examples/prometheus-adapter.yaml` holds the rules for prometheus-adapter: name your
+Prometheus in it, then install it. A cluster has one such adapter: if yours runs one already, add the rules to it.
+
+```sh
+helm upgrade --install prometheus-adapter \
+  oci://ghcr.io/prometheus-community/charts/prometheus-adapter --version 5.5.0 \
+  --namespace monitoring --values vauban/examples/prometheus-adapter.yaml
+```
+
+**2. Make room in PostgreSQL.** Each `serve` may open 31 connections and each `work` 8, and the chart counts them
+twice, as a stopping `serve` keeps its own until its downloads end. Set `max_connections` in PostgreSQL first, then
+`database.maxConnections` here:
+
+| Most `serve` | Most `work` | Connections |
+| --- | --- | --- |
+| 3 | 4 | 285 |
+| 4 | 4 | 347 |
+| 6 | 8 | 535 |
+
+**3. Turn it on.** `examples/autoscaling.yaml` goes over your own values:
+
+```sh
+helm upgrade --install vauban oci://ghcr.io/mongecorp/charts/vauban --version <version> \
+  --namespace vauban --values values.yaml --values vauban/examples/autoscaling.yaml
+```
+
+**4. Check it.** Every target shows a value a minute or two later. `<unknown>` means that the adapter doesn't serve
+that metric: nothing scales on it, and while one is missing no pod is taken away either.
+
+```sh
+kubectl -n vauban get hpa
+kubectl -n vauban describe hpa vauban-serve
+```
+
+`serve` goes back down one pod every ten minutes, once five have passed with less to do. The pod that stops takes no
+new request and has `serve.terminationGracePeriodSeconds`, 30 minutes, to finish its downloads. A `work` that stops
+hands what it was doing to another at once.
+
+The target follows `serve.resources.limits.memory`. Keep more or less of it free with
+`serve.autoscaling.memoryMetric.averageValue`, and count what `registry.cacheMemorySize` holds for good: a cache of
+half the limit would keep `serve` at its most.
+
 ## Confining the network
 
 On a cluster that enforces network policies, `networkPolicy.enabled` ships one for Vauban. Off, each
@@ -980,7 +1041,7 @@ or use your CNI's own hostname policy beside this one. Cluster DNS stays allowed
 ## Configuring
 
 Every value is described where it is set, in `values.yaml` (`helm show values
-oci://ghcr.io/mongecorp/charts/vauban`). Beside it, `examples/` holds a first install, a policy showing every
+oci://ghcr.io/mongecorp/charts/vauban`). Beside it, `examples/` holds a first install, autoscaling and the metrics it needs, a policy showing every
 kind of rule, and a declaration of whom a repository trusts. The rest is in the documentation:
 
 | To read about | Go to |

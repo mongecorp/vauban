@@ -17,7 +17,20 @@ spec:
     name: {{ $.Release.Name }}-serve
   minReplicas: {{ .minReplicas }}
   maxReplicas: {{ .maxReplicas }}
+  behavior:
+    scaleDown:
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 600
   metrics:
+    - type: Pods
+      pods:
+        metric:
+          name: {{ .memoryMetric.name }}
+        target:
+          type: AverageValue
+          averageValue: {{ .memoryMetric.averageValue | default (include "vauban.halfOfServeMemory" $) | quote }}
     - type: Pods
       pods:
         metric:

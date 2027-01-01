@@ -143,11 +143,22 @@ expect "serve claims no cache volume without a disk cache" \
 expect "serve outlasts a large layer over a slow client, once it has stopped being sent to" \
   "$serve | .terminationGracePeriodSeconds" 1805
 
+serve_memory='select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-serve") | .spec.metrics[0].pods'
+expect "serve scales out on the memory it uses" "$serve_memory | .metric.name" container_memory_rss
+expect "serve keeps half of its memory free" "$serve_memory | .target.averageValue" 268435456
+expect "and half of a larger limit" "$serve_memory | .target.averageValue" 1073741824 \
+  --set serve.resources.limits.memory=2Gi
+expect "or what an install says" "$serve_memory | .target.averageValue" 300Mi \
+  --set serve.autoscaling.memoryMetric.averageValue=300Mi
+refuses "serve cannot keep half of no limit free" "serve.autoscaling needs serve.resources.limits.memory" \
+  --set serve.resources.limits.memory=null
 expect "serve scales out on network I/O" \
-  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-serve") | .spec.metrics[0].pods.metric.name' \
+  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-serve") | .spec.metrics[1].pods.metric.name' \
   container_network_transmit_bytes_per_second
 expect "serve never scales on CPU" \
   'select(.kind == "HorizontalPodAutoscaler") | .spec.metrics[] | select(.type == "Resource") | .type' ""
+expect "serve scales in slowly enough for stopping pods to let their connections go" \
+  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-serve") | .spec.behavior.scaleDown.policies[0].periodSeconds' 600
 expect "the autoscaler alone sets serve's replicas" \
   'select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.replicas' null
 refuses "serve keeps two replicas however quiet it is" "serve.autoscaling.minReplicas must be at least 2" \
@@ -194,6 +205,8 @@ expect "work scales out on the outbox's depth" \
 expect "work scales out on the age of the oldest undelivered event" \
   'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-work") | .spec.metrics[1].external.metric.name' \
   vauban_outbox_oldest_age_seconds
+expect "two work keep delivering when one stops, autoscaled too" \
+  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-work") | .spec.minReplicas' 2
 expect "the autoscaler alone sets work's replicas" \
   'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .spec.replicas' null
 
@@ -423,6 +436,22 @@ if example_rendered=$(helm template vauban "$chart/vauban" --values "$example" 2
   fi
 else
   echo "FAIL the first-install example did not render: $example_rendered"; failures=$((failures + 1))
+fi
+
+autoscaling="$chart/vauban/examples/autoscaling.yaml"
+adapter="$chart/vauban/examples/prometheus-adapter.yaml"
+if autoscaled=$(helm template vauban "$chart/vauban" --values "$example" --values "$autoscaling" 2>&1); then
+  asked=$(yq -r 'select(.kind == "HorizontalPodAutoscaler") | .spec.metrics[] | .type + " " + (.pods // .external).metric.name' \
+    <<<"$autoscaled" | grep -vxF -- '---' | sort -u)
+  served=$(yq -r '(.rules.custom[] | "Pods " + (.name.as // (.seriesQuery | split("{") | .[0]))),
+    (.rules.external[] | "External " + (.name.as // (.seriesQuery | split("{") | .[0])))' "$adapter" | sort -u)
+  if [[ -n $asked && $asked == "$served" ]]; then
+    echo "ok   the adapter example serves every metric the autoscaling example scales on, and no other"
+  else
+    echo "FAIL the autoscaling example scales on: $asked; the adapter example serves: $served"; failures=$((failures + 1))
+  fi
+else
+  echo "FAIL the autoscaling example did not render over the first install: $autoscaled"; failures=$((failures + 1))
 fi
 
 rollout='select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.strategy.rollingUpdate'

@@ -120,6 +120,14 @@ capabilities: { drop: [ALL] }
 {{- mulf (trimSuffix $unit $size) (get $bytes $unit) | int64 }}
 {{- end }}
 
+{{- define "vauban.halfOfServeMemory" -}}
+{{- $limit := dig "limits" "memory" "" .Values.serve.resources }}
+{{- if not $limit }}
+{{- fail "serve.autoscaling needs serve.resources.limits.memory, which it keeps half of free, or serve.autoscaling.memoryMetric.averageValue" }}
+{{- end }}
+{{- div (include "vauban.bytes" $limit | int64) 2 }}
+{{- end }}
+
 {{- /* The host people reach Vauban at, through whichever edge the chart routes. */}}
 {{- define "vauban.publicHost" -}}
 {{- if .Values.ingress.enabled }}{{ .Values.ingress.host }}

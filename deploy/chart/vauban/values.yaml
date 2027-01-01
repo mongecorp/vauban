@@ -31,13 +31,19 @@ serve:
   # Seconds a stopping pod has to finish its transfers before it is killed: sized to a large
   # layer over a slow client, about 2 GiB at 10 Mbit/s, not to an API call.
   terminationGracePeriodSeconds: 1800
-  # Scales serve out on the bytes it sends, never on CPU: every blob goes through it.
-  # The metric is a per-pod rate the cluster's custom metrics API must serve, e.g. a
-  # prometheus-adapter rule over cAdvisor's container_network_transmit_bytes_total.
+  # Recommended (this chart's README, Autoscaling). Scales serve out on the memory it uses and on the
+  # bytes it sends, never on CPU: every blob goes through it. The cluster's custom metrics API must
+  # serve both, per pod: examples/prometheus-adapter.yaml has the rules. Scales in by one pod every
+  # ten minutes, as a stopping serve keeps its connections to PostgreSQL until its downloads end.
   autoscaling:
     enabled: false
     minReplicas: 2
     maxReplicas: 3
+    memoryMetric:
+      name: container_memory_rss
+      # Bytes each pod uses on average, above which another replica is added. Empty: half of
+      # resources.limits.memory, so that as much is free as is used, one pod's worth of two.
+      averageValue: ""
     networkMetric:
       name: container_network_transmit_bytes_per_second
       # Bytes per second per pod above which another replica is added.
@@ -257,13 +263,13 @@ work:
   resources:
     requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 1088Mi }
     limits: { memory: 1Gi, ephemeral-storage: 1088Mi }
-  # Scales work on its backlog, never on CPU. Both metrics are exported by work at
-  # /metrics and must be served by the cluster's external metrics API, e.g. by a
-  # prometheus-adapter rule over them. Every work exports the same backlog: the rule takes the
+  # Recommended (this chart's README, Autoscaling). Scales work on its backlog, never on CPU. Both
+  # metrics are exported by work at /metrics and must be served by the cluster's external metrics
+  # API: examples/prometheus-adapter.yaml has the rules. Every work exports the same backlog: the rule takes the
   # largest over the pods, never their sum, or work never scales back in.
   autoscaling:
     enabled: false
-    minReplicas: 1
+    minReplicas: 2
     maxReplicas: 4
     # Undelivered events per replica above which another is added.
     depthPerReplica: 100

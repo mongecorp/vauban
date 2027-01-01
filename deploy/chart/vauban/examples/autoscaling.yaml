@@ -1,0 +1,22 @@
+# serve and work scaled on what they have to do, over your own values: add it with a second --values.
+# The cluster must serve their metrics first: prometheus-adapter.yaml, beside this file.
+
+serve:
+  autoscaling:
+    enabled: true
+  # A new pod reserves the memory it may use, so that it goes where there is room for it.
+  resources:
+    requests: { memory: 512Mi }
+
+work:
+  autoscaling:
+    enabled: true
+
+# What the autoscalers read comes from Prometheus.
+monitoring:
+  podMonitor:
+    enabled: true
+
+# At their most, three serve and four work need 285: set PostgreSQL's own max_connections to this first.
+database:
+  maxConnections: 300
