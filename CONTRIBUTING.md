@@ -111,6 +111,7 @@ fixed, or accepted there with its reason and the `analysis` job run again.
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest. Given a namespace, it fails on a `serve` pod that ended by itself, was evicted or restarted, and not on one the cluster deleted. Nightly for four hours where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, its log masked by `soak-masks` |
 | `minikube-up [helm arguments]` · `minikube-down` | this tree on a minikube of your machine ([below](#on-a-cluster-of-your-machine)), and its removal |
 | `minikube-soak <seconds> [clients]` | `soak` against that install, from as many clients at once as asked |
+| `upgrade-rehearsal [old]` · `upgrade-across-zones [old]` | before a release: this tree over the last one by `helm upgrade`, back by `helm rollback`, then a node drained and a setting changed, on a kind cluster, under pulls, pushes and probes. It fails on one request lost, a pod restarted or a delivery parked. The `upgrade` workflow runs it by hand. The second then loses a zone, and says what a client saw |
 | `budget-scale [artefacts]` | re-evaluation's budgets on a generated corpus of 500,000 artefacts, on a database emptied for it, some 22 GB. The `scale` workflow runs it by hand |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. `test` runs it on Garage |
 | `image <name>` · `pulled <name>` · `pg-floor` | an image the gates run, read from the compose files; the same once it is held here; and the oldest PostgreSQL major supported, which CI runs the gates against |
@@ -296,13 +297,15 @@ by pull request.
 
 1. Write `releases/vX.Y.Z.md` in a pull request: what the release brings, what to do before and after the
    upgrade, its known limits, and how to verify it. `./scripts/release/check-notes.sh vX.Y.Z` says which section is missing.
-2. Tag the commit of `main` to release `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. CI runs every gate again,
+2. Run the `upgrade` workflow on `main`, or `just upgrade-rehearsal`: it must lose nothing from the last release to this
+   one, nor back.
+3. Tag the commit of `main` to release `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. CI runs every gate again,
    publishes the images and the chart, signs them, and creates the release's page with those notes. Before an
    image is built, it refuses a tag without notes, one of another version than `Cargo.toml`,
    `deploy/chart/vauban/Chart.yaml` and `web/package.json` say, and one an image or the chart already carries
    in the registry. A published version is never replaced, so a release that stopped halfway goes out under
    the next number.
-3. Copy `contract/openapi.json` as the tag has it to `contract/openapi.base.json`, and after a final version raise
+4. Copy `contract/openapi.json` as the tag has it to `contract/openapi.base.json`, and after a final version raise
    the three files to the next minor. After a candidate they stay as they are, for the next candidate and the final
    version: `main`'s charts are then `X.Y.Z-rc.N.main.B`, above that candidate. Until this is done,
    `just newer-than-released` fails on every commit after the tag.

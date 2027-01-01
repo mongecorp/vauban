@@ -335,8 +335,13 @@ s3-compat implementation:
 soak url seconds namespace="":
     @./tests/soak/run.sh {{ quote(url) }} {{ seconds }} {{ quote(namespace) }}
 
-# An upgrade from `old` to this tree under load, then a zone lost, on a kind cluster of three zones on this machine.
-upgrade-across-zones old="v1.0.0-rc.1":
+# An upgrade from `old`, the last release by default, to this tree, its rollback, a node drained and a setting
+# changed, each under load, on a kind cluster of this machine: nothing may be lost.
+upgrade-rehearsal old="":
+    @LOSS=0 ./tests/zones/run.sh {{ quote(old) }}
+
+# The same, then a zone lost.
+upgrade-across-zones old="":
     @./tests/zones/run.sh {{ quote(old) }}
 
 # What names an install, as the masks that keep it out of a public CI log.

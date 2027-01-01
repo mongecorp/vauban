@@ -1,0 +1,28 @@
+name: upgrade
+
+# The upgrade from the last release and its rollback, under load: by hand before a release, and where a pull
+# request changes the rehearsal.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ['tests/zones/**', .github/workflows/upgrade.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearsal:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false } # every version tag, for the last release
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+        with: { just-version: 1.59.0 }
+      - run: just upgrade-rehearsal
