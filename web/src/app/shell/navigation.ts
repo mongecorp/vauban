@@ -35,6 +35,12 @@ export const WORKING_SURFACES: readonly RailEntry[] = [
     isExact: false,
     count: { of: 'findings', meaning: $localize`advisories found` },
   },
+  {
+    label: $localize`Advisories`,
+    path: '/advisories',
+    icon: 'lucideShieldAlert',
+    isExact: false,
+  },
   { label: $localize`Policies`, path: '/policies', icon: 'lucideScale', isExact: false },
   {
     label: $localize`Waivers`,
