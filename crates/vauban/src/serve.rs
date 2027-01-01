@@ -20,6 +20,7 @@ use vauban_registry::infrastructure::postgres::PostgresPullLog;
 use vauban_storage::application::{HourlyCacheSignals, keep_flushing_cache_signals};
 use vauban_storage::infrastructure::PostgresCacheSignals;
 
+use crate::admitted_requests::{HANDLED_AT_ONCE, admitting};
 use crate::contexts::Screens;
 use crate::contexts::identity::screens::SignIn;
 use crate::contexts::identity::{IdentitySettings, bearers};
@@ -140,7 +141,8 @@ pub async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>>
     }
     let flusher = logs.map(|logs| tokio::spawn(logs.keep_flushing(counted, flushing_stopped)));
     let stall_limit = Duration::from_secs(stalled_connection_seconds);
-    let app = vauban_api::counting_answers(vauban_api::assembled(app), answers);
+    let app = admitting(vauban_api::assembled(app), HANDLED_AT_ONCE);
+    let app = vauban_api::counting_answers(app, answers);
     serve_until(listener, app, stall_limit, stopping).await;
     let _ = stop_flushing.send(true);
     if let Some(flusher) = flusher {

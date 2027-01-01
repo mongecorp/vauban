@@ -44,6 +44,7 @@ vauban-telemetry.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 base64 = "0.23"
 flate2 = "1"
 futures-util = "0.3"
