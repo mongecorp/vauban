@@ -21,14 +21,15 @@ spec:
         values: [serve, web]
   policyTypes: [Ingress, Egress]
   ingress:
+    {{- with $np.edge }}
     - from:
-        {{- with $np.edge }}
         {{- toYaml . | nindent 8 }}
-        {{- else }}
-        - {}
-        {{- end }}
       ports:
         - { protocol: TCP, port: 8080 }
+    {{- else }}
+    - ports:
+        - { protocol: TCP, port: 8080 }
+    {{- end }}
     {{- with $np.scraper }}
     - from:
         {{- toYaml . | nindent 8 }}
@@ -59,6 +60,8 @@ spec:
         {{- toYaml . | nindent 8 }}
       ports:
         - { protocol: TCP, port: 8080 }
+    {{- else }}
+    []
     {{- end }}
   egress:
     {{- include "vauban.egress" $np | nindent 4 }}
