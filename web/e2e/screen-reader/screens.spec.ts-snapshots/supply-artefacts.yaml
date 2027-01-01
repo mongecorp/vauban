@@ -89,3 +89,4 @@
   - code: docker push localhost:<n>/<repository>:<tag>
   - button "Copy the push command"
   - status
+- region "Notifications alt+T"

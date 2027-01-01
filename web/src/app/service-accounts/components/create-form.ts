@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
+import { Toasts } from '@core/toasts/toasts';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -62,6 +63,7 @@ type Problem = components['schemas']['Problem'];
 })
 export class CreateForm {
   private readonly install = inject(InstallServiceAccounts);
+  private readonly toasts = inject(Toasts);
   private readonly typed = signal({ name: '' });
 
   protected readonly refusal = signal<Problem | undefined>(undefined);
@@ -74,10 +76,14 @@ export class CreateForm {
     {
       submission: {
         action: async (field) => {
-          const created = await this.install.create(field().value().name);
+          const { name } = field().value();
+          const created = await this.install.create(name);
           this.refusal.set(created && 'problem' in created ? created.problem : undefined);
           if (created && 'answer' in created) {
             field().reset({ name: '' });
+            this.toasts.done(
+              $localize`:@@service-account.created:The service account ${name}:name: is created.`,
+            );
           }
         },
       },

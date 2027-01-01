@@ -58,9 +58,9 @@ test('an administrator signed in more than five minutes ago requires a second fa
   await page.getByRole('button', { name: 'Require of everyone' }).click();
   await proveItIsThem(page);
 
-  await expect(page.getByText('Required of everyone.')).toBeVisible();
+  await expect(page.getByText('Required of everyone.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Leave to each' }).click();
-  await expect(page.getByText('Left to each.')).toBeVisible();
+  await expect(page.getByText('Left to each.', { exact: true })).toBeVisible();
 });
 
 test('an administrator signed in more than five minutes ago opens sign-up once they prove it is them', async ({

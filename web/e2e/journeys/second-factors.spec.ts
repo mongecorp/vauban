@@ -29,7 +29,7 @@ test('after a recovery-code sign-in, a principal names a new factor, and the inv
   await page.getByLabel('Code from your authenticator app').fill(totpCode(secret!.trim()));
   await page.getByRole('button', { name: 'Confirm' }).click();
 
-  await expect(page.getByRole('button', { name: 'Remove New phone' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove New phone…' })).toBeVisible();
   await expect(invitation).toBeHidden();
   const codes = page.getByRole('region', { name: 'Recovery codes' });
   await expect(codes).toContainText('9 of 10 left');

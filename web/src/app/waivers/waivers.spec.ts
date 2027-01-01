@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ApiHome } from '@core/api-home/api-home';
 import { Waivers } from './waivers';
+import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
 
 const REGISTER = { method: 'GET', href: '/api/waivers' };
 const GRANT = { method: 'POST', href: '/api/waivers', latestExpiry: '2099-03-24' };
@@ -60,6 +61,8 @@ const UNPROCESSABLE = { status: 422, statusText: 'Unprocessable Entity' };
 
 describe('Waivers', () => {
   let server: HttpTestingController;
+
+  beforeEach(() => dismissToasts());
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -355,15 +358,14 @@ describe('Waivers', () => {
     const fixture = await opened();
     described(fixture);
     const regions = listening();
-    expect(heard(regions)).toEqual(['', '']);
+    expect(heard(regions)).toEqual(['']);
 
     await reviewed(fixture);
 
     expect(heard(regions)).toEqual([
-      '',
       expect.stringMatching(/^It would suppress 1 finding\..*It expires on 2027-01-05/),
     ]);
-    expect(regions[1].querySelector('button')).toBeNull();
+    expect(regions[0].querySelector('button')).toBeNull();
   });
 
   it('moves focus from Review to granting, once there is something to grant', async () => {
@@ -401,24 +403,12 @@ describe('Waivers', () => {
   it('says a waiver is granted, and moves focus to what the section is for', async () => {
     const fixture = await opened();
     described(fixture);
-    const regions = listening();
     await reviewed(fixture);
 
     await granted(fixture);
 
-    expect(heard(regions)).toEqual(['Waiver granted.', '']);
+    expect(toasted()).toEqual(['success: Waiver granted.']);
     expect(document.activeElement).toBe(document.getElementById('grant'));
-  });
-
-  it('no longer says the last waiver is granted once another is reviewed', async () => {
-    const fixture = await opened();
-    described(fixture);
-    await reviewed(fixture);
-    await granted(fixture);
-
-    await reviewed(fixture);
-
-    expect(heard(listening())[0]).toBe('');
   });
 
   it('shows a refused grant in place, with the server’s detail', async () => {
@@ -480,15 +470,62 @@ describe('Waivers', () => {
       .filter((name) => name.startsWith('Revoke'));
 
     expect(names).toEqual([
-      `Revoke the waiver of CVE-2026-1234 for ${OPENSSL} in ${ARTEFACT}`,
-      `Revoke the waiver of CVE-2026-1234 for ${OPENSSL} in ${OTHER}`,
+      `Revoke the waiver of CVE-2026-1234 for ${OPENSSL} in ${ARTEFACT}…`,
+      `Revoke the waiver of CVE-2026-1234 for ${OPENSSL} in ${OTHER}…`,
+    ]);
+  });
+
+  const REVOKE = `Revoke the waiver of CVE-2026-5678 for every finding in ${ARTEFACT}…`;
+
+  it('asks before revoking a waiver, saying what it covers may then be refused', async () => {
+    const fixture = await opened();
+
+    control(REVOKE)!.click();
+    await settled(fixture);
+
+    const asked = document.querySelector('[role="dialog"]')?.textContent;
+    expect(asked).toContain(`Revoke the waiver of CVE-2026-5678 for every finding in ${ARTEFACT}?`);
+    expect(asked).toContain('may then be refused');
+  });
+
+  it('leaves the waiver in force when revoking it is cancelled', async () => {
+    const fixture = await opened();
+
+    control(REVOKE)!.click();
+    await settled(fixture);
+    control('Cancel')!.click();
+    await settled(fixture);
+
+    server.expectNone({ method: 'DELETE', url: IN_FORCE.revoke.href });
+    expect(toasted()).toEqual([]);
+  });
+
+  it('says over the page why a waiver could not be revoked', async () => {
+    const fixture = await opened();
+
+    control(REVOKE)!.click();
+    await settled(fixture);
+    control('Revoke waiver')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'DELETE', url: IN_FORCE.revoke.href })
+      .flush(
+        { type: 'about:blank', detail: 'You may not waive here.', status: 403 },
+        { status: 403, statusText: 'Forbidden' },
+      );
+    await settled(fixture);
+
+    expect(toasted()).toEqual([
+      'error: Could not revoke the waiver of CVE-2026-5678. You may not waive here.',
     ]);
   });
 
   it('revokes a waiver as offered', async () => {
     const fixture = await opened();
 
-    control(`Revoke the waiver of CVE-2026-5678 for every finding in ${ARTEFACT}`)!.click();
+    control(REVOKE)!.click();
+    await settled(fixture);
+    control('Revoke waiver')!.click();
     await settled(fixture);
     server.expectOne({ method: 'DELETE', url: IN_FORCE.revoke.href }).flush(null, NO_CONTENT);
     await settled(fixture);
@@ -519,7 +556,9 @@ describe('Waivers', () => {
 
   /** Revokes the waiver of CVE-2026-5678, after which the register holds `left`. */
   async function revoked(fixture: ComponentFixture<Waivers>, left: object[]) {
-    control(`Revoke the waiver of CVE-2026-5678 for every finding in ${ARTEFACT}`)!.click();
+    control(REVOKE)!.click();
+    await settled(fixture);
+    control('Revoke waiver')!.click();
     await settled(fixture);
     server.expectOne({ method: 'DELETE', url: IN_FORCE.revoke.href }).flush(null, NO_CONTENT);
     await settled(fixture);
@@ -527,20 +566,15 @@ describe('Waivers', () => {
     await settled(fixture);
   }
 
-  it('says once that a waiver is revoked, once focus is on the next one’s Revoke', async () => {
+  it('says that a waiver is revoked, with focus on the next one’s Revoke…', async () => {
     const fixture = await opened(register({ waivers: [EXPIRING, IN_FORCE, NEXT_IN_FORCE] }));
-    const status = document.querySelector('#waiver-revoked')!;
-    const focusedWhenSaid: (string | null)[] = [];
-    new MutationObserver(() =>
-      focusedWhenSaid.push(document.activeElement?.getAttribute('aria-label') ?? null),
-    ).observe(status, { childList: true, characterData: true, subtree: true });
 
     await revoked(fixture, [EXPIRING, { ...IN_FORCE, ...ENDED_BY_REVOKING }, NEXT_IN_FORCE]);
 
-    expect(status.textContent?.trim()).toBe('The waiver of CVE-2026-5678 is revoked.');
-    expect(focusedWhenSaid).toEqual([
-      `Revoke the waiver of CVE-2026-9012 for every finding in ${ARTEFACT}`,
-    ]);
+    expect(toasted()).toEqual(['success: The waiver of CVE-2026-5678 is revoked.']);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(
+      `Revoke the waiver of CVE-2026-9012 for every finding in ${ARTEFACT}…`,
+    );
   });
 
   it('moves focus to the section’s heading once its last waiver is revoked', async () => {

@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
+import { Toasts } from '@core/toasts/toasts';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -70,12 +71,12 @@ type Problem = components['schemas']['Problem'];
     @if (refusal(); as refusal) {
       <vb-refusal class="mt-2 block" [problem]="refusal" />
     }
-    <p role="status" class="text-sm">{{ addedSaid() }}</p>
   `,
 })
 export class PasskeyEnrolment {
   private readonly own = inject(OwnFactors);
   private readonly injector = inject(Injector);
+  private readonly toasts = inject(Toasts);
   private readonly passkeyName = viewChild<ElementRef<HTMLInputElement>>('passkeyName');
   private readonly addPasskey = viewChild<ElementRef<HTMLButtonElement>>('addPasskey');
 
@@ -84,8 +85,6 @@ export class PasskeyEnrolment {
   protected readonly isNaming = signal(false);
   protected readonly creationSaid = passkeyCreationSaid;
   protected readonly refusal = signal<Problem | undefined>(undefined);
-  /** That a passkey was added, said once the focus has landed; nothing before. */
-  protected readonly addedSaid = signal('');
 
   public readonly passkeyForm = form(
     signal({ name: '' }),
@@ -106,7 +105,6 @@ export class PasskeyEnrolment {
   );
 
   protected begin() {
-    this.addedSaid.set('');
     this.isNaming.set(true);
     afterNextRender(() => this.passkeyName()?.nativeElement.focus(), { injector: this.injector });
   }
@@ -118,14 +116,10 @@ export class PasskeyEnrolment {
 
   /** Puts focus back on adding another, unless recovery codes came with it, then says it. */
   private added(name: string, isWithRecoveryCodes: boolean) {
-    afterNextRender(
-      () => {
-        if (!isWithRecoveryCodes) {
-          this.addPasskey()?.nativeElement.focus();
-        }
-        this.addedSaid.set($localize`:@@passkey.added:Passkey “${name}:name:” added.`);
-      },
-      { injector: this.injector },
-    );
+    this.toasts.done($localize`:@@passkey.added:Passkey “${name}:name:” added.`, () => {
+      if (!isWithRecoveryCodes) {
+        this.addPasskey()?.nativeElement.focus();
+      }
+    });
   }
 }

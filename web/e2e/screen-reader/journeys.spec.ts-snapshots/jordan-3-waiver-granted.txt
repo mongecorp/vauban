@@ -73,8 +73,8 @@ end of paragraph
 end of region, Who set this rule
 group
 If you cannot upgrade
-status
+paragraph
 Waiver granted.
-end of status
+end of paragraph
 end of group
 end of main

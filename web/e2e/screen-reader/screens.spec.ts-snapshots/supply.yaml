@@ -78,3 +78,4 @@
     - listitem:
       - heading "<n> · Turn on enforcement" [level=2]
       - text: Done
+- region "Notifications alt+T"

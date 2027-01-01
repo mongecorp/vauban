@@ -9,6 +9,7 @@ import { signal } from '@angular/core';
 import { FrameState } from '../shell/frame-state';
 import { TrailName } from '../shell/trail-name';
 import { Artefact } from './artefact';
+import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
 
 const TEMPLATE = { method: 'GET', href: '/api/artefacts/{digest}' };
 const DIGEST = `sha256:${'4f2a9c0e'.repeat(8)}`;
@@ -47,6 +48,8 @@ function artefact(overrides: object = {}) {
 
 describe('Artefact', () => {
   let server: HttpTestingController;
+
+  beforeEach(() => dismissToasts());
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
@@ -1732,7 +1735,7 @@ describe('Artefact', () => {
 
   it('says what a preview foresees in one change to its region, so it is announced once', async () => {
     const fixture = await promotable();
-    const [, region] = listening(fixture);
+    const [region] = listening(fixture);
     const changes: MutationRecord[] = [];
     const observer = new MutationObserver((records) => changes.push(...records));
     observer.observe(region, { childList: true, subtree: true, characterData: true });
@@ -1749,10 +1752,27 @@ describe('Artefact', () => {
     expect(changes).toHaveLength(1);
   });
 
+  it('says over the page why a promotion could not be previewed', async () => {
+    const fixture = await promotable();
+    button(fixture, 'Preview promotion into releases/app')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: PREVIEW.href })
+      .flush(
+        { type: 'about:blank', detail: 'The verdict is not known yet.', status: 409 },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await settled(fixture);
+
+    expect(toasted()).toEqual([
+      'error: Could not preview the promotion into releases/app. The verdict is not known yet.',
+    ]);
+  });
+
   it('says what a preview foresees where a screen reader was already listening', async () => {
     const fixture = await promotable();
     const regions = listening(fixture);
-    expect(regions.map((region) => region.textContent?.trim())).toEqual(['', '']);
+    expect(regions.map((region) => region.textContent?.trim())).toEqual(['']);
 
     button(fixture, 'Preview promotion into releases/app')!.click();
     await settled(fixture);
@@ -1762,7 +1782,6 @@ describe('Artefact', () => {
     await settled(fixture);
 
     expect(regions.map((region) => region.textContent?.trim())).toEqual([
-      '',
       'Promotion into releases/app would be allowed by policy now.',
     ]);
   });
@@ -2097,43 +2116,7 @@ describe('Artefact', () => {
     );
     await settled(fixture);
 
-    expect(section(fixture, 'promotion')).toContain('Promoted into releases/app as 1.4.2.');
-  });
-
-  it('says a promotion is made where a screen reader was already listening', async () => {
-    const fixture = await offeredPromotion();
-    const regions = listening(fixture);
-
-    const asked = await promoted(fixture, '1.4.2');
-    asked.flush(
-      { links: { manifest: { method: 'GET', href: '/v2/releases/app/manifests/x' } } },
-      { status: 201, statusText: 'Created' },
-    );
-    await settled(fixture);
-
-    expect(regions.map((region) => region.textContent?.trim())).toEqual([
-      'Promoted into releases/app as 1.4.2.',
-      '',
-    ]);
-  });
-
-  it('says a promotion in one change to its region, so it is announced once', async () => {
-    const fixture = await offeredPromotion();
-    const [region] = listening(fixture);
-    const changes: MutationRecord[] = [];
-    const observer = new MutationObserver((records) => changes.push(...records));
-    observer.observe(region, { childList: true, subtree: true, characterData: true });
-
-    const asked = await promoted(fixture, '1.4.2');
-    asked.flush(
-      { links: { manifest: { method: 'GET', href: '/v2/releases/app/manifests/x' } } },
-      { status: 201, statusText: 'Created' },
-    );
-    await settled(fixture);
-    changes.push(...observer.takeRecords());
-    observer.disconnect();
-
-    expect(changes).toHaveLength(1);
+    expect(toasted()).toEqual(['success: Promoted into releases/app as 1.4.2.']);
   });
 
   it('says why policy refused a promotion, and leads to the refusal', async () => {

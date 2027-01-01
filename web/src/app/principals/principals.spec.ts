@@ -5,6 +5,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { PASSKEYS } from '@core/passkeys/passkeys';
+import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
 import { Principals } from './principals';
 
 const INVITATIONS = { method: 'GET', href: '/api/invitations' };
@@ -136,6 +137,7 @@ describe('Principals', () => {
     await loading;
   }
 
+  beforeEach(() => dismissToasts());
   afterEach(() => server.verify());
 
   /** Answers the one request to an affordance or a URL. */
@@ -186,29 +188,26 @@ describe('Principals', () => {
     );
   }
 
-  /** What the page says from now on, each time with the name of what holds focus. */
-  function listening() {
-    const heard: { said: string; focused: string | null }[] = [];
-    document.querySelectorAll('[role="status"]').forEach((status) =>
-      new MutationObserver(() => {
-        const said = status.textContent?.trim();
-        if (said) {
-          heard.push({ said, focused: document.activeElement?.getAttribute('aria-label') ?? null });
-        }
-      }).observe(status, { childList: true, characterData: true, subtree: true }),
-    );
-    return heard;
+  /** Presses `pressed`, which asks first, then confirms with `action`. */
+  async function confirmed(
+    fixture: ComponentFixture<Principals>,
+    { pressed, action }: { pressed: string; action: string },
+  ) {
+    control(pressed)!.click();
+    await settled(fixture);
+    control(action)!.click();
+    await settled(fixture);
   }
 
-  /** Withdraws sam's invitation, after which `left` are pending. */
-  async function withdrawn(fixture: ComponentFixture<Principals>, left: object) {
-    control('Withdraw the invitation for sam')!.click();
-    await settled(fixture);
-    answer(SAM.withdraw, null, NO_CONTENT);
-    await settled(fixture);
-    answer(INVITATIONS, left);
-    await settled(fixture);
-  }
+  const WITHDRAW_SAM = {
+    pressed: 'Withdraw the invitation for sam…',
+    action: 'Withdraw invitation',
+  };
+  const WITHDRAW_RESET = {
+    pressed: 'Withdraw the reset link for jordan…',
+    action: 'Withdraw reset link',
+  };
+  const DECLINE_ROBIN = { pressed: 'Decline robin…', action: 'Decline request' };
 
   function type(label: string, value: string) {
     const labelled = Array.from(document.querySelectorAll('label')).find(
@@ -304,8 +303,7 @@ describe('Principals', () => {
     await served();
     const fixture = await opened({ resets: { resetLinks: [WAITING_RESET], issue: ISSUE_RESET } });
 
-    control('Withdraw the reset link for jordan')!.click();
-    await settled(fixture);
+    await confirmed(fixture, WITHDRAW_RESET);
     answer(WAITING_RESET.withdraw, null, NO_CONTENT);
     await settled(fixture);
     answer(RESETS, { resetLinks: [], issue: ISSUE_RESET });
@@ -372,7 +370,7 @@ describe('Principals', () => {
     await served();
     const fixture = await opened();
 
-    control('Withdraw the invitation for sam')!.click();
+    await confirmed(fixture, WITHDRAW_SAM);
     answer({ method: 'DELETE', url: SAM.withdraw.href }, null, NO_CONTENT);
     await settled(fixture);
     answer(INVITATIONS, { invitations: [], invite: INVITE });
@@ -393,6 +391,7 @@ describe('Principals', () => {
 
     expect(sent).toEqual({ isOpen: true });
     expect(text(fixture)).toContain('Sign-up is open.');
+    expect(toasted()).toEqual(['success: Sign-up is now open.']);
   });
 
   it('approves a sign-up request as offered', async () => {
@@ -456,7 +455,7 @@ describe('Principals', () => {
     expect(control('Approve robin')!.hasAttribute('aria-describedby')).toBe(false);
   });
 
-  it('says once that a name is approved with what it is granted, once focus is on the next request', async () => {
+  it('says that a name is approved with what it is granted, with focus on the next request', async () => {
     await served();
     const granted = [{ repository: 'team/app', actions: ['read'] }];
     const sam = {
@@ -467,22 +466,16 @@ describe('Principals', () => {
     const fixture = await opened({
       signUp: { isOpen: true, requests: [{ ...ROBIN, granted }, sam], switch: SWITCH },
     });
-    const status = (fixture.nativeElement as HTMLElement).querySelector('#sign-up-answered')!;
-    const focusedWhenSaid: (string | null)[] = [];
-    new MutationObserver(() =>
-      focusedWhenSaid.push(document.activeElement?.getAttribute('aria-label') ?? null),
-    ).observe(status, { childList: true, characterData: true, subtree: true });
-
     control('Approve robin')!.click();
     answer({ method: 'POST', url: ROBIN.approve.href }, null, NO_CONTENT);
     await settled(fixture);
     answer(SIGN_UP_REQUESTS, { isOpen: true, requests: [sam], switch: SWITCH });
     await settled(fixture);
 
-    expect(status.textContent?.trim()).toBe(
-      'robin is approved, with what the repositories’ declaration grants them.',
-    );
-    expect(focusedWhenSaid).toEqual(['Approve sam']);
+    expect(toasted()).toEqual([
+      'success: robin is approved, with what the repositories’ declaration grants them.',
+    ]);
+    expect(document.activeElement).toBe(control('Approve sam'));
   });
 
   it('says a name is approved with focus on the section heading when no request is left', async () => {
@@ -495,7 +488,7 @@ describe('Principals', () => {
     answer(SIGN_UP_REQUESTS, { isOpen: true, requests: [], switch: SWITCH });
     await settled(fixture);
 
-    expect(text(fixture)).toContain('robin is approved.');
+    expect(toasted()).toEqual(['success: robin is approved.']);
     expect(document.activeElement?.id).toBe('sign-up');
   });
 
@@ -503,7 +496,7 @@ describe('Principals', () => {
     await served();
     const fixture = await opened();
 
-    control('Decline robin')!.click();
+    await confirmed(fixture, DECLINE_ROBIN);
     answer({ method: 'DELETE', url: ROBIN.decline.href }, null, NO_CONTENT);
     await settled(fixture);
     answer(SIGN_UP_REQUESTS, { isOpen: false, requests: [], switch: SWITCH });
@@ -535,47 +528,47 @@ describe('Principals', () => {
     {
       gone: 'an invitation is withdrawn',
       reads: { invitations: invitations(SAM, LEE_INVITED) },
-      pressed: 'Withdraw the invitation for sam',
+      asked: WITHDRAW_SAM,
       change: SAM.withdraw,
       read: INVITATIONS,
       left: invitations(LEE_INVITED),
-      next: 'Withdraw the invitation for lee',
+      next: 'Withdraw the invitation for lee…',
       said: 'sam’s invitation is withdrawn.',
     },
     {
       gone: 'a reset link is withdrawn',
       reads: { resets: resets(WAITING_RESET, LEE_RESET) },
-      pressed: 'Withdraw the reset link for jordan',
+      asked: WITHDRAW_RESET,
       change: WAITING_RESET.withdraw,
       read: RESETS,
       left: resets(LEE_RESET),
-      next: 'Withdraw the reset link for lee',
+      next: 'Withdraw the reset link for lee…',
       said: 'jordan’s reset link is withdrawn.',
     },
     {
       gone: 'a request is declined',
       reads: { signUp: signUp(ROBIN, LEE_REQUESTING) },
-      pressed: 'Decline robin',
+      asked: DECLINE_ROBIN,
       change: ROBIN.decline,
       read: SIGN_UP_REQUESTS,
       left: signUp(LEE_REQUESTING),
-      next: 'Decline lee',
+      next: 'Decline lee…',
       said: 'robin’s request is declined.',
     },
   ])(
-    'says once that $gone, once focus is on the next one',
-    async ({ reads, pressed, change, read, left, next, said }) => {
+    'says that $gone, with focus on the next one',
+    async ({ reads, asked, change, read, left, next, said }) => {
       await served();
       const fixture = await opened(reads);
-      const heard = listening();
 
-      control(pressed)!.click();
+      await confirmed(fixture, asked);
       answer(change, null, NO_CONTENT);
       await settled(fixture);
       answer(read, left);
       await settled(fixture);
 
-      expect(heard).toEqual([{ said, focused: next }]);
+      expect(toasted()).toEqual([`success: ${said}`]);
+      expect(document.activeElement).toBe(control(next));
     },
   );
 
@@ -583,7 +576,7 @@ describe('Principals', () => {
     {
       section: 'Invitations',
       reads: { invitations: invitations(SAM) },
-      pressed: 'Withdraw the invitation for sam',
+      asked: WITHDRAW_SAM,
       change: SAM.withdraw,
       read: INVITATIONS,
       left: invitations(),
@@ -592,7 +585,7 @@ describe('Principals', () => {
     {
       section: 'Password resets',
       reads: { resets: resets(WAITING_RESET) },
-      pressed: 'Withdraw the reset link for jordan',
+      asked: WITHDRAW_RESET,
       change: WAITING_RESET.withdraw,
       read: RESETS,
       left: resets(),
@@ -601,7 +594,7 @@ describe('Principals', () => {
     {
       section: 'Sign-up',
       reads: { signUp: signUp(ROBIN) },
-      pressed: 'Decline robin',
+      asked: DECLINE_ROBIN,
       change: ROBIN.decline,
       read: SIGN_UP_REQUESTS,
       left: signUp(),
@@ -609,11 +602,11 @@ describe('Principals', () => {
     },
   ])(
     'moves focus to the $section heading once its last row is gone',
-    async ({ reads, pressed, change, read, left, heading }) => {
+    async ({ reads, asked, change, read, left, heading }) => {
       await served();
       const fixture = await opened(reads);
 
-      control(pressed)!.click();
+      await confirmed(fixture, asked);
       answer(change, null, NO_CONTENT);
       await settled(fixture);
       answer(read, left);
@@ -623,18 +616,64 @@ describe('Principals', () => {
     },
   );
 
-  it('says so again when somebody invited again has that invitation withdrawn too', async () => {
+  it.each([
+    {
+      change: 'an invitation',
+      reads: { invitations: invitations(SAM) },
+      pressed: WITHDRAW_SAM.pressed,
+      offered: SAM.withdraw,
+      question: 'Withdraw sam’s invitation?',
+      consequence: 'Its link stops working now. To let them join later, invite them again.',
+    },
+    {
+      change: 'a reset link',
+      reads: { resets: resets(WAITING_RESET) },
+      pressed: WITHDRAW_RESET.pressed,
+      offered: WAITING_RESET.withdraw,
+      question: 'Withdraw jordan’s reset link?',
+      consequence:
+        'It stops working now. If they still need a new password, issue them another link.',
+    },
+    {
+      change: 'a request',
+      reads: { signUp: signUp(ROBIN) },
+      pressed: DECLINE_ROBIN.pressed,
+      offered: ROBIN.decline,
+      question: 'Decline robin’s request?',
+      consequence:
+        'Their request is deleted, with the password they chose. They can ask again while sign-up is open.',
+    },
+  ])(
+    'asks before taking $change away, saying what it ends, and changes nothing when cancelled',
+    async ({ reads, pressed, offered, question, consequence }) => {
+      await served();
+      const fixture = await opened(reads);
+
+      control(pressed)!.click();
+      await settled(fixture);
+      const asked = document.querySelector('[role=dialog]')!.textContent!.replace(/\s+/g, ' ');
+      control('Cancel')!.click();
+      await settled(fixture);
+
+      expect(asked).toContain(question);
+      expect(asked).toContain(consequence);
+      expect(document.querySelector('[role=dialog]')).toBeNull();
+      server.expectNone({ method: offered.method, url: offered.href });
+    },
+  );
+
+  it('says nothing of a withdrawal given up when asked to prove it is you', async () => {
     await served();
     const fixture = await opened();
-    const heard = listening();
 
-    await withdrawn(fixture, invitations(SAM));
-    await withdrawn(fixture, invitations());
+    await confirmed(fixture, WITHDRAW_SAM);
+    answer(SAM.withdraw, PROOF_REQUIRED, FORBIDDEN);
+    await settled(fixture);
+    control('Cancel')!.click();
+    await settled(fixture);
 
-    expect(heard.map(({ said }) => said)).toEqual([
-      'sam’s invitation is withdrawn.',
-      'sam’s invitation is withdrawn.',
-    ]);
+    expect(toasted()).toEqual([]);
+    expect(control(WITHDRAW_SAM.pressed)).toBeDefined();
   });
 
   it('requires a second factor of everyone when it is left to each', async () => {
@@ -649,6 +688,7 @@ describe('Principals', () => {
 
     expect(sent).toEqual({ isRequired: true });
     expect(text(fixture)).toContain('Required of everyone.');
+    expect(toasted()).toEqual(['success: A second factor is now required of everyone.']);
   });
 
   const RESET_FACTORS = { method: 'DELETE', url: JORDAN.affordances.resetFactors.href };
@@ -659,12 +699,6 @@ describe('Principals', () => {
     await settled(fixture);
     control('Reset second factors')!.click();
     await settled(fixture);
-  }
-
-  function row(name: string) {
-    return Array.from(document.querySelectorAll('[aria-labelledby="everyone"] li')).find((item) =>
-      item.textContent?.trim().startsWith(name),
-    );
   }
 
   it('asks before resetting a person’s second factors, saying what stops', async () => {
@@ -694,7 +728,7 @@ describe('Principals', () => {
     server.expectNone(RESET_FACTORS);
   });
 
-  it('says beside a person that their second factors are reset', async () => {
+  it('says that a person’s second factors are reset', async () => {
     await served();
     const fixture = await opened();
 
@@ -702,26 +736,29 @@ describe('Principals', () => {
     answer(RESET_FACTORS, null, NO_CONTENT);
     await settled(fixture);
 
-    expect(row('jordan')?.querySelector('[role="status"]')?.textContent?.trim()).toBe(
-      'The second factors of jordan are reset.',
-    );
+    expect(toasted()).toEqual(['success: The second factors of jordan are reset.']);
   });
 
-  it('says beside a person why their second factors could not be reset, and no longer that they are', async () => {
+  it('says why a person’s second factors could not be reset', async () => {
     await served();
     const fixture = await opened();
-    await factorsReset(fixture);
-    answer(RESET_FACTORS, null, NO_CONTENT);
-    await settled(fixture);
 
     await factorsReset(fixture);
     answer(RESET_FACTORS, null, { status: 503, statusText: 'Service Unavailable' });
     await settled(fixture);
 
-    expect(row('jordan')?.querySelector('[role="alert"]')?.textContent).toContain(
-      'This is unavailable for now. Try again in a moment.',
-    );
-    expect(text(fixture)).not.toContain('The second factors of jordan are reset.');
+    expect(toasted()).toEqual([
+      'error: Could not reset jordan’s second factors. This is unavailable for now. Try again in a moment.',
+    ]);
+  });
+
+  it('moves focus to copying an invitation link once it is issued', async () => {
+    await served();
+    const fixture = await opened();
+
+    await invited(fixture);
+
+    expect(document.activeElement).toBe(control('Copy the invitation link for alex'));
   });
 
   it('offers no reset of second factors for a service account', async () => {
@@ -740,7 +777,7 @@ describe('Principals', () => {
     expect(document.activeElement).toBe(control('Copy the reset link for jordan'));
   });
 
-  it('says beside a person why no reset link could be issued', async () => {
+  it('says why no reset link could be issued', async () => {
     await served();
     const fixture = await opened();
 
@@ -749,9 +786,9 @@ describe('Principals', () => {
     answer(ISSUE_RESET, null, { status: 503, statusText: 'Service Unavailable' });
     await settled(fixture);
 
-    expect(row('jordan')?.querySelector('[role="alert"]')?.textContent).toContain(
-      'This is unavailable for now. Try again in a moment.',
-    );
+    expect(toasted()).toEqual([
+      'error: Could not issue a password reset link for jordan. This is unavailable for now. Try again in a moment.',
+    ]);
   });
 
   it('reads the next page of principals as offered', async () => {
@@ -816,7 +853,7 @@ describe('Principals', () => {
     expect(text(fixture)).toContain('No request is waiting.');
   });
 
-  it('shows a refused change in place, with its code', async () => {
+  it('says why a request could not be approved', async () => {
     await served();
     const fixture = await opened();
 
@@ -832,7 +869,9 @@ describe('Principals', () => {
     );
     await settled(fixture);
 
-    expect(text(fixture)).toContain('Only an install administrator may do this.');
+    expect(toasted()).toEqual([
+      'error: Could not approve robin. Only an install administrator may do this.',
+    ]);
   });
 
   it('says there are no principals for you to administer when the home leads to none of them', async () => {
@@ -913,7 +952,7 @@ describe('Principals', () => {
     await ended(fixture);
 
     expect(text(fixture)).toContain('jordan person · Access ended');
-    expect(text(fixture)).toContain('jordan’s access has ended.');
+    expect(toasted()).toEqual(['success: jordan’s access has ended.']);
     expect(document.activeElement).toBe(control('Restore access for jordan…'));
   });
 
@@ -982,11 +1021,11 @@ describe('Principals', () => {
     answer(RESETS, { resetLinks: [], issue: ISSUE_RESET });
     await settled(fixture);
 
-    expect(text(fixture)).toContain('jordan’s access is restored.');
+    expect(toasted()).toEqual(['success: jordan’s access is restored.']);
     expect(document.activeElement).toBe(control('End access for jordan…'));
   });
 
-  it('says beside a person why their access could not be ended', async () => {
+  it('says why a person’s access could not be ended', async () => {
     await served();
     const fixture = await opened({ principals: { principals: [CAN_END] } });
     await considered(fixture, 'End access for jordan…');
@@ -1000,9 +1039,9 @@ describe('Principals', () => {
     );
     await settled(fixture);
 
-    expect(row('jordan')?.querySelector('[role="alert"]')?.textContent).toContain(
-      'This person’s access has already ended.',
-    );
+    expect(toasted()).toEqual([
+      'error: Could not end jordan’s access. This person’s access has already ended.',
+    ]);
   });
 
   it('asks to prove it is you before ending an access, naming the change', async () => {

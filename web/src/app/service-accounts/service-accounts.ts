@@ -159,11 +159,6 @@ type TokenView = components['schemas']['TokenView'];
               its own.
             </p>
           }
-          <p role="status" class="text-sm">
-            @if (install.revoked(); as revoked) {
-              <ng-container i18n>Revoked {{ revoked }}.</ng-container>
-            }
-          </p>
         </section>
       }
       <vb-fresh-proof-dialog

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { accessibilityViolations } from '../a11y/axe';
+import { toasts } from '../toasts';
 
 /** The CVE tests/e2e/advisories gives the waiver journeys, an alias of the record it names. */
 const WAIVED = 'CVE-2099-10501';
@@ -46,6 +47,10 @@ test('a person grants a waiver once shown what it suppresses, then revokes it, k
   });
   await expect(inForce).toContainText(advisory);
   await inForce.getByRole('button', { name: `Revoke the waiver of ${advisory}` }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Revoke waiver' }).click();
+  await expect(
+    toasts(page).filter({ hasText: `The waiver of ${advisory} is revoked.` }),
+  ).toBeVisible();
 
   const ended = page.locator('[aria-labelledby="ended"]').getByRole('listitem').filter({
     hasText: artefact,

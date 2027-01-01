@@ -1,5 +1,7 @@
 import { Clipboard } from '@angular/cdk/clipboard';
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
+import { components } from '@contract';
+import { Toasts } from '@core/toasts/toasts';
 import { Refusal } from '@shared/refusal';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmTabsImports } from '@spartan-ng/helm/tabs';
@@ -20,6 +22,8 @@ import { ArtefactWaivers } from './components/artefact-waivers';
 import { PromotionDialog } from './components/promotion-dialog';
 import { mediaTypeSaid } from '@shared/named';
 import { Page } from '@shared/page';
+
+type PromotionTargetView = components['schemas']['PromotionTargetView'];
 
 /** Artefact: one digest, where it is held, and how it stands. */
 @Component({
@@ -175,8 +179,7 @@ import { Page } from '@shared/page';
                   [targets]="reached.targets"
                   [explanation]="reached.explanation"
                   [previews]="page.previews()[placement.repository] ?? {}"
-                  [promoted]="page.promoted()[placement.repository] ?? {}"
-                  (preview)="page.preview(placement.repository, $event)"
+                  (preview)="preview(placement.repository, $event)"
                   (promote)="page.askToPromote(placement.repository, $event)"
                 />
               }
@@ -189,7 +192,7 @@ import { Page } from '@shared/page';
             [target]="asked.target.repository"
             [isAsking]="true"
             [refusal]="page.promotionRefusal()"
-            (confirmed)="page.promote($event)"
+            (confirmed)="promote($event)"
             (cancelled)="page.dismissPromotion()"
           />
         }
@@ -200,6 +203,7 @@ import { Page } from '@shared/page';
 export class Artefact {
   private readonly clipboard = inject(Clipboard);
   private readonly trailName = inject(TrailName);
+  private readonly toasts = inject(Toasts);
 
   protected readonly page = inject(ArtefactPage);
   protected readonly frame = inject(FrameState, { optional: true });
@@ -215,5 +219,24 @@ export class Artefact {
 
   protected copyDigest() {
     this.hasCopiedDigest.set(this.clipboard.copy(this.digest()));
+  }
+
+  protected async preview(from: string, target: PromotionTargetView): Promise<void> {
+    const problem = await this.page.preview(from, target);
+    if (problem) {
+      this.toasts.refuse(
+        $localize`:@@promotion.not-previewed:Could not preview the promotion into ${target.repository}:repository:.`,
+        problem,
+      );
+    }
+  }
+
+  protected async promote(tag: string): Promise<void> {
+    const repository = await this.page.promote(tag);
+    if (repository) {
+      this.toasts.done(
+        $localize`:@@promotion.made:Promoted into ${repository}:repository: as ${tag}:tag:.`,
+      );
+    }
   }
 }

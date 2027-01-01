@@ -56,3 +56,4 @@
     - paragraph:
       - code: urn:vauban:problem:artefact-unknown
       - button "Copy error code"
+- region "Notifications alt+T"

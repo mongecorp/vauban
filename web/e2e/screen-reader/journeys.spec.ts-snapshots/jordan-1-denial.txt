@@ -93,6 +93,5 @@ end of group
 status
 button, Review
 end of form
-status
 end of group
 end of main

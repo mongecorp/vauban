@@ -27,7 +27,7 @@ does yet.
 | Expired, or expiring within 7 days          | "expired {day}" / "expires {day}, within 7 days"                          | `scenarios/token-screen.spec.ts`                                                              |
 | Asked before revoking                       | "Revoke the token {name}?"                                                | `journeys/get-set-up.spec.ts`                                                                 |
 | Revoked                                     | "revoked {day} · kept for audit", focus on it                             | `journeys/get-set-up.spec.ts`                                                                 |
-| Revocation refused                          | the server's words in the row                                             | `scenarios/token-states.spec.ts` › "revoking a token already revoked elsewhere…"              |
+| Revocation refused                          | toast: "Could not revoke the token {name}." and why                       | `scenarios/token-states.spec.ts` › "revoking a token already revoked elsewhere…"              |
 
 ## Checks
 

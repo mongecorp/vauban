@@ -8,6 +8,7 @@ import {
   whileServeIsStopped,
   whileServeNamesNoPublicAddress,
 } from './scenario';
+import { toasts } from '../toasts';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const PASSWORD = process.env['VAUBAN_BOOTSTRAP_PASSWORD'] ?? '';
@@ -74,7 +75,9 @@ test('an install that names no public address says where registry clients log in
   });
 });
 
-test('revoking a token already revoked elsewhere is refused in its row', async ({ page }) => {
+test('revoking a token already revoked elsewhere is refused over the page, until it is closed', async ({
+  page,
+}) => {
   const name = `old-laptop-${Date.now()}`;
   await signedIn(page);
   const minted = await page.request.post('/api/tokens', {
@@ -87,16 +90,24 @@ test('revoking a token already revoked elsewhere is refused in its row', async (
   await elsewhere.goto('/supply/settings/tokens');
   await elsewhere.getByRole('button', { name: `Revoke ${name}…` }).click();
   await elsewhere.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
-  await expect(elsewhere.getByRole('listitem').filter({ hasText: name })).toContainText(
-    'kept for audit',
-  );
+  await expect(
+    elsewhere.getByRole('main').getByRole('listitem').filter({ hasText: name }),
+  ).toContainText('kept for audit');
   await elsewhere.close();
 
   await page.getByRole('button', { name: `Revoke ${name}…` }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
 
-  await expect(
-    page.getByRole('listitem').filter({ hasText: name }).getByRole('alert'),
-  ).toBeVisible();
+  await expect(toasts(page)).toContainText(`Could not revoke the token ${name}.`);
   await expectAccessible(page, 'Get set up, a revocation refused');
+
+  const asked = page.getByRole('button', { name: `Revoke ${name}…` });
+  await asked.focus();
+  await page.keyboard.press('Alt+t');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Close toast' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(toasts(page)).toHaveCount(0);
+  await expect(asked).toBeFocused();
 });

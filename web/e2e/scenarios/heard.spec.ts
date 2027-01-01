@@ -15,6 +15,7 @@ import {
   untilWorkHasCaughtUp,
   whileADeliveryIsGivenUpOn,
 } from './scenario';
+import { toasts } from '../toasts';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 /** A repository that enforces policy, where the operator may waive. */
@@ -292,7 +293,7 @@ test('a granted waiver is announced', async ({ page }) => {
 
     await page.getByRole('button', { name: 'Grant waiver' }).click();
 
-    await expect(page.getByText('Waiver granted.')).toBeVisible();
+    await expect(toasts(page)).toHaveText('Waiver granted.');
     await expect.poll(() => announced(page)).toContain('Waiver granted.');
   });
 });
@@ -311,7 +312,7 @@ test('focus stays with a waiver once it is granted', async ({ page }) => {
 
     await page.getByRole('button', { name: 'Grant waiver' }).click();
 
-    await expect(page.getByText('Waiver granted.')).toBeVisible();
+    await expect(toasts(page)).toHaveText('Waiver granted.');
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
   });
 });

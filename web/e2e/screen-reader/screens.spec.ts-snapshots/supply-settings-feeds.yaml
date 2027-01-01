@@ -99,3 +99,4 @@
         - row "VAUBAN_S<n>_ENDPOINT localhost:<n>":
           - cell "VAUBAN_S<n>_ENDPOINT"
           - cell "localhost:<n>"
+- region "Notifications alt+T"

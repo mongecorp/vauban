@@ -10,6 +10,7 @@ import {
   test,
   whileServeIsStopped,
 } from './scenario';
+import { focusedWhenToasted, watchFocusWhenToasted } from '../toasts';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 
@@ -180,24 +181,6 @@ async function addedAuthenticatorApp(page: Page, name: string): Promise<void> {
   await code.press('Enter');
 }
 
-/** Watches `section` for its status to change, and keeps what had the focus at that moment. */
-function watchFocusWhenSaid(page: Page, section: string): Promise<void> {
-  return page.evaluate((section) => {
-    const region = document.querySelector(`[aria-labelledby="${section}"]`)!;
-    const seen = window as unknown as { focusedWhenSaid?: string };
-    new MutationObserver((_, observer) => {
-      if (region.querySelector('[role="status"]')?.textContent?.trim()) {
-        seen.focusedWhenSaid = document.activeElement?.textContent?.trim();
-        observer.disconnect();
-      }
-    }).observe(region, { childList: true, subtree: true, characterData: true });
-  }, section);
-}
-
-function focusedWhenSaid(page: Page): Promise<string | undefined> {
-  return page.evaluate(() => (window as unknown as { focusedWhenSaid?: string }).focusedWhenSaid);
-}
-
 test('a first passkey added leaves the focus on the recovery codes it brings, and says it was added', async ({
   page,
   browser,
@@ -226,13 +209,13 @@ test('a passkey added after an authenticator app puts the focus back on adding o
   await expect(page.getByText('Your recovery codes — shown once, here, now')).toBeFocused();
   await expect(page.getByText('Authenticator app “Phone” added.')).toBeVisible();
   await listenForAnnouncements(page);
-  await watchFocusWhenSaid(page, 'passkeys');
+  await watchFocusWhenToasted(page);
 
   await addedPasskey(page, 'Work laptop');
 
   await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeFocused();
   await expect.poll(() => announced(page)).toBe('Passkey “Work laptop” added.');
-  expect(await focusedWhenSaid(page)).toBe('Add a passkey');
+  expect(await focusedWhenToasted(page)).toBe('Add a passkey');
   await expectAccessible(page, 'Your second factors, a passkey added after another factor');
 });
 
@@ -247,13 +230,13 @@ test('an authenticator app added after a passkey puts the focus back on adding o
   await expect(page.getByText('Your recovery codes — shown once, here, now')).toBeFocused();
   await expect(page.getByText('Passkey “Work laptop” added.')).toBeVisible();
   await listenForAnnouncements(page);
-  await watchFocusWhenSaid(page, 'authenticator-apps');
+  await watchFocusWhenToasted(page);
 
   await addedAuthenticatorApp(page, 'Phone');
 
   await expect(page.getByRole('button', { name: 'Add an authenticator app' })).toBeFocused();
   await expect.poll(() => announced(page)).toBe('Authenticator app “Phone” added.');
-  expect(await focusedWhenSaid(page)).toBe('Add an authenticator app');
+  expect(await focusedWhenToasted(page)).toBe('Add an authenticator app');
   await expectAccessible(
     page,
     'Your second factors, an authenticator app added after another factor',

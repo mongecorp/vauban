@@ -7,17 +7,16 @@ import {
   viewChild,
 } from '@angular/core';
 import { components } from '@contract';
-import { Refusal } from '@shared/refusal';
+import { Confirmation } from '@shared/confirmation';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 
-type Problem = components['schemas']['Problem'];
 type ScopeView = components['schemas']['ScopeView'];
 type WaiverView = components['schemas']['WaiverView'];
 
 /** One registered waiver: what it covers, why, until when, and its revocation where offered. */
 @Component({
   selector: 'vb-waiver-row',
-  imports: [HlmButtonImports, Refusal],
+  imports: [Confirmation, HlmButtonImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-2 py-3">
@@ -52,27 +51,33 @@ type WaiverView = components['schemas']['WaiverView'];
             size="sm"
             type="button"
             [attr.aria-label]="revokeLabel()"
-            (click)="revoke()"
+            (click)="isAskingToRevoke.set(true)"
             i18n
           >
-            Revoke
+            Revoke…
           </button>
+          <vb-confirmation
+            [question]="revokeQuestion()"
+            consequence="What it covers is judged again without it, and may then be refused. A revoked waiver is not put back: you would grant another."
+            i18n-consequence
+            action="Revoke waiver"
+            i18n-action
+            [isAsking]="isAskingToRevoke()"
+            (confirmed)="revoke()"
+            (cancelled)="isAskingToRevoke.set(false)"
+          />
         }
       </div>
-      @if (refusal(); as refusal) {
-        <vb-refusal [problem]="refusal" />
-      }
     </div>
   `,
 })
 export class WaiverRow {
   public readonly waiver = input.required<WaiverView>();
-  /** Revokes it, answering why when that is refused. */
-  public readonly revoking = input.required<(waiver: WaiverView) => Promise<Problem | undefined>>();
+  public readonly revoking = input.required<(waiver: WaiverView) => Promise<void>>();
 
   private readonly revokeButton = viewChild<ElementRef<HTMLElement>>('revokeButton');
 
-  protected readonly refusal = signal<Problem | undefined>(undefined);
+  protected readonly isAskingToRevoke = signal(false);
 
   protected covers(scope: ScopeView): string {
     switch (scope.kind) {
@@ -108,11 +113,17 @@ export class WaiverRow {
 
   protected revokeLabel(): string {
     const { advisory, scope } = this.waiver();
-    return $localize`Revoke the waiver of ${advisory}:advisory: for ${this.covers(scope)}:scope:`;
+    return $localize`Revoke the waiver of ${advisory}:advisory: for ${this.covers(scope)}:scope:…`;
   }
 
-  protected async revoke() {
-    this.refusal.set(await this.revoking()(this.waiver()));
+  protected revokeQuestion(): string {
+    const { advisory, scope } = this.waiver();
+    return $localize`:@@waiver.revoke-question:Revoke the waiver of ${advisory}:advisory: for ${this.covers(scope)}:scope:?`;
+  }
+
+  protected revoke(): Promise<void> {
+    this.isAskingToRevoke.set(false);
+    return this.revoking()(this.waiver());
   }
 
   /** Moves focus to its Revoke. */
