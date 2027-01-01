@@ -399,6 +399,9 @@ pub enum NpmPackagesUnavailable {
     /// wait where it gave one.
     #[error("the upstream limits requests")]
     UpstreamLimited { retry_after: Option<Duration> },
+    /// What the upstream serves is larger than the registry reads; no retry passes.
+    #[error("{0}")]
+    UpstreamTooLarge(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 #[derive(Debug, thiserror::Error)]

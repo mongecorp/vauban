@@ -21,7 +21,7 @@ mod uploads;
 pub use requests::StoreRequests;
 
 /// Above S3's 5 MiB minimum for every multipart part but the last.
-const PART_SIZE: usize = 8 * 1024 * 1024;
+pub(super) const PART_SIZE: usize = 8 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct S3Settings {

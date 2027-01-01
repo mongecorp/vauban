@@ -10,6 +10,8 @@ use crate::contract::{
 };
 
 const STARTED: &str = "started";
+/// How far reading the staged pieces back may run ahead of writing them.
+const ASSEMBLED_AHEAD: usize = 64 * 1024;
 
 struct Piece {
     key: String,
@@ -77,7 +79,7 @@ impl S3BlobStore {
         &self,
         pieces: &[Piece],
     ) -> (impl AsyncRead + Unpin + Send + use<>, JoinHandle<bool>) {
-        let (mut writer, reader) = tokio::io::duplex(PART_SIZE);
+        let (mut writer, reader) = tokio::io::duplex(ASSEMBLED_AHEAD);
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let keys: Vec<String> = pieces.iter().map(|piece| piece.key.clone()).collect();

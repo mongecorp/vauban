@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use tower::ServiceExt;
 
 use vauban_identity_contract::{Action, Caller, IdentityError, PrincipalId, Sessions};
+use vauban_memory_budget::MemoryBudget;
 use vauban_policy_contract::{DenialReference, Enforcement, PromotionDecision, PromotionGate};
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
@@ -1156,6 +1157,22 @@ impl Registry {
                 self.access.clone(),
             )
             .reached_through(origin),
+        );
+        Self { router, ..self }
+    }
+
+    /// The same registry, holding the manifests it is pushed within `memory`.
+    pub fn within(self, memory: MemoryBudget) -> Self {
+        let router = router(
+            Oci::new(
+                PostgresRepositories::new(self.pool.clone()),
+                PostgresManifests::new(self.pool.clone()),
+                self.store.clone(),
+                downloads(),
+                self.trail.clone(),
+                self.access.clone(),
+            )
+            .within(memory),
         );
         Self { router, ..self }
     }

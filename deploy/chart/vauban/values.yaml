@@ -27,6 +27,9 @@ serve:
   replicas: 2
   resources:
     requests: { cpu: 100m, memory: 128Mi }
+    # Transfers take half of the memory limit together: beyond it each waits for its turn, and is
+    # refused with a 503 after 30 seconds. An npm tarball larger than a quarter of the limit, or
+    # than 64 MiB, is never pulled through.
     limits: { memory: 512Mi }
   # Seconds a stopping pod has to finish its transfers before it is killed: sized to a large
   # layer over a slow client, about 2 GiB at 10 Mbit/s, not to an API call.

@@ -39,6 +39,7 @@ vauban-identity-contract.workspace = true
 vauban-identity.workspace = true
 vauban-registry.workspace = true
 vauban-storage.workspace = true
+vauban-memory-budget.workspace = true
 vauban-telemetry.workspace = true
 uuid.workspace = true
 

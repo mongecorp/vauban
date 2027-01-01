@@ -279,6 +279,9 @@ fn npm_unavailable(failed: PackageReadingUnavailable) -> NpmPackagesUnavailable 
         PackageReadingUnavailable::UpstreamFailed(upstream) => {
             NpmPackagesUnavailable::UpstreamFailed(upstream)
         }
+        PackageReadingUnavailable::UpstreamTooLarge(error) => {
+            NpmPackagesUnavailable::UpstreamTooLarge(Box::new(error))
+        }
         PackageReadingUnavailable::UpstreamLimited { retry_after } => {
             NpmPackagesUnavailable::UpstreamLimited { retry_after }
         }

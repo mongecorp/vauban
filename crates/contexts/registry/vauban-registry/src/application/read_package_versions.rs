@@ -34,12 +34,21 @@ pub enum PackageReadingUnavailable {
     /// wait where it gave one.
     #[error("the upstream limits requests")]
     UpstreamLimited { retry_after: Option<Duration> },
+    /// What the upstream serves is larger than this registry reads; no retry passes.
+    #[error(transparent)]
+    UpstreamTooLarge(PackageUpstreamError),
 }
 
 impl From<PullThroughFailed> for PackageReadingUnavailable {
     fn from(failed: PullThroughFailed) -> Self {
         match failed {
             PullThroughFailed::Kept(error) => Self::Unavailable(error),
+            PullThroughFailed::Upstream(PackageUpstreamError::OverBudget(refused)) => {
+                Self::Unavailable(Box::new(refused))
+            }
+            PullThroughFailed::Upstream(too_large @ PackageUpstreamError::TooLarge { .. }) => {
+                Self::UpstreamTooLarge(too_large)
+            }
             PullThroughFailed::Upstream(PackageUpstreamError::Limited { retry_after }) => {
                 Self::UpstreamLimited { retry_after }
             }

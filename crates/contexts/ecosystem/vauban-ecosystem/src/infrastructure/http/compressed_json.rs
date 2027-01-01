@@ -11,10 +11,23 @@ use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use futures_util::stream;
 use serde::Serialize;
+use vauban_memory_budget::{MemoryBudget, Share, ShareRefused};
 
 const CHUNK_BYTES: u64 = 64 * 1024;
 
 pub struct CompressedJson(Vec<u8>);
+
+/// A compressed document its client is reading, and its share of the memory budget.
+struct Sending {
+    document: Vec<u8>,
+    _share: Share,
+}
+
+impl AsRef<[u8]> for Sending {
+    fn as_ref(&self) -> &[u8] {
+        &self.document
+    }
+}
 
 impl CompressedJson {
     pub fn of(document: &impl Serialize) -> serde_json::Result<Self> {
@@ -25,18 +38,30 @@ impl CompressedJson {
         let encoder = written
             .into_inner()
             .map_err(|error| serde_json::Error::io(error.into_error()))?;
-        encoder.finish().map(Self).map_err(serde_json::Error::io)
+        let mut document = encoder.finish().map_err(serde_json::Error::io)?;
+        document.shrink_to_fit();
+        Ok(Self(document))
     }
 
-    /// The document, encoded as the client that sent `asked` accepts it.
-    pub fn answering(self, asked: &HeaderMap) -> Response {
+    /// The document, encoded as the client that sent `asked` accepts it, holding its share of
+    /// `memory` until the client has read it.
+    pub async fn answering(
+        self,
+        asked: &HeaderMap,
+        memory: &MemoryBudget,
+    ) -> Result<Response, ShareRefused> {
+        let share = memory.share(self.0.len() + CHUNK_BYTES as usize).await?;
+        let length = [(header::CONTENT_LENGTH, self.length())];
+        let sending = Bytes::from_owner(Sending {
+            document: self.0,
+            _share: share,
+        });
         if accepts_gzip(asked) {
             let encoding = [(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"))];
-            return (encoding, self.0).into_response();
+            return Ok((encoding, sending).into_response());
         }
-        let length = [(header::CONTENT_LENGTH, self.length())];
-        let body = Body::from_stream(stream::iter(decompressed(self.0)));
-        (length, body).into_response()
+        let body = Body::from_stream(stream::iter(decompressed(sending)));
+        Ok((length, body).into_response())
     }
 
     /// The document's length, as gzip ends with it.
@@ -46,7 +71,7 @@ impl CompressedJson {
     }
 }
 
-fn decompressed(compressed: Vec<u8>) -> impl Iterator<Item = std::io::Result<Bytes>> {
+fn decompressed(compressed: Bytes) -> impl Iterator<Item = std::io::Result<Bytes>> {
     let mut document = GzDecoder::new(Cursor::new(compressed));
     std::iter::from_fn(move || {
         let mut chunk = Vec::new();

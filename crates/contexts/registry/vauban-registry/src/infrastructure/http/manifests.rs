@@ -1,6 +1,6 @@
 //! Manifest uploads by tag or digest: accepted only once every blob they reference is held.
 
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest as _, Sha256};
@@ -38,9 +38,7 @@ where
     E: Enforcement,
 {
     let repository = oci.writable(name, who).await?;
-    let bytes = to_bytes(body, LARGEST_MANIFEST)
-        .await
-        .map_err(|_| OciError::ManifestInvalid)?;
+    let bytes = oci.memory.hold(body, LARGEST_MANIFEST, |size| size).await?;
     let declared_type = headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok());

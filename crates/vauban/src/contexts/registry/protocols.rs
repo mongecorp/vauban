@@ -20,6 +20,7 @@ use vauban_identity::infrastructure::registry_token::{
     SecretBearerIdentity, SigningKeys, TokenIdentity,
 };
 use vauban_identity_contract::{Authorisation, Identity, Reach};
+use vauban_memory_budget::MemoryBudget;
 use vauban_outbox::Announcements;
 use vauban_policy::application::{
     AttachmentsBeside, HourlyPulls, NamedRefusals, PullEnforcement, PullLimits,
@@ -43,6 +44,7 @@ use vauban_registry::infrastructure::postgres::{
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::application::CacheSignals;
+use vauban_storage::infrastructure::budgeted::Budgeted;
 use vauban_storage::infrastructure::custody::Custody;
 use vauban_storage::infrastructure::read_cache::{ReadCache, ReadCacheSettings};
 
@@ -63,7 +65,7 @@ use crate::dependency_checks::DependencyChecks;
 const PROMOTION_PATIENCE: Duration = Duration::from_secs(20);
 
 /// The read cache in front of the durable store.
-type CachedStore = Arc<ReadCache<DurableStore>>;
+type CachedStore = Arc<ReadCache<Budgeted<DurableStore>>>;
 
 /// The gate every pull passes, whichever protocol asks.
 type PullGate =
@@ -159,9 +161,10 @@ pub async fn protocols(
     let checked_store = settings.durable.store.clone().store()?;
     tokio::spawn(checks.clone().keep_checking(pool.clone(), checked_store));
     let store = settings.durable.store()?;
+    let memory = MemoryBudget::of_this_container();
     let cache = Arc::new(
         ReadCache::open(
-            Custody::new(store, pool.clone()),
+            Budgeted::new(Custody::new(store, pool.clone()), memory.clone()),
             ReadCacheSettings {
                 directory: settings.cache_directory,
                 memory_size: settings.cache_memory_size,
@@ -200,6 +203,7 @@ pub async fn protocols(
         &shared,
         &settings.npm_upstream,
         downloads.places(),
+        memory.clone(),
         origin.clone(),
     )?;
     let tag_downloads = downloads.clone();
@@ -214,6 +218,7 @@ pub async fn protocols(
         shared.access(),
     )
     .recording_pulls_in(counted.held)
+    .within(memory.clone())
     .reached_through(origin);
     let oci = match tag_refresh {
         Some(interval) => oci.following_tags_with(followed_tags(
@@ -263,6 +268,7 @@ pub async fn protocols(
                 counted_answers.samples(),
                 tag_refreshes.samples(),
                 checks.samples(),
+                memory.samples(),
                 store_requests.samples(),
             ]
             .concat()
