@@ -182,7 +182,7 @@ describe('ServiceAccounts', () => {
     const named = document.querySelectorAll('tbody th[scope="rowgroup"]');
     expect(named).toHaveLength(1);
     expect(named[0].getAttribute('rowspan')).toBe('2');
-    expect(document.querySelectorAll('tr[vbAccountToken]')).toHaveLength(2);
+    expect(document.querySelectorAll('tr[vbTokenRow]')).toHaveLength(2);
   });
 
   it('keeps to one line what a token narrowed to many repositories reaches, until asked', async () => {
@@ -513,7 +513,7 @@ describe('ServiceAccounts', () => {
     await opened({ 'ci-releases': { ...HELD, tokens: [declared, PIPELINE] } });
 
     expect(
-      Array.from(document.querySelectorAll('tr[vbAccountToken]'), ({ textContent }) =>
+      Array.from(document.querySelectorAll('tr[vbTokenRow]'), ({ textContent }) =>
         textContent?.replace(/\s+/g, ' '),
       ),
     ).toEqual([

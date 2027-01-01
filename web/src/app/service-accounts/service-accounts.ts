@@ -23,9 +23,9 @@ import { Refusal } from '@shared/refusal';
 import { Snippet } from '@shared/snippet';
 import { FitsTheWindow } from '@shared/dialog-fit';
 import { TableImports } from '@shared/table';
+import { TokenRow } from '@shared/token-row';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
-import { AccountToken } from './components/account-token';
 import { CreateForm } from './components/create-form';
 import { IssueForm } from './components/issue-form';
 import { InstallServiceAccounts } from './install-service-accounts';
@@ -51,7 +51,7 @@ type TokenView = components['schemas']['TokenView'];
     KeepsSecret,
     Refusal,
     Snippet,
-    AccountToken,
+    TokenRow,
     FitsTheWindow,
     HlmDialogImports,
     HlmTooltip,
@@ -144,7 +144,7 @@ type TokenView = components['schemas']['TokenView'];
                   }
                   @for (token of held?.tokens; track token.id) {
                     <tr
-                      vbAccountToken
+                      vbTokenRow
                       [token]="token"
                       [unnarrowed]="everythingGrantedTo(account.name)"
                       [revoking]="revoke"
@@ -164,7 +164,7 @@ type TokenView = components['schemas']['TokenView'];
                         <ng-container
                           *ngTemplateOutlet="accountCell; context: { $implicit: account, rows: 1 }"
                         />
-                        <td vbItemCell colspan="4" class="text-muted-foreground">
+                        <td vbCell colspan="4" class="text-muted-foreground">
                           @if (held) {
                             <ng-container i18n>No token yet.</ng-container>
                           }
@@ -177,11 +177,11 @@ type TokenView = components['schemas']['TokenView'];
               @for (name of accounts.outOfUse; track name) {
                 <tbody vbTableBody>
                   <tr>
-                    <th vbItemCell scope="rowgroup" class="border-input text-muted-foreground">
+                    <th vbCell scope="rowgroup" class="border-input text-muted-foreground">
                       <span class="line-clamp-1 text-base font-semibold break-all">{{ name }}</span>
                       <span class="block text-xs" i18n>out of use</span>
                     </th>
-                    <td vbItemCell colspan="4" class="border-input text-muted-foreground" i18n>
+                    <td vbCell colspan="4" class="border-input text-muted-foreground" i18n>
                       The access declaration no longer lists it, and its tokens are refused. Listed
                       again, it needs new ones.
                     </td>
