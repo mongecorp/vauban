@@ -6,6 +6,7 @@ import { Waivers } from './waivers';
 import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
 
 const REGISTER = { method: 'GET', href: '/api/waivers' };
+const ENDED = { method: 'GET', href: '/api/waivers?ended=true' };
 const GRANT = { method: 'POST', href: '/api/waivers', latestExpiry: '2099-03-24' };
 const CONSEQUENCE = { method: 'POST', href: '/api/waiver-consequences' };
 
@@ -47,9 +48,12 @@ const REVOKED = {
 
 function register(overrides: object = {}) {
   return {
-    waivers: [EXPIRING, IN_FORCE, REVOKED],
+    waivers: [EXPIRING, IN_FORCE],
+    next: null,
+    inForceCount: 2,
+    endedCount: 1,
     grantable: ['team-a/api', 'team-b/web'],
-    affordances: { grant: GRANT, consequence: CONSEQUENCE },
+    affordances: { grant: GRANT, consequence: CONSEQUENCE, ended: ENDED },
     ...overrides,
   };
 }
@@ -98,8 +102,38 @@ describe('Waivers', () => {
     return (fixture.nativeElement as HTMLElement).textContent ?? '';
   }
 
-  function section(name: string) {
-    return document.querySelector(`[aria-labelledby="${name}"]`)?.textContent ?? '';
+  /** What each waiver listed says, in order. */
+  function listed() {
+    return Array.from(document.querySelectorAll('tbody[vbWaiverRow]'), (row) =>
+      (row.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    );
+  }
+
+  /** The page, with the form that grants a waiver open. */
+  async function asking(answer: object = register()) {
+    const fixture = await opened(answer);
+    control('Grant a waiver')!.click();
+    await settled(fixture);
+    return fixture;
+  }
+
+  /** The page, turned to the waivers that have ended. */
+  async function ended(waivers: object[] = [REVOKED], next: object | null = null) {
+    const fixture = await opened();
+    control('Ended (1)')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: ENDED.href }).flush(register({ waivers, next }), OK);
+    await settled(fixture);
+    return fixture;
+  }
+
+  async function unfolded(fixture: ComponentFixture<Waivers>, advisory: string) {
+    control(advisory)!.click();
+    await settled(fixture);
+  }
+
+  function form() {
+    return document.querySelector('[role="dialog"]')?.textContent ?? '';
   }
 
   function control(name: string) {
@@ -151,7 +185,7 @@ describe('Waivers', () => {
   }
 
   it('draws a signed pass while no waiver was ever granted', async () => {
-    const fixture = await opened(register({ waivers: [] }));
+    const fixture = await opened(register({ waivers: [], inForceCount: 0, endedCount: 0 }));
 
     expect((fixture.nativeElement as HTMLElement).querySelector('vb-drawing')).not.toBeNull();
   });
@@ -162,55 +196,142 @@ describe('Waivers', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('vb-drawing')).toBeNull();
   });
 
-  it('lists the waivers expiring within seven days apart from those in force', async () => {
+  it('draws nothing where the only waivers it holds have ended', async () => {
+    const fixture = await opened(register({ waivers: [], inForceCount: 0 }));
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('vb-drawing')).toBeNull();
+    expect(text(fixture)).toContain('No waiver is in force.');
+  });
+
+  it('marks a waiver that expires within seven days, and no other', async () => {
     await opened();
 
-    expect(section('expiring')).toContain('CVE-2026-1234');
-    expect(section('expiring')).toContain('expires 2026-12-10');
-    expect(section('in-force')).toContain('CVE-2026-5678');
-    expect(section('in-force')).not.toContain('CVE-2026-1234');
+    expect(listed()).toEqual([
+      expect.stringMatching(/CVE-2026-1234.*2026-12-10.*within 7 days/),
+      expect.not.stringContaining('within 7 days'),
+    ]);
+  });
+
+  it('counts the waivers in force and those ended, though it lists a page of them', async () => {
+    await opened(register({ inForceCount: 120, endedCount: 64 }));
+
+    expect(control('In force (120)')).toBeDefined();
+    expect(control('Ended (64)')).toBeDefined();
   });
 
   it('keeps an ended waiver listed for audit, with nothing to revoke', async () => {
-    await opened();
+    await ended();
 
-    expect(section('ended')).toContain('CVE-2025-0001');
-    expect(section('ended')).toContain('revoked 2026-12-01 · kept for audit');
+    expect(listed().at(-1)).toMatch(/CVE-2025-0001.*revoked 2026-12-01/);
     expect(
-      control(`Revoke the waiver of CVE-2025-0001 for ${OPENSSL} in ${ARTEFACT}`),
+      control(`Revoke the waiver of CVE-2025-0001 for ${OPENSSL} in ${ARTEFACT}…`),
     ).toBeUndefined();
   });
 
-  it('says a waiver covers what comes from its advisory alone, where it does', async () => {
-    await opened({
-      ...register(),
-      waivers: [EXPIRING, { ...IN_FORCE, coversUpstream: true }],
-    });
+  it('offers no more waivers where the page is the last', async () => {
+    await opened();
 
-    expect(section('in-force')).toMatch(
-      /Also covers any advisory that comes from\s+CVE-2026-5678\s+alone, even one published since it was granted\./,
+    expect(control('Show more')).toBeUndefined();
+  });
+
+  it('adds the next page under the waivers in force when asked for more', async () => {
+    const next = { method: 'GET', href: '/api/waivers?after=1.w2' };
+    const fixture = await opened(register({ waivers: [EXPIRING], next }));
+
+    control('Show more')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: next.href })
+      .flush(register({ waivers: [IN_FORCE] }), OK);
+    await settled(fixture);
+
+    expect(listed()).toEqual([
+      expect.stringContaining('CVE-2026-1234'),
+      expect.stringContaining('CVE-2026-5678'),
+    ]);
+    expect(control('Show more')).toBeUndefined();
+  });
+
+  it('adds the next page under the ended waivers when asked for more', async () => {
+    const next = { method: 'GET', href: '/api/waivers?ended=true&after=1.w3' };
+    const fixture = await ended([REVOKED], next);
+
+    control('Show more')!.click();
+    await settled(fixture);
+    const older = { ...REVOKED, id: 'older', advisory: 'CVE-2024-0001' };
+    server.expectOne({ method: 'GET', url: next.href }).flush(register({ waivers: [older] }), OK);
+    await settled(fixture);
+
+    expect(listed().slice(-2)).toEqual([
+      expect.stringContaining('CVE-2025-0001'),
+      expect.stringContaining('CVE-2024-0001'),
+    ]);
+  });
+
+  it('keeps the waivers it lists when the next page cannot be read', async () => {
+    const next = { method: 'GET', href: '/api/waivers?after=1.w2' };
+    const fixture = await opened(register({ next }));
+
+    control('Show more')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: next.href })
+      .flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect(listed()).toHaveLength(2);
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'The waiver register is unavailable for now.',
     );
-    expect(section('expiring')).not.toContain('Also covers any advisory');
+    expect(control('Show more')).toBeDefined();
+  });
+
+  it('says a waiver covers what comes from its advisory alone, where it does', async () => {
+    const fixture = await opened(
+      register({ waivers: [EXPIRING, { ...IN_FORCE, coversUpstream: true }] }),
+    );
+
+    await unfolded(fixture, 'CVE-2026-1234');
+    await unfolded(fixture, 'CVE-2026-5678');
+
+    expect(listed()).toEqual([
+      expect.not.stringContaining('Also covers any advisory'),
+      expect.stringContaining(
+        'Also covers any advisory that comes from CVE-2026-5678 alone, even one published since it was granted.',
+      ),
+    ]);
   });
 
   it.each(['expired', 'revoked', 'lapsed'])(
     'says no more of what comes from its advisory once a waiver has %s',
     async (standing) => {
-      await opened({
-        ...register(),
-        waivers: [{ ...REVOKED, coversUpstream: true, standing }],
-      });
+      const fixture = await ended([{ ...REVOKED, coversUpstream: true, standing }]);
 
-      expect(section('ended')).toContain('CVE-2025-0001');
-      expect(section('ended')).not.toContain('Also covers any advisory');
+      await unfolded(fixture, 'CVE-2025-0001');
+
+      expect(listed().at(-1)).toContain(standing);
+      expect(listed().at(-1)).not.toContain('Also covers any advisory');
     },
   );
 
   it('names what each waiver covers, in the words of its scope', async () => {
     await opened();
 
-    expect(section('expiring')).toContain(`${OPENSSL} in ${ARTEFACT}`);
-    expect(section('in-force')).toContain(`every finding in ${ARTEFACT}`);
+    expect(listed()).toEqual([
+      expect.stringContaining(`${OPENSSL} in sha256:4f2a9c0e7b1d`),
+      expect.stringContaining('every finding in sha256:4f2a9c0e7b1d'),
+    ]);
+  });
+
+  it('shows the whole digest and justification under a waiver, once unfolded', async () => {
+    const fixture = await opened();
+    expect(control('CVE-2026-1234')!.getAttribute('aria-expanded')).toBe('false');
+
+    await unfolded(fixture, 'CVE-2026-1234');
+
+    expect(control('CVE-2026-1234')!.getAttribute('aria-expanded')).toBe('true');
+    expect(listed()[0]).toContain(`${OPENSSL} in ${ARTEFACT}`);
+    expect(listed()[0]).toContain('“Not reachable from the service”');
   });
 
   it('says so when this install keeps no waiver register, and asks for none', async () => {
@@ -226,17 +347,17 @@ describe('Waivers', () => {
     const fixture = await opened(register({ grantable: [], affordances: {} }));
 
     expect(text(fixture)).toContain('You may grant a waiver in no repository.');
-    expect(control('Review')).toBeUndefined();
+    expect(control('Grant a waiver')).toBeUndefined();
   });
 
   it('says why the justification and the expiry are mandatory', async () => {
-    const fixture = await opened();
+    const fixture = await asking();
 
-    expect(text(fixture)).toContain('Recorded in the audit trail and shown to whoever is refused.');
+    expect(form()).toContain('Recorded in the audit trail and shown to whoever is refused.');
   });
 
   it('announces why the justification is mandatory with the field itself', async () => {
-    await opened();
+    await asking();
 
     const hint = document.getElementById(
       field('Justification (required)').getAttribute('aria-describedby') ?? '',
@@ -247,7 +368,7 @@ describe('Waivers', () => {
   });
 
   it('announces with the expiry that a waiver always ends, and what its end brings back', async () => {
-    await opened();
+    await asking();
 
     const hint = document.getElementById(
       field('Expires on (required)').getAttribute('aria-describedby') ?? '',
@@ -258,17 +379,17 @@ describe('Waivers', () => {
   });
 
   it('asks nothing until the waiver is justified', async () => {
-    const fixture = await opened();
+    const fixture = await asking();
     described(fixture, '');
 
     control('Review')!.click();
     await settled(fixture);
 
-    expect(text(fixture)).toContain('A justification is required.');
+    expect(form()).toContain('A justification is required.');
   });
 
   it('shows what a waiver of the finding would suppress, and when it expires, before granting', async () => {
-    const fixture = await opened();
+    const fixture = await asking();
     described(fixture);
 
     const asked = await reviewed(fixture);
@@ -278,23 +399,23 @@ describe('Waivers', () => {
       scope: { kind: 'finding', artefact: ARTEFACT, component: OPENSSL },
       repository: 'team-a/api',
     });
-    expect(text(fixture)).toContain('It would suppress 1 finding.');
-    expect(text(fixture)).toContain('It expires on 2027-01-05 at 00:00 UTC.');
+    expect(form()).toContain('It would suppress 1 finding.');
+    expect(form()).toContain('It expires on 2027-01-05 at 00:00 UTC.');
   });
 
   it('names the record a waiver would cover and every id it stands for, before granting', async () => {
-    const fixture = await opened();
+    const fixture = await asking();
     described(fixture);
 
     await reviewed(fixture);
 
-    expect(text(fixture)).toContain(
+    expect(form()).toContain(
       'Covers GHSA-2026-aaaa-bbbb, also known as CVE-2026-9999 and CVE-2026-5678.',
     );
   });
 
   it('asks what a waiver of the whole artefact would suppress when widened to it', async () => {
-    const fixture = await opened();
+    const fixture = await asking();
     described(fixture);
     field('Every finding of this advisory in the artefact').click();
     fixture.detectChanges();
@@ -302,20 +423,20 @@ describe('Waivers', () => {
     const asked = await reviewed(fixture, 3);
 
     expect(asked.scope).toEqual({ kind: 'artefact', artefact: ARTEFACT });
-    expect(text(fixture)).toContain('It would suppress 3 findings.');
+    expect(form()).toContain('It would suppress 3 findings.');
   });
 
   it('says a waiver that would suppress no finding in words, not as a count', async () => {
-    const fixture = await opened();
+    const fixture = await asking();
     described(fixture);
 
     await reviewed(fixture, 0);
 
-    expect(text(fixture)).toContain('It would suppress no finding.');
+    expect(form()).toContain('It would suppress no finding.');
   });
 
   it('grants the waiver as offered once its consequence is shown', async () => {
-    const fixture = await opened();
+    const fixture = await asking();
     described(fixture);
     await reviewed(fixture);
 
@@ -336,9 +457,9 @@ describe('Waivers', () => {
     });
   });
 
-  /** The regions of the grant section a screen reader listens to, in reading order. */
+  /** The regions of the form a screen reader listens to, in reading order. */
   function listening() {
-    return Array.from(document.querySelectorAll('[aria-labelledby="grant"] [role="status"]'));
+    return Array.from(document.querySelectorAll('[role="dialog"] [role="status"]'));
   }
 
   function heard(regions: Element[]) {
@@ -355,7 +476,7 @@ describe('Waivers', () => {
   }
 
   it('says what a waiver would suppress where a screen reader was already listening', async () => {
-    const fixture = await opened();
+    const fixture = await asking();
     described(fixture);
     const regions = listening();
     expect(heard(regions)).toEqual(['']);
@@ -369,7 +490,7 @@ describe('Waivers', () => {
   });
 
   it('moves focus from Review to granting, once there is something to grant', async () => {
-    const fixture = await opened();
+    const fixture = await asking();
     described(fixture);
     control('Review')!.focus();
 
@@ -379,7 +500,7 @@ describe('Waivers', () => {
   });
 
   it('grants nothing on a key still held from Review', async () => {
-    const fixture = await opened();
+    const fixture = await asking();
     described(fixture);
     await reviewed(fixture);
     const held = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, cancelable: true });
@@ -390,7 +511,7 @@ describe('Waivers', () => {
   });
 
   it('gives focus back to Review when the waiver is to be changed', async () => {
-    const fixture = await opened();
+    const fixture = await asking();
     described(fixture);
     await reviewed(fixture);
 
@@ -400,19 +521,20 @@ describe('Waivers', () => {
     expect(document.activeElement).toBe(control('Review'));
   });
 
-  it('says a waiver is granted, and moves focus to what the section is for', async () => {
-    const fixture = await opened();
+  it('says a waiver is granted, and closes its form, and moves focus to the page’s heading', async () => {
+    const fixture = await asking();
     described(fixture);
     await reviewed(fixture);
 
     await granted(fixture);
 
     expect(toasted()).toEqual(['success: Waiver granted.']);
-    expect(document.activeElement).toBe(document.getElementById('grant'));
+    expect(control('Review')).toBeUndefined();
+    expect(document.activeElement).toBe(document.querySelector('h1'));
   });
 
   it('shows a refused grant in place, with the server’s detail', async () => {
-    const fixture = await opened();
+    const fixture = await asking();
     described(fixture);
     await reviewed(fixture);
 
@@ -434,7 +556,7 @@ describe('Waivers', () => {
   });
 
   it('shows a refused review in place, naming the record to waive instead', async () => {
-    const fixture = await opened();
+    const fixture = await asking();
     described(fixture);
 
     control('Review')!.click();
@@ -529,17 +651,10 @@ describe('Waivers', () => {
     await settled(fixture);
     server.expectOne({ method: 'DELETE', url: IN_FORCE.revoke.href }).flush(null, NO_CONTENT);
     await settled(fixture);
-    server.expectOne({ method: 'GET', url: REGISTER.href }).flush(
-      register({
-        waivers: [
-          { ...IN_FORCE, standing: 'revoked', endedAt: '2026-12-06T16:00:00Z', revoke: null },
-        ],
-      }),
-      OK,
-    );
-    await settled(fixture);
 
-    expect(section('ended')).toContain('revoked 2026-12-06 · kept for audit');
+    expect(listed()).toEqual([expect.stringContaining('CVE-2026-1234')]);
+    expect(control('In force (1)')).toBeDefined();
+    expect(control('Ended (2)')).toBeDefined();
   });
 
   const NEXT_IN_FORCE = {
@@ -548,28 +663,20 @@ describe('Waivers', () => {
     advisory: 'CVE-2026-9012',
     revoke: { method: 'DELETE', href: '/api/waivers/0190c8f0-0000-7000-8000-0000000000w5' },
   };
-  const ENDED_BY_REVOKING = {
-    standing: 'revoked',
-    endedAt: '2026-12-06T16:00:00Z',
-    revoke: null,
-  };
-
-  /** Revokes the waiver of CVE-2026-5678, after which the register holds `left`. */
-  async function revoked(fixture: ComponentFixture<Waivers>, left: object[]) {
+  /** Revokes the waiver of CVE-2026-5678. */
+  async function revoked(fixture: ComponentFixture<Waivers>) {
     control(REVOKE)!.click();
     await settled(fixture);
     control('Revoke waiver')!.click();
     await settled(fixture);
     server.expectOne({ method: 'DELETE', url: IN_FORCE.revoke.href }).flush(null, NO_CONTENT);
     await settled(fixture);
-    server.expectOne({ method: 'GET', url: REGISTER.href }).flush(register({ waivers: left }), OK);
-    await settled(fixture);
   }
 
   it('says that a waiver is revoked, with focus on the next one’s Revoke…', async () => {
     const fixture = await opened(register({ waivers: [EXPIRING, IN_FORCE, NEXT_IN_FORCE] }));
 
-    await revoked(fixture, [EXPIRING, { ...IN_FORCE, ...ENDED_BY_REVOKING }, NEXT_IN_FORCE]);
+    await revoked(fixture);
 
     expect(toasted()).toEqual(['success: The waiver of CVE-2026-5678 is revoked.']);
     expect(document.activeElement?.getAttribute('aria-label')).toBe(
@@ -577,12 +684,12 @@ describe('Waivers', () => {
     );
   });
 
-  it('moves focus to the section’s heading once its last waiver is revoked', async () => {
+  it('moves focus to the page’s heading once the last waiver listed is revoked', async () => {
     const fixture = await opened(register({ waivers: [EXPIRING, IN_FORCE] }));
 
-    await revoked(fixture, [EXPIRING, { ...IN_FORCE, ...ENDED_BY_REVOKING }]);
+    await revoked(fixture);
 
-    expect(document.activeElement?.id).toBe('in-force');
+    expect(document.activeElement).toBe(document.querySelector('h1'));
   });
 
   it('says the waiver register cannot be read for now when the home cannot be read', async () => {

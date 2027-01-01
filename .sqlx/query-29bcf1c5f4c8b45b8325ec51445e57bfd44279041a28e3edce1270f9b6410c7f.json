@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, advisory, records, covers_upstream, scope, artefact, repository, component, authority, justification,\n                    granted_at, expires_at, revoked_at, lapsed_at\n             FROM waiver\n             ORDER BY granted_at DESC, id",
+  "query": "SELECT id, advisory, records, covers_upstream, scope, artefact, repository, component, authority, justification,\n                    granted_at, expires_at, revoked_at, lapsed_at\n             FROM waiver\n             WHERE authority = ANY($1)\n               AND revoked_at IS NULL AND lapsed_at IS NULL AND expires_at > $2\n               AND ($3::timestamptz IS NULL OR (expires_at, id) > ($3, $4::uuid))\n             ORDER BY expires_at, id\n             LIMIT $5",
   "describe": {
     "columns": [
       {
@@ -159,7 +159,13 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "UuidArray",
+        "Timestamptz",
+        "Timestamptz",
+        "Uuid",
+        "Int8"
+      ]
     },
     "nullable": [
       false,
@@ -178,5 +184,5 @@
       true
     ]
   },
-  "hash": "ba0e6c1c002f9761bcf00a8401335464f5afd8b9603262f300fa664b1dc73326"
+  "hash": "29bcf1c5f4c8b45b8325ec51445e57bfd44279041a28e3edce1270f9b6410c7f"
 }

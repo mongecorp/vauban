@@ -344,16 +344,159 @@ impl Install {
             .1
     }
 
-    /// The register's waivers granted in this install's repository.
-    async fn listed(&self, as_whom: Option<PrincipalId>) -> Vec<Value> {
-        self.register(as_whom).await["waivers"]
-            .as_array()
-            .expect("waivers")
-            .iter()
-            .filter(|waiver| waiver["repository"] == self.repository.as_str())
-            .cloned()
-            .collect()
+    /// The waivers of every page from `first`, in order, granted in this install's repository.
+    async fn listed_from(&self, first: &str, as_whom: Option<PrincipalId>) -> Vec<Value> {
+        let mut listed = Vec::new();
+        let mut page = Some(first.to_owned());
+        while let Some(address) = page {
+            let (_, answer) = self.send(Method::GET, &address, as_whom, None).await;
+            listed.extend(answer["waivers"].as_array().expect("waivers").clone());
+            page = answer["next"]["href"].as_str().map(str::to_owned);
+        }
+        listed.retain(|waiver| waiver["repository"] == self.repository.as_str());
+        listed
     }
+
+    async fn listed(&self, as_whom: Option<PrincipalId>) -> Vec<Value> {
+        self.listed_from("/api/waivers", as_whom).await
+    }
+
+    async fn listed_ended(&self, as_whom: Option<PrincipalId>) -> Vec<Value> {
+        let register = self.register(as_whom).await;
+        let ended = register["affordances"]["ended"]["href"]
+            .as_str()
+            .expect("the ended are offered");
+        self.listed_from(ended, as_whom).await
+    }
+
+    /// Keeps `count` waivers in force, each expiring a day after the one before.
+    async fn many_in_force(&self, count: i32) {
+        sqlx::query(
+            "INSERT INTO waiver (id, advisory, scope, repository, authority, justification,
+                                 granted_by, granted_at, expires_at)
+             SELECT gen_random_uuid(), 'CVE-2026-' || n, 'repository', $2, $1,
+                    'Accepted until the upstream fix ships', gen_random_uuid(), now(),
+                    now() + n * interval '1 day'
+             FROM generate_series($3, 1, -1) AS n",
+        )
+        .bind(self.authority)
+        .bind(&self.repository)
+        .bind(count)
+        .execute(&pool().await)
+        .await
+        .expect("the waivers are kept");
+    }
+
+    async fn revoked(&self, waiver: &Value) {
+        let revoke = waiver["revoke"]["href"]
+            .as_str()
+            .expect("revocation offered");
+        let (status, _) = self
+            .send(Method::DELETE, revoke, Some(self.author), None)
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+}
+
+fn advisories(waivers: &[Value]) -> Vec<&str> {
+    waivers
+        .iter()
+        .map(|waiver| waiver["advisory"].as_str().expect("an advisory"))
+        .collect()
+}
+
+#[tokio::test]
+async fn answers_fifty_waivers_in_force_at_a_time_and_offers_the_next_ones() {
+    let install = install().await;
+    install.many_in_force(51).await;
+
+    let register = install.register(Some(install.author)).await;
+    let listed = install.listed(Some(install.author)).await;
+
+    assert_eq!(register["waivers"].as_array().expect("waivers").len(), 50);
+    assert_eq!(listed.len(), 51);
+}
+
+#[tokio::test]
+async fn lists_the_waivers_in_force_from_the_next_to_expire() {
+    let install = install().await;
+    install.many_in_force(3).await;
+
+    assert_eq!(
+        advisories(&install.listed(Some(install.author)).await),
+        ["CVE-2026-1", "CVE-2026-2", "CVE-2026-3"]
+    );
+}
+
+#[tokio::test]
+async fn lists_the_ended_waivers_apart_from_the_last_to_end() {
+    let install = install().await;
+    install.many_in_force(3).await;
+    let in_force = install.listed(Some(install.author)).await;
+    install.revoked(&in_force[0]).await;
+    install.revoked(&in_force[2]).await;
+
+    assert_eq!(
+        advisories(&install.listed_ended(Some(install.author)).await),
+        ["CVE-2026-3", "CVE-2026-1"]
+    );
+    assert_eq!(
+        advisories(&install.listed(Some(install.author)).await),
+        ["CVE-2026-2"]
+    );
+}
+
+#[tokio::test]
+async fn pages_through_the_ended_waivers_too() {
+    let install = install().await;
+    install.many_in_force(51).await;
+    sqlx::query(
+        "UPDATE waiver SET revoked_at = now(), revoked_by = granted_by WHERE authority = $1",
+    )
+    .bind(install.authority)
+    .execute(&pool().await)
+    .await
+    .expect("the waivers are revoked at one moment");
+
+    let ended = install.listed_ended(Some(install.author)).await;
+
+    let distinct: std::collections::HashSet<&str> = advisories(&ended).into_iter().collect();
+    assert_eq!((ended.len(), distinct.len()), (51, 51));
+}
+
+#[tokio::test]
+async fn counts_the_waivers_in_force_and_ended_across_every_page() {
+    let install = install().await;
+    install.many_in_force(52).await;
+    let in_force = install.listed(Some(install.author)).await;
+    install.revoked(&in_force[0]).await;
+
+    let register = install.register(Some(install.author)).await;
+
+    let counted = |count: &str| register[count].as_i64().expect("a count");
+    assert!(counted("inForceCount") >= 51 && counted("endedCount") >= 1);
+}
+
+#[tokio::test]
+async fn refuses_a_page_of_waivers_it_never_offered() {
+    let install = install().await;
+
+    let (status, body) = install
+        .send(
+            Method::GET,
+            "/api/waivers?after=elsewhere",
+            Some(install.author),
+            None,
+        )
+        .await;
+
+    assert_eq!(
+        (status, body["type"].clone()),
+        (
+            StatusCode::BAD_REQUEST,
+            json!("urn:vauban:problem:not-a-page")
+        )
+    );
 }
 
 #[tokio::test]
@@ -552,7 +695,7 @@ async fn revokes_a_waiver_as_offered_and_keeps_it_registered_as_revoked() {
 
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(
-        install.listed(Some(install.author)).await[0]["standing"],
+        install.listed_ended(Some(install.author)).await[0]["standing"],
         "revoked"
     );
 }

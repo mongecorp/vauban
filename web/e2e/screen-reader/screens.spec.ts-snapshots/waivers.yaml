@@ -46,49 +46,22 @@
 - paragraph: Standalone · advisory set <n>
 - main:
   - heading "Waivers" [level=1]
-  - paragraph: The exceptions in force, those about to expire, and those that have ended.
-  - region "Expiring within <n> days":
-    - heading "Expiring within <n> days" [level=2]
-    - list:
-      - listitem: None expires within <n> days.
-  - region "In force":
-    - heading "In force" [level=2]
-    - list:
-      - listitem: No other waiver is in force.
-  - region "Grant a waiver":
-    - heading "Grant a waiver" [level=2]
-    - group:
-      - text: Repository (required)
-      - combobox "Repository (required)":
-        - option "journeys/jordan"
-        - option "journeys/waivers"
-    - group:
-      - text: Advisory (required)
-      - textbox "Advisory (required)" [required]
-    - group:
-      - text: Artefact digest (required)
-      - textbox "Artefact digest (required)" [required]
-    - group "What it waives":
-      - text: What it waives
-      - radio "This finding only" [checked]
-      - text: This finding only
-      - radio "Every finding of this advisory in the artefact"
-      - text: Every finding of this advisory in the artefact
-    - group:
-      - text: Component purl (required)
-      - textbox "Component purl (required)" [required]
-    - group:
-      - text: Justification (required)
-      - textbox "Justification (required)" [required]
-      - paragraph: Recorded in the audit trail and shown to whoever is refused.
-    - group:
-      - text: Expires on (required)
-      - textbox "Expires on (required)" [required]: <moment>
-      - paragraph: It ends at <n>:<n> UTC on that day, <moment> at the latest. If the finding is still there, the refusal returns.
-    - status
-    - button "Review"
-  - region "Ended":
-    - heading "Ended" [level=2]
-    - list:
-      - listitem: No waiver has ended.
+  - paragraph: The exceptions in force, the next to expire first, and those that have ended.
+  - button "Grant a waiver"
+  - tablist "Waivers by standing":
+    - tab "In force (<n>)" [selected]
+    - tab "Ended (<n>)"
+  - tabpanel "In force (<n>)":
+    - region "Waivers in force":
+      - table:
+        - rowgroup:
+          - row "Advisory What it waives Why Expires Actions":
+            - columnheader "Advisory"
+            - columnheader "What it waives"
+            - columnheader "Why"
+            - columnheader "Expires"
+            - columnheader "Actions"
+        - rowgroup:
+          - row "No waiver is in force.":
+            - cell "No waiver is in force."
 - region "Notifications alt+T"

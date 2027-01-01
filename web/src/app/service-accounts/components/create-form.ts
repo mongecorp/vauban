@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, output, signal } from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Toasts } from '@core/toasts/toasts';
@@ -66,6 +66,8 @@ export class CreateForm {
   private readonly toasts = inject(Toasts);
   private readonly typed = signal({ name: '' });
 
+  public readonly created = output();
+
   protected readonly refusal = signal<Problem | undefined>(undefined);
 
   public readonly createForm = form(
@@ -81,6 +83,7 @@ export class CreateForm {
           this.refusal.set(created && 'problem' in created ? created.problem : undefined);
           if (created && 'answer' in created) {
             field().reset({ name: '' });
+            this.created.emit();
             this.toasts.done(
               $localize`:@@service-account.created:The service account ${name}:name: is created.`,
             );

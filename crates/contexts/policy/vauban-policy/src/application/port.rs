@@ -338,10 +338,50 @@ pub trait WaiverSet: Send + Sync {
     fn renew(&self) -> impl Future<Output = Result<i64, WaiversError>> + Send;
 }
 
+/// Which waivers of the register are read, and the order they come in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaiverListing {
+    /// The next to expire first.
+    InForce,
+    /// Expired, lapsed or revoked, the last to end first.
+    Ended,
+}
+
+/// A waiver's place in a [`WaiverListing`]: when it expires or ended, then its id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WaiverPlace {
+    pub at: OffsetDateTime,
+    pub id: Uuid,
+}
+
+/// How many waivers each [`WaiverListing`] holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WaiverCounts {
+    pub in_force: i64,
+    pub ended: i64,
+}
+
 /// The waiver register as an auditor reads it: every waiver ever granted.
 pub trait WaiverRegister: Send + Sync {
-    /// The ended ones kept with how they ended, newest first.
-    fn register(&self) -> impl Future<Output = Result<Vec<RegisteredWaiver>, WaiversError>> + Send;
+    /// The authorities waivers were ever granted in, each once.
+    fn authorities(&self) -> impl Future<Output = Result<Vec<Uuid>, WaiversError>> + Send;
+
+    /// At most `limit` waivers of `listing` at `now` granted in `authorities`, past `after` if given.
+    fn page(
+        &self,
+        authorities: &[Uuid],
+        listing: WaiverListing,
+        now: OffsetDateTime,
+        after: Option<WaiverPlace>,
+        limit: i64,
+    ) -> impl Future<Output = Result<Vec<RegisteredWaiver>, WaiversError>> + Send;
+
+    /// How many waivers granted in `authorities` are in force at `now`, and how many have ended.
+    fn counts(
+        &self,
+        authorities: &[Uuid],
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<WaiverCounts, WaiversError>> + Send;
 
     /// The one waiver `id`, as the register keeps it.
     fn registered(
