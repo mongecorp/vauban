@@ -12,6 +12,7 @@ import {
   lucideScale,
   lucideScrollText,
   lucideSettings,
+  lucideShieldAlert,
   lucideTriangleAlert,
 } from '@ng-icons/lucide';
 import { HlmSidebarImports } from '@spartan-ng/helm/sidebar';
@@ -32,6 +33,7 @@ import { GET_STARTED, QUESTIONS, RailEntry, WORKING_SURFACES } from '../../navig
       lucideScale,
       lucideScrollText,
       lucideSettings,
+      lucideShieldAlert,
       lucideTriangleAlert,
     }),
   ],

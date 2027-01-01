@@ -26,6 +26,9 @@
       - link "Findings <n> advisories found":
         - /url: /findings
     - listitem:
+      - link "Advisories":
+        - /url: /advisories
+    - listitem:
       - link "Policies":
         - /url: /policies
     - listitem:

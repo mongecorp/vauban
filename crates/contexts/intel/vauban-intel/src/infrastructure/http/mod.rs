@@ -4,6 +4,7 @@ mod advisory_feeds;
 mod affected;
 mod artefact_findings;
 mod findings_register;
+mod known_advisories;
 
 use utoipa::OpenApi;
 
@@ -20,6 +21,10 @@ pub use findings_register::{
     FINDINGS_REGISTER, FindingsRegisterApi, FindingsRegisterView, FindingsTotalView,
     RegisteredAdvisoryView, findings_register_router,
 };
+pub use known_advisories::{
+    KNOWN_ADVISORIES, KnownAdvisoriesApi, KnownAdvisoriesTotalView, KnownAdvisoriesView,
+    KnownAdvisoryView, known_advisories_router,
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -28,11 +33,13 @@ pub use findings_register::{
         affected::read,
         artefact_findings::read,
         findings_register::read,
-        findings_register::total
+        findings_register::total,
+        known_advisories::read,
+        known_advisories::total
     ),
     tags(
         (name = "advisory-feeds", description = "The advisory feeds the install syncs."),
-        (name = "advisories", description = "What an advisory affects across the install.")
+        (name = "advisories", description = "The advisories kept, and what each affects across the install.")
     )
 )]
 struct IntelDocument;

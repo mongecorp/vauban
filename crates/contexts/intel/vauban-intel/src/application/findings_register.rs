@@ -115,7 +115,7 @@ pub async fn register_total(
     Ok(register.total(&scope, filter).await?)
 }
 
-async fn scope_of(
+pub(super) async fn scope_of(
     access: &impl FindingsAccess,
     authorities: &impl ReadableAuthorities,
     caller: &Caller,

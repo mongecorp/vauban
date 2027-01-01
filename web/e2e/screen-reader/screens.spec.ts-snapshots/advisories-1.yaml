@@ -3,6 +3,9 @@
     - /url: /
   - navigation "Breadcrumb":
     - list:
+      - listitem:
+        - link "Advisories":
+          - /url: /advisories
       - listitem: Advisory set
   - button "Jump to"
   - button "Signed in as operator": operator
@@ -26,6 +29,9 @@
       - link "Findings <n> advisories found":
         - /url: /findings
     - listitem:
+      - link "Advisories":
+        - /url: /advisories
+    - listitem:
       - link "Policies":
         - /url: /policies
     - listitem:
@@ -44,6 +50,9 @@
 - main:
   - heading "Advisory set <n>" [level=1]
   - paragraph: The first advisory set this install committed.
+  - paragraph:
+    - link "See every advisory":
+      - /url: /advisories
   - region "Released artefacts it made non-compliant":
     - heading "Released artefacts it made non-compliant" [level=2]
     - paragraph: No released artefact became non-compliant under it.
