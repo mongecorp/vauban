@@ -1015,12 +1015,16 @@ pub(super) fn unmatched(matching: Matching) -> Option<UnevaluableReason> {
 }
 
 pub(super) fn judged_finding(published: PublishedFinding) -> Finding {
+    let rated = published.scoring.stated().map(Severity::rated);
     Finding {
         advisory: published.advisory,
         component: published.component,
         path: published.path,
-        severity: Severity::as_stated(published.severity.as_deref()),
-        is_severity_stated: published.severity.is_some(),
+        severity: match (&published.severity, rated) {
+            (None, Some(rated)) => rated,
+            (stated, _) => Severity::as_stated(stated.as_deref()),
+        },
+        is_severity_stated: published.severity.is_some() || rated.is_some(),
         is_version_compared: published.is_version_compared,
         scoring: published.scoring,
         fixed_version: published.fixed_version,

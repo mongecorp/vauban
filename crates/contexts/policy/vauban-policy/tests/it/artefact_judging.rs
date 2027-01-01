@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use vauban_intel::contract::Scoring;
+use vauban_intel::contract::{BaseScore, Scoring};
 use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 use time::macros::datetime;
@@ -1038,6 +1038,48 @@ async fn a_finding_whose_feed_states_no_severity_counts_as_critical() {
     };
     let verdict = judged(&judging(&cache, above_high(), vec![unstated])).await;
     assert_eq!(refusing_rule(&verdict), Some("the-rule"));
+}
+
+fn scored_without_a_severity(score: f64) -> PublishedFinding {
+    PublishedFinding {
+        severity: None,
+        scoring: Scoring::read(BaseScore::new(score)),
+        ..critical_finding()
+    }
+}
+
+#[tokio::test]
+async fn a_finding_whose_feed_states_only_a_score_counts_as_the_severity_it_stands_for() {
+    let cache = Cache::default();
+    let scored = scored_without_a_severity(6.9);
+    let verdict = judged(&judging(&cache, above_high(), vec![scored])).await;
+    assert_eq!(verdict, Verdict::Compliant { key: key() });
+}
+
+#[tokio::test]
+async fn a_refusal_for_a_finding_whose_feed_states_only_a_score_says_the_severity_it_stands_for() {
+    let cache = Cache::default();
+    let scored = scored_without_a_severity(7.0);
+    let verdict = judged(&judging(&cache, above_high(), vec![scored])).await;
+    let severity = match &verdict {
+        Verdict::NonCompliant { denial, .. } => denial.severity,
+        _ => None,
+    };
+    assert_eq!(
+        (severity, is_severity_stated(&verdict)),
+        (Some(Severity::High), Some(true))
+    );
+}
+
+#[tokio::test]
+async fn a_severity_a_feed_states_in_words_counts_before_its_score() {
+    let cache = Cache::default();
+    let stated_low = PublishedFinding {
+        severity: Some("LOW".to_owned()),
+        ..scored_without_a_severity(9.8)
+    };
+    let verdict = judged(&judging(&cache, above_high(), vec![stated_low])).await;
+    assert_eq!(verdict, Verdict::Compliant { key: key() });
 }
 
 fn is_severity_stated(verdict: &Verdict) -> Option<bool> {
