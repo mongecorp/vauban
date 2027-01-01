@@ -1,5 +1,5 @@
 # serve and work scaled on what they have to do, over your own values: add it with a second --values.
-# The cluster must serve their metrics first: prometheus-adapter.yaml, beside this file.
+# The cluster must run KEDA first: this chart's README, Autoscaling.
 
 serve:
   autoscaling:
@@ -12,8 +12,10 @@ work:
   autoscaling:
     enabled: true
 
-# What the autoscalers read comes from Prometheus.
+# What they scale on comes from Prometheus, which scrapes Vauban and the kubelets.
 monitoring:
+  # Your Prometheus; this is the Service the Prometheus Operator creates.
+  prometheusUrl: http://prometheus-operated.monitoring.svc:9090
   podMonitor:
     enabled: true
 

@@ -63,6 +63,7 @@ telemetry:
       name: vauban-otlp
 
 monitoring:
+  prometheusUrl: http://prometheus.monitoring:9090
   podMonitor:
     enabled: true
     tokenSecret:

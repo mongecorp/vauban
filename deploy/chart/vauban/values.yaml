@@ -32,22 +32,18 @@ serve:
   # layer over a slow client, about 2 GiB at 10 Mbit/s, not to an API call.
   terminationGracePeriodSeconds: 1800
   # Recommended (this chart's README, Autoscaling). Scales serve out on the memory it uses and on the
-  # bytes it sends, never on CPU: every blob goes through it. The cluster's custom metrics API must
-  # serve both, per pod: examples/prometheus-adapter.yaml has the rules. Scales in by one pod every
-  # ten minutes, as a stopping serve keeps its connections to PostgreSQL until its downloads end.
+  # bytes it sends, never on CPU: every blob goes through it. Needs KEDA in the cluster, and the
+  # kubelets' cAdvisor metrics in monitoring.prometheusUrl. Scales in by one pod every ten minutes,
+  # as a stopping serve keeps its connections to PostgreSQL until its downloads end.
   autoscaling:
     enabled: false
     minReplicas: 2
     maxReplicas: 3
-    memoryMetric:
-      name: container_memory_rss
-      # Bytes each pod uses on average, above which another replica is added. Empty: half of
-      # resources.limits.memory, so that as much is free as is used, one pod's worth of two.
-      averageValue: ""
-    networkMetric:
-      name: container_network_transmit_bytes_per_second
-      # Bytes per second per pod above which another replica is added.
-      averageValue: 100M
+    # Memory each pod uses on average, such as 300Mi, above which another replica is added. Empty:
+    # half of resources.limits.memory, so that as much is free as is used, one pod's worth of two.
+    memoryPerReplica: ""
+    # Bytes each pod sends per second on average, above which another replica is added.
+    bytesSentPerSecondPerReplica: 100M
   # How long a web session lives, read by serve to end it and by maintain to purge it. Unset:
   # eight hours unused, seven days at most.
   session:
@@ -243,6 +239,9 @@ outbound:
 # What Prometheus scrapes and alerts on; both need the Prometheus Operator's CRDs
 # (https://monge.build/vauban/docs/operate/alerts). The maintain alert also needs kube-state-metrics.
 monitoring:
+  # Where KEDA asks for what serve and work scale on: Prometheus, or what answers its queries. Only
+  # autoscaling needs it.
+  prometheusUrl: ""
   # A PodMonitor for serve's and work's /metrics.
   podMonitor:
     enabled: false
@@ -263,10 +262,9 @@ work:
   resources:
     requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 1088Mi }
     limits: { memory: 1Gi, ephemeral-storage: 1088Mi }
-  # Recommended (this chart's README, Autoscaling). Scales work on its backlog, never on CPU. Both
-  # metrics are exported by work at /metrics and must be served by the cluster's external metrics
-  # API: examples/prometheus-adapter.yaml has the rules. Every work exports the same backlog: the rule takes the
-  # largest over the pods, never their sum, or work never scales back in.
+  # Recommended (this chart's README, Autoscaling). Scales work on its backlog, never on CPU. Needs
+  # KEDA in the cluster, and work's own /metrics in monitoring.prometheusUrl, labelled with its
+  # namespace.
   autoscaling:
     enabled: false
     minReplicas: 2

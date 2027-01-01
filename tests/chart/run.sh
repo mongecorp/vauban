@@ -143,22 +143,36 @@ expect "serve claims no cache volume without a disk cache" \
 expect "serve outlasts a large layer over a slow client, once it has stopped being sent to" \
   "$serve | .terminationGracePeriodSeconds" 1805
 
-serve_memory='select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-serve") | .spec.metrics[0].pods'
-expect "serve scales out on the memory it uses" "$serve_memory | .metric.name" container_memory_rss
-expect "serve keeps half of its memory free" "$serve_memory | .target.averageValue" 268435456
-expect "and half of a larger limit" "$serve_memory | .target.averageValue" 1073741824 \
-  --set serve.resources.limits.memory=2Gi
-expect "or what an install says" "$serve_memory | .target.averageValue" 300Mi \
-  --set serve.autoscaling.memoryMetric.averageValue=300Mi
+serve_scaling='select(.kind == "ScaledObject" and .metadata.name == "vauban-serve") | .spec'
+work_scaling='select(.kind == "ScaledObject" and .metadata.name == "vauban-work") | .spec'
+trigger() { echo "$1 | .triggers[] | select(.name == \"$2\")"; }
+expect "the autoscaler of serve scales serve" "$serve_scaling | .scaleTargetRef.name" vauban-serve
+expect "KEDA alone writes the autoscalers" 'select(.kind == "HorizontalPodAutoscaler") | .kind' ""
+expect "serve scales out on the memory each pod in place has used lately" \
+  "$(trigger "$serve_scaling" memory) | .metadata.query" \
+  'sum(max by (pod) (max_over_time(container_memory_rss{namespace="registry",pod=~"vauban-serve-.+",container="serve"}[2m]) and container_memory_rss{namespace="registry",pod=~"vauban-serve-.+",container="serve"}))' \
+  --namespace registry
+serve_memory="$(trigger "$serve_scaling" memory) | .metadata.threshold"
+expect "serve keeps half of its memory free" "$serve_memory" 268435456
+expect "and half of a larger limit" "$serve_memory" 1073741824 --set serve.resources.limits.memory=2Gi
+expect "or what an install says" "$serve_memory" 314572800 --set serve.autoscaling.memoryPerReplica=300Mi
 refuses "serve cannot keep half of no limit free" "serve.autoscaling needs serve.resources.limits.memory" \
   --set serve.resources.limits.memory=null
-expect "serve scales out on network I/O" \
-  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-serve") | .spec.metrics[1].pods.metric.name' \
-  container_network_transmit_bytes_per_second
-expect "serve never scales on CPU" \
-  'select(.kind == "HorizontalPodAutoscaler") | .spec.metrics[] | select(.type == "Resource") | .type' ""
+expect "serve scales out on the bytes it sends" "$(trigger "$serve_scaling" bytes-sent) | .metadata.query" \
+  'sum(rate(container_network_transmit_bytes_total{namespace="registry",pod=~"vauban-serve-.+"}[2m]))' \
+  --namespace registry
+expect "at 100 MB a second for each pod" "$(trigger "$serve_scaling" bytes-sent) | .metadata.threshold" 100000000
+expect "nothing scales on CPU, and a value Prometheus doesn't give is never read as nothing to do" \
+  'select(.kind == "ScaledObject") | .spec.triggers[] | select(.type != "prometheus" or .metadata.ignoreNullValues != "false") | .name' ""
+for component in serve work; do
+  other=$([[ $component == serve ]] && echo work || echo serve)
+  refuses "$component cannot scale on what nobody is asked for" "need monitoring.prometheusUrl" \
+    --set monitoring.prometheusUrl= --set "$other.autoscaling.enabled=false"
+done
+expect "without autoscaling an install needs neither KEDA nor Prometheus" 'select(.kind == "ScaledObject") | .kind' "" \
+  --set monitoring.prometheusUrl= --set serve.autoscaling.enabled=false --set work.autoscaling.enabled=false
 expect "serve scales in slowly enough for stopping pods to let their connections go" \
-  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-serve") | .spec.behavior.scaleDown.policies[0].periodSeconds' 600
+  "$serve_scaling | .advanced.horizontalPodAutoscalerConfig.behavior.scaleDown.policies[0].periodSeconds" 600
 expect "the autoscaler alone sets serve's replicas" \
   'select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.replicas' null
 refuses "serve keeps two replicas however quiet it is" "serve.autoscaling.minReplicas must be at least 2" \
@@ -195,18 +209,18 @@ expect "work audits the waivers it lapses as the audit writer" \
 expect "work is not deployed while the registry is off" \
   'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .kind' "" --set registry.enabled=false
 expect "work is not autoscaled while the registry is off" \
-  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-work") | .kind' "" --set registry.enabled=false
+  'select(.kind == "ScaledObject" and .metadata.name == "vauban-work") | .kind' "" --set registry.enabled=false
 expect "work exports its backlog for the autoscaler" "$work | .containers[0].readinessProbe.httpGet.path" /metrics
 expect "work has no outbox to read without a database" \
   'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .kind' "" --set serve.databaseSecret.name= --set registry.enabled=false
-expect "work scales out on the outbox's depth" \
-  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-work") | .spec.metrics[0].external.metric.name' \
-  vauban_outbox_depth
+expect "work scales out on the outbox's depth, which every work exports whole" \
+  "$(trigger "$work_scaling" outbox-depth) | .metadata.query" \
+  'sum(max by (subscriber) (vauban_outbox_depth{namespace="registry"}))' --namespace registry
 expect "work scales out on the age of the oldest undelivered event" \
-  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-work") | .spec.metrics[1].external.metric.name' \
-  vauban_outbox_oldest_age_seconds
-expect "two work keep delivering when one stops, autoscaled too" \
-  'select(.kind == "HorizontalPodAutoscaler" and .metadata.name == "vauban-work") | .spec.minReplicas' 2
+  "$(trigger "$work_scaling" outbox-oldest-age) | .metadata.query" \
+  'max(vauban_outbox_oldest_age_seconds{namespace="registry"})' --namespace registry
+expect "an age is not shared between the pods" "$(trigger "$work_scaling" outbox-oldest-age) | .metricType" Value
+expect "two work keep delivering when one stops, autoscaled too" "$work_scaling | .minReplicaCount" 2
 expect "the autoscaler alone sets work's replicas" \
   'select(.kind == "Deployment" and .metadata.name == "vauban-work") | .spec.replicas' null
 
@@ -439,16 +453,12 @@ else
 fi
 
 autoscaling="$chart/vauban/examples/autoscaling.yaml"
-adapter="$chart/vauban/examples/prometheus-adapter.yaml"
 if autoscaled=$(helm template vauban "$chart/vauban" --values "$example" --values "$autoscaling" 2>&1); then
-  asked=$(yq -r 'select(.kind == "HorizontalPodAutoscaler") | .spec.metrics[] | .type + " " + (.pods // .external).metric.name' \
-    <<<"$autoscaled" | grep -vxF -- '---' | sort -u)
-  served=$(yq -r '(.rules.custom[] | "Pods " + (.name.as // (.seriesQuery | split("{") | .[0]))),
-    (.rules.external[] | "External " + (.name.as // (.seriesQuery | split("{") | .[0])))' "$adapter" | sort -u)
-  if [[ -n $asked && $asked == "$served" ]]; then
-    echo "ok   the adapter example serves every metric the autoscaling example scales on, and no other"
+  scaled=$(yq -r 'select(.kind == "ScaledObject") | .spec.scaleTargetRef.name' <<<"$autoscaled" | grep -vxF -- '---' | sort | xargs)
+  if [[ $scaled == "vauban-serve vauban-work" ]]; then
+    echo "ok   the autoscaling example scales serve and work of the first install"
   else
-    echo "FAIL the autoscaling example scales on: $asked; the adapter example serves: $served"; failures=$((failures + 1))
+    echo "FAIL the autoscaling example scales '$scaled'"; failures=$((failures + 1))
   fi
 else
   echo "FAIL the autoscaling example did not render over the first install: $autoscaled"; failures=$((failures + 1))

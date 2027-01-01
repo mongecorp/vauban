@@ -123,9 +123,13 @@ capabilities: { drop: [ALL] }
 {{- define "vauban.halfOfServeMemory" -}}
 {{- $limit := dig "limits" "memory" "" .Values.serve.resources }}
 {{- if not $limit }}
-{{- fail "serve.autoscaling needs serve.resources.limits.memory, which it keeps half of free, or serve.autoscaling.memoryMetric.averageValue" }}
+{{- fail "serve.autoscaling needs serve.resources.limits.memory, which it keeps half of free, or serve.autoscaling.memoryPerReplica" }}
 {{- end }}
 {{- div (include "vauban.bytes" $limit | int64) 2 }}
+{{- end }}
+
+{{- define "vauban.prometheusUrl" -}}
+{{- required "serve.autoscaling and work.autoscaling need monitoring.prometheusUrl, which KEDA asks for what they scale on" .Values.monitoring.prometheusUrl | quote }}
 {{- end }}
 
 {{- /* The host people reach Vauban at, through whichever edge the chart routes. */}}
