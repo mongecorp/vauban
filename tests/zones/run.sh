@@ -1,22 +1,25 @@
 #!/usr/bin/env bash
-# An upgrade from a release to this tree, then the loss of a whole zone, under load, on this machine: a kind
-# cluster whose three workers stand for three zones. PostgreSQL and Garage stay in zone-a, which is never lost.
-# Usage: run.sh [old]   the commit installed first, v1.0.0-rc.1 by default
+# An upgrade from a release to this tree, its rollback, the upgrade again, a node drained and a setting changed, then
+# the loss of a whole zone, each under load, on this machine: a kind cluster whose three workers stand for three zones.
+# PostgreSQL and Garage stay in zone-a, which is never lost.
+# Usage: run.sh [old]   the commit installed first, the last release by default
 #   DELAY_MS=2    added to every packet leaving a zone; 0 by default
-#   LOSS=420      seconds the zone stays lost; its pods are replaced elsewhere after 300 s
+#   LOSS=420      seconds the zone stays lost; its pods are replaced elsewhere after 300 s; 0 loses none
 #   BUILD=false   the images are already here, as vauban.local/mongecorp/{vauban,vauban-web}:1.0.0-{old,new}
 #   KEEP=true     leaves the cluster up at the end
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/../.."
-old=${1:-v1.0.0-rc.1}
+source scripts/release/common.sh
+old=${1:-$(last_released)}
+[[ -n "$old" ]] || { echo "no release to upgrade from: fetch the tags, or name a commit" >&2; exit 1; }
 cache=${ZONES_CACHE:-$HOME/.cache/vauban-zones}
 work=$cache/run
 registry=vauban.local/mongecorp
 base=http://127.0.0.1:18080 web=http://127.0.0.1:18081
 cluster=zones
-delay_ms=${DELAY_MS:-0} loss_seconds=${LOSS:-420} upgrade_seconds=240
+delay_ms=${DELAY_MS:-0} loss_seconds=${LOSS:-420}
 for tool in docker kind kubectl helm jq python3 curl openssl git just; do
   command -v "$tool" >/dev/null || { echo "$tool is needed, and is not installed" >&2; exit 1; }
 done
@@ -305,6 +308,8 @@ while true; do
       jq '[.items[].endpoints[]? | select(.conditions.ready == true)] | length')
     echo "$(date +%s) $(date -u +%H:%M:%S) $component $ready"
   done
+  echo "$(date +%s) $(date -u +%H:%M:%S) restarts $(k get pods -l app.kubernetes.io/name=vauban -o json |
+    jq '[.items[].status.containerStatuses[]?.restartCount] | add // 0')"
   sleep 1
 done > "$work/endpoints.log" 2>/dev/null & background+=($!)
 while true; do
@@ -322,28 +327,75 @@ fewest() {  # fewest <component> <from epoch> <to epoch>: the fewest pods the Se
   awk -v c="$1" -v from="$2" -v to="$3" '$3 == c && $1 >= from && $1 <= to { if (low == "" || $4 < low) low = $4 } END { print low }' "$work/endpoints.log"
 }
 
-step "the upgrade, by Helm, under $upgrade_seconds s of load"
-leg_start=$(date +%s)
-python3 "$here/load.py" "$base" rehearsal/first v1 "$upgrade_seconds" > "$work/load-upgrade.log" 2>&1 & load=$!
-sleep 60
-started=$SECONDS
-moment "upgrade starts"
-install new > "$work/helm-upgrade.log" 2>&1 || { k get pods -o wide; k logs job/vauban-migrate --tail=40 || true; fail "the upgrade: $(tail -3 "$work/helm-upgrade.log")"; }
-moment "upgrade done"
-result "upgrade: done in $((SECONDS - started)) s, $(k exec deployment/vauban-serve -- vauban --version)"
+most_restarts() {  # most_restarts <from epoch> <to epoch>: the most restarts seen at once
+  awk -v from="$1" -v to="$2" '$3 == "restarts" && $1 >= from && $1 <= to && $4 > most { most = $4 } END { print most + 0 }' "$work/endpoints.log"
+}
+parked() { sql 'SELECT count(*) FROM vauban.outbox_delivery WHERE parked_at IS NOT NULL'; }
+waiting() { sql 'SELECT count(*) FROM vauban.outbox_delivery WHERE delivered_at IS NULL AND parked_at IS NULL'; }
+stopping() { k get pods -l app.kubernetes.io/name=vauban -o json | jq '[.items[] | select(.metadata.deletionTimestamp)] | length'; }
+start_load() {  # start_load <leg>
+  rm -f "$work/stop"
+  python3 "$here/load.py" "$base" rehearsal/first v1 "$work/stop" "$work/pushed" > "$work/load-$1.log" 2>&1 & load=$!
+  background+=("$load")
+}
+finish() {
+  step "the end"
+  for pid in "${background[@]}"; do kill "$pid" 2>/dev/null || true; done
+  for name in api token health web; do
+    result "probe $name: $(wc -l < "$work/probe-$name.all" | tr -d ' ') asked in all, slowest $(cut -d' ' -f2 "$work/probe-$name.all" | sort -n | tail -1)"
+  done
+  result "outbox: $(sql 'SELECT count(*) FROM vauban.outbox') events kept, $(parked) deliveries parked"
+  result "memory held by the cluster's four containers: at most $(sort -k2 -n "$work/memory.log" | tail -1 | cut -d' ' -f2) MiB"
+  k get pods -o wide
+  [[ "${KEEP:-}" == true ]] || kind delete cluster --name "$cluster" >/dev/null 2>&1
+  ((${#failed_legs[@]} == 0)) || fail "$(IFS=,; echo "${failed_legs[*]}")"
+  result "PASS: nothing lost by an upgrade, a rollback, a drain or a setting"
+}
+
+failed_legs=()
+leg() {  # leg <name> <command…>: the command under load, until the pods it replaced are gone
+  local name=$1 leg_start leg_end started lost=0 missed restarts held; shift
+  step "$name, under load"
+  leg_start=$(date +%s)
+  start_load "$name"
+  sleep 15
+  started=$SECONDS
+  moment "$name starts"
+  "$@" > "$work/$name.log" 2>&1 || { k get pods -o wide; k logs job/vauban-migrate --tail=40 || true; fail "$name: $(tail -3 "$work/$name.log")"; }
+  moment "$name done"
+  result "$name: done in $((SECONDS - started)) s, $(k exec deployment/vauban-serve -- vauban --version)"
+  for _ in $(seq 90); do (($(stopping) == 0)) && break; sleep 2; done
+  (($(stopping) == 0)) || { result "$name: a pod still stops after $((SECONDS - started)) s"; lost=1; }
+  sleep 10
+  touch "$work/stop"
+  wait "$load" || lost=1
+  leg_end=$(date +%s)
+  result "$name, load: $(tr '\n' ' ' < "$work/load-$name.log")"
+  for probed in api token health web; do
+    missed=$(failed_between "$probed" "$leg_start" "$leg_end")
+    [[ "$missed" == 0 ]] || { result "$name, probe $probed: not answered 200: $missed"; lost=1; }
+  done
+  for _ in $(seq 60); do (($(waiting) == 0)) && break; sleep 2; done
+  (($(waiting) == 0)) || { result "$name: $(waiting) deliveries still wait two minutes after the load"; lost=1; }
+  restarts=$(most_restarts "$leg_start" "$leg_end") held=$(parked)
+  result "$name: $restarts restarts, $held deliveries parked; pods sent to at the fewest: serve $(fewest serve "$leg_start" "$leg_end"), web $(fewest web "$leg_start" "$leg_end")"
+  ((restarts == 0 && held == 0)) || lost=1
+  result "placement after $name: $(placement)"
+  if ((lost)); then failed_legs+=("$name lost something"); result "$name: FAIL"; else result "$name: PASS, nothing lost"; fi
+}
+
+leg upgrade install new
 result "migrations applied: $(sql 'SELECT count(*) FROM vauban._sqlx_migrations' 2>/dev/null || sql 'SELECT count(*) FROM _sqlx_migrations')"
-result "placement after upgrade: $(placement)"
-upgraded=0; wait "$load" || upgraded=$?
-leg_end=$(date +%s)
-result "upgrade, pulls: $(tr '\n' ' ' < "$work/load-upgrade.log")"
-upgrade_failed=0
-for name in api token health web; do
-  missed=$(failed_between "$name" "$leg_start" "$leg_end")
-  result "upgrade, probe $name: not answered 200: $missed"
-  [[ "$missed" == 0 ]] || upgrade_failed=1
-done
-result "upgrade, pods sent to at the fewest: serve $(fewest serve "$leg_start" "$leg_end"), web $(fewest web "$leg_start" "$leg_end")"
-if ((upgraded == 0 && upgrade_failed == 0)); then result "upgrade: PASS, nothing lost"; else result "upgrade: FAIL"; fi
+leg rollback helm rollback vauban --namespace vauban --wait --timeout 15m
+# Away from the node of PostgreSQL and Garage, which can't be drained.
+kubectl cordon "$cluster-worker" >/dev/null
+leg upgrade-again install new
+kubectl uncordon "$cluster-worker" >/dev/null
+drained=$(k get pods -l app.kubernetes.io/component=serve -o json | jq -r '.items[0].spec.nodeName')
+leg drain kubectl drain "$drained" --ignore-daemonsets --delete-emptydir-data --timeout=10m
+kubectl uncordon "$drained" >/dev/null
+leg setting install new --set registry.cacheMemorySize=33554432
+((loss_seconds > 0)) || { finish; exit; }
 
 step "a zone lost for $loss_seconds s, under load"
 lost_node=$(k get pods -l app.kubernetes.io/component=serve -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null) | .spec.nodeName]
@@ -352,7 +404,7 @@ lost_node=$(k get pods -l app.kubernetes.io/component=serve -o json | jq -r '[.i
 lost_zone=$(kubectl get node "$lost_node" -o json | jq -r '.metadata.labels["topology.kubernetes.io/zone"]')
 held=$(k get pods -l app.kubernetes.io/name=vauban --field-selector "spec.nodeName=$lost_node" -o json |
   jq -r '[.items[] | .metadata.labels["app.kubernetes.io/component"]] | sort | join(" ")')
-python3 "$here/load.py" "$base" rehearsal/first v1 "$((loss_seconds + 120))" > "$work/load-loss.log" 2>&1 & load=$!
+start_load loss
 sleep 30
 lost_at=$(date +%s)
 moment "$lost_zone lost"
@@ -375,23 +427,15 @@ result "placement while the zone is lost: $(placement)"
 docker unpause "$lost_node" >/dev/null
 returned_at=$(date +%s)
 moment "$lost_zone back"
+sleep 90
+touch "$work/stop"
 wait "$load" || true
 loss_end=$(date +%s)
-result "zone lost, pulls: $(tr '\n' ' ' < "$work/load-loss.log")"
+result "zone lost, load: $(tr '\n' ' ' < "$work/load-loss.log")"
 for name in api token health web; do
   result "zone lost, probe $name: not answered 200: $(failed_between "$name" "$lost_at" "$returned_at") while lost; $(failed_between "$name" "$returned_at" "$loss_end") after its return"
 done
 result "zone lost, pods sent to at the fewest: serve $(fewest serve "$lost_at" "$loss_end"), web $(fewest web "$lost_at" "$loss_end")"
 result "placement after the zone's return: $(placement)"
 
-step "the end"
-for pid in "${background[@]}"; do kill "$pid" 2>/dev/null || true; done
-for name in api token health web; do
-  result "probe $name: $(wc -l < "$work/probe-$name.all" | tr -d ' ') asked in all, slowest $(cut -d' ' -f2 "$work/probe-$name.all" | sort -n | tail -1)"
-done
-result "outbox: $(sql 'SELECT count(*) FROM vauban.outbox') events kept, $(sql 'SELECT count(*) FROM vauban.outbox_delivery WHERE parked_at IS NOT NULL') deliveries parked"
-result "memory held by the cluster's four containers: at most $(sort -k2 -n "$work/memory.log" | tail -1 | cut -d' ' -f2) MiB"
-k get pods -o wide
-[[ "${KEEP:-}" == true ]] || kind delete cluster --name "$cluster" >/dev/null 2>&1
-((upgraded == 0 && upgrade_failed == 0)) || fail "the upgrade lost requests"
-result "PASS for the upgrade; the zone's loss is a measure, read above"
+finish
