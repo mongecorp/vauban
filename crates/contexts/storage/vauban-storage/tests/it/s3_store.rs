@@ -122,3 +122,17 @@ async fn counts_a_request_nothing_answers_as_failed() {
     };
     assert_eq!(counted_reads(silent).await, (1.0, 1.0));
 }
+
+#[tokio::test]
+async fn requests_storing_one_large_blob_at_once_all_find_it_stored() {
+    let (digest, content) = support::blob(20 * 1024 * 1024);
+    let store = S3BlobStore::connect(settings());
+    let put = || store.put(&digest, content.as_slice());
+
+    let stored = tokio::join!(put(), put(), put(), put(), put(), put());
+
+    assert!(
+        matches!(stored, (Ok(_), Ok(_), Ok(_), Ok(_), Ok(_), Ok(_))),
+        "{stored:?}"
+    );
+}
