@@ -52,14 +52,14 @@
   - paragraph: What finishes your sign-in after the password, and the recovery codes for when you lose it.
   - region "Authenticator apps":
     - heading "Authenticator apps" [level=2]
+    - button "Add an authenticator app"
     - list:
       - listitem: No authenticator app enrolled.
-    - button "Add an authenticator app"
   - region "Passkeys":
     - heading "Passkeys" [level=2]
+    - button "Add a passkey"
     - list:
       - listitem: No passkey enrolled.
-    - button "Add a passkey"
   - region "Recovery codes":
     - heading "Recovery codes" [level=2]
     - paragraph: <n> of <n> left

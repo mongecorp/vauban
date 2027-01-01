@@ -13,6 +13,8 @@ import {
 import { form, FormField, FormRoot, pattern, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Toasts } from '@core/toasts/toasts';
+import { FitsTheWindow } from '@shared/dialog-fit';
+import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -32,6 +34,8 @@ const WRONG_CODE = 'urn:vauban:problem:totp-code-wrong';
 @Component({
   selector: 'vb-totp-enrolment',
   imports: [
+    FitsTheWindow,
+    HlmDialogImports,
     FirstCodeField,
     FormRoot,
     FormField,
@@ -41,64 +45,78 @@ const WRONG_CODE = 'urn:vauban:problem:totp-code-wrong';
     Refusal,
     Sending,
   ],
+  host: { class: 'contents' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <button
+      #addApp
+      hlmBtn
+      variant="outline"
+      size="sm"
+      type="button"
+      [vbSending]="isWaiting()"
+      (click)="begin()"
+      i18n
+    >
+      Add an authenticator app
+    </button>
     @if (awaiting(); as awaiting) {
-      <div class="flex flex-col gap-3 border-b pb-5 text-sm">
-        <p i18n>
-          Add this setup key to your authenticator app, then name it and type the code it shows.
-        </p>
-        <p i18n>
-          Setup key:
-          <code class="font-mono break-all">{{ awaiting.secret }}</code>
-        </p>
-        <p i18n>
-          Or the address the app reads:
-          <code class="font-mono break-all">{{ awaiting.uri }}</code>
-        </p>
-        <form [formRoot]="totpForm" class="flex flex-col gap-3">
-          <hlm-field>
-            <label hlmFieldLabel for="totp-name" i18n
-              >Name of the authenticator app (required)</label
-            >
-            <input #name hlmInput type="text" id="totp-name" [formField]="totpForm.name" />
-            @if (totpForm.name().touched()) {
-              @for (error of totpForm.name().errors(); track error) {
-                <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
-              }
+      <hlm-dialog [state]="'open'" (closed)="cancel()">
+        <ng-template hlmDialogPortal>
+          <hlm-dialog-content [showCloseButton]="false" vbFitsTheWindow>
+            <hlm-dialog-header>
+              <h2 hlmDialogTitle i18n>Add an authenticator app</h2>
+            </hlm-dialog-header>
+            <div class="flex flex-col gap-3 text-sm">
+              <p i18n>
+                Add this setup key to your authenticator app, then name it and type the code it
+                shows.
+              </p>
+              <p i18n>
+                Setup key:
+                <code class="font-mono break-all">{{ awaiting.secret }}</code>
+              </p>
+              <p i18n>
+                Or the address the app reads:
+                <code class="font-mono break-all">{{ awaiting.uri }}</code>
+              </p>
+              <form [formRoot]="totpForm" class="flex flex-col gap-3">
+                <hlm-field>
+                  <label hlmFieldLabel for="totp-name" i18n
+                    >Name of the authenticator app (required)</label
+                  >
+                  <input hlmInput type="text" id="totp-name" [formField]="totpForm.name" />
+                  @if (totpForm.name().touched()) {
+                    @for (error of totpForm.name().errors(); track error) {
+                      <hlm-field-error [validator]="error.kind">{{
+                        error.message
+                      }}</hlm-field-error>
+                    }
+                  }
+                </hlm-field>
+                <vb-first-code-field
+                  [fieldId]="'totp-code'"
+                  [code]="totpForm.code"
+                  [refusal]="codeRefusal()"
+                />
+                <div class="flex gap-2">
+                  <button hlmBtn size="sm" type="submit" [vbSending]="totpForm().submitting()">
+                    {{ confirmSaid(totpForm().submitting()) }}
+                  </button>
+                  <button hlmBtn variant="ghost" size="sm" type="button" (click)="cancel()" i18n>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </div>
+            @if (otherRefusal(); as refusal) {
+              <vb-refusal [problem]="refusal" />
             }
-          </hlm-field>
-          <vb-first-code-field
-            [fieldId]="'totp-code'"
-            [code]="totpForm.code"
-            [refusal]="codeRefusal()"
-          />
-          <div class="flex gap-2">
-            <button hlmBtn size="sm" type="submit" [vbSending]="totpForm().submitting()">
-              {{ confirmSaid(totpForm().submitting()) }}
-            </button>
-            <button hlmBtn variant="ghost" size="sm" type="button" (click)="cancel()" i18n>
-              Cancel
-            </button>
-          </div>
-        </form>
-      </div>
-    } @else {
-      <button
-        #addApp
-        hlmBtn
-        variant="outline"
-        size="sm"
-        type="button"
-        [vbSending]="isWaiting()"
-        (click)="begin()"
-        i18n
-      >
-        Add an authenticator app
-      </button>
-    }
-    @if (otherRefusal(); as refusal) {
-      <vb-refusal class="mt-2 block" [problem]="refusal" />
+          </hlm-dialog-content>
+        </ng-template>
+      </hlm-dialog>
+    } @else if (otherRefusal(); as refusal) {
+      <vb-refusal class="basis-full" [problem]="refusal" />
     }
   `,
 })
@@ -106,7 +124,6 @@ export class TotpEnrolment {
   private readonly own = inject(OwnFactors);
   private readonly injector = inject(Injector);
   private readonly toasts = inject(Toasts);
-  private readonly name = viewChild<ElementRef<HTMLInputElement>>('name');
   private readonly addApp = viewChild<ElementRef<HTMLButtonElement>>('addApp');
 
   public readonly offered = input.required<Affordance>();
@@ -164,7 +181,6 @@ export class TotpEnrolment {
     this.refusal.set('problem' in begun ? begun.problem : undefined);
     if ('answer' in begun) {
       this.awaiting.set(begun.answer);
-      afterNextRender(() => this.name()?.nativeElement.focus(), { injector: this.injector });
     }
   }
 
