@@ -106,8 +106,8 @@ test('a waiver expiring within seven days is listed as expiring, with its day', 
     { repository: REPOSITORY, advisory: ADVISORY, days: 3 },
     async () => {
       await page.goto('/waivers');
-      await expect(region(page, 'Expiring within 7 days')).toContainText(
-        /expires \d{4}-\d{2}-\d{2}/,
+      await expect(region(page, 'Waivers in force').getByRole('row').nth(1)).toContainText(
+        /\d{4}-\d{2}-\d{2}\s*within 7 days/,
       );
       await expectAccessible(page, 'Waivers, one expiring');
     },
@@ -123,9 +123,10 @@ test('a waiver past its expiry reads expired, then lapsed once maintenance has r
     `UPDATE waiver SET granted_at = now() - interval '2 days', expires_at = now() - interval '1 day' WHERE id = '${id}'`,
   );
   await page.goto('/waivers');
+  await page.getByRole('tab', { name: /^Ended/ }).click();
   await expect(
-    page
-      .getByRole('listitem')
+    region(page, 'Waivers ended')
+      .getByRole('row')
       .filter({ hasText: /expired \d{4}-\d{2}-\d{2}/ })
       .first(),
   ).toBeVisible();
@@ -133,10 +134,11 @@ test('a waiver past its expiry reads expired, then lapsed once maintenance has r
 
   maintained();
   await page.reload();
+  await page.getByRole('tab', { name: /^Ended/ }).click();
   await expect(
-    region(page, 'Ended')
-      .getByRole('listitem')
-      .filter({ hasText: /lapsed \d{4}-\d{2}-\d{2} · kept for audit/ })
+    region(page, 'Waivers ended')
+      .getByRole('row')
+      .filter({ hasText: /lapsed \d{4}-\d{2}-\d{2}/ })
       .first(),
   ).toBeVisible();
   await expectAccessible(page, 'Waivers, one lapsed');
@@ -158,6 +160,7 @@ test('an expiry the server refuses at Grant is said by its field, with no code',
 }) => {
   await signedIn(page);
   await page.goto('/waivers');
+  await page.getByRole('button', { name: 'Grant a waiver' }).click();
   await page.getByLabel('Repository (required)').selectOption(REPOSITORY);
   await page.getByLabel('Advisory (required)').fill(ADVISORY);
   await page.getByLabel('Artefact digest (required)').fill(`sha256:${'1'.repeat(64)}`);
@@ -180,7 +183,10 @@ test('revoking a waiver another tab already revoked is refused over the page', a
   await signedIn(page);
   const id = await granted(page, 30);
   await page.goto('/waivers');
-  const row = region(page, 'In force').getByRole('listitem').filter({ hasText: ADVISORY }).first();
+  const row = region(page, 'Waivers in force')
+    .getByRole('row')
+    .filter({ hasText: ADVISORY })
+    .first();
   await expect(row.getByRole('button', { name: /^Revoke/ })).toBeVisible();
   await page.request.delete(`/api/waivers/${id}`, { headers: SAME_ORIGIN });
   await row.getByRole('button', { name: /^Revoke/ }).click();

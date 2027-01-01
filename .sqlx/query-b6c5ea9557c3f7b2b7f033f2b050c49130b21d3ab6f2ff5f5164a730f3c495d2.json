@@ -1,0 +1,188 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, advisory, records, covers_upstream, scope, artefact, repository, component, authority, justification,\n                    granted_at, expires_at, revoked_at, lapsed_at\n             FROM waiver\n             WHERE authority = ANY($1)\n               AND (revoked_at IS NOT NULL OR lapsed_at IS NOT NULL OR expires_at <= $2)\n               AND ($3::timestamptz IS NULL\n                    OR (coalesce(revoked_at, lapsed_at, expires_at), id) < ($3, $4::uuid))\n             ORDER BY coalesce(revoked_at, lapsed_at, expires_at) DESC, id DESC\n             LIMIT $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "advisory",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "advisory"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "records",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "records"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "covers_upstream",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "covers_upstream"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "scope",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "scope"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "artefact",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "artefact"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "repository",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "repository"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "component",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "component"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "authority",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "authority"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "justification",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "justification"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "granted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "granted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "revoked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "revoked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "lapsed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "lapsed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Timestamptz",
+        "Timestamptz",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "b6c5ea9557c3f7b2b7f033f2b050c49130b21d3ab6f2ff5f5164a730f3c495d2"
+}

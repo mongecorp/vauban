@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) FILTER (WHERE is_in_force) AS \"in_force!\",\n                      count(*) FILTER (WHERE NOT is_in_force) AS \"ended!\"\n             FROM (SELECT revoked_at IS NULL AND lapsed_at IS NULL AND expires_at > $2 AS is_in_force\n                   FROM waiver WHERE authority = ANY($1)) AS kept",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "in_force!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "ended!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "cf950a317c4a283c72e9116679abd11a022a737011603f94e92b304b609a30a8"
+}

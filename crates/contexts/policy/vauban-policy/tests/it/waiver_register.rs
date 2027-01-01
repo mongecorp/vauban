@@ -4,7 +4,7 @@ use time::{Duration, OffsetDateTime};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 use vauban_identity_contract::PrincipalId;
-use vauban_policy::application::port::{WaiverRegister, Waivers};
+use vauban_policy::application::port::{WaiverCounts, WaiverListing, WaiverRegister, Waivers};
 use vauban_policy::contract::ExpiringWaivers;
 use vauban_policy::domain::{RegisteredWaiver, Waiver, WaiverEnd, WaiverRequest, WaiverScope};
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
@@ -224,12 +224,7 @@ async fn a_component_waiver_reads_back_with_its_component() {
 }
 
 async fn registered(waivers: &PostgresWaivers, waiver: &Waiver) -> Option<RegisteredWaiver> {
-    waivers
-        .register()
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|registered| registered.waiver.id == waiver.id)
+    waivers.registered(waiver.id).await.unwrap()
 }
 
 #[tokio::test]
@@ -393,4 +388,63 @@ async fn reads_the_waivers_in_force_with_the_version_of_the_set_they_make() {
     let (version, live) = waivers.current(NOW).await.unwrap();
 
     assert!(version >= granted_as && live.contains(&waiver));
+}
+
+/// Keeps waivers of one authority of their own: one in force, one past its expiry, one revoked.
+async fn one_of_each(waivers: &PostgresWaivers) -> (Uuid, [Uuid; 3]) {
+    let authority = Uuid::now_v7();
+    let kept = [
+        NOW + Duration::days(7),
+        NOW - Duration::hours(1),
+        NOW + Duration::days(9),
+    ]
+    .map(|expires_at| Waiver {
+        authority,
+        ..granted_at_until(NOW, expires_at)
+    });
+    for waiver in &kept {
+        waivers.keep(waiver, alice()).await.unwrap();
+    }
+    waivers.revoke(kept[2].id, alice(), NOW).await.unwrap();
+    (authority, kept.map(|waiver| waiver.id))
+}
+
+async fn listed(waivers: &PostgresWaivers, authority: Uuid, listing: WaiverListing) -> Vec<Uuid> {
+    waivers
+        .page(&[authority], listing, NOW, None, 10)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|kept| kept.waiver.id)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_waiver_past_its_expiry_is_listed_with_the_ended_before_it_lapses() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let waivers = waivers().await;
+    let (authority, [in_force, expired, revoked]) = one_of_each(&waivers).await;
+
+    assert_eq!(
+        (
+            listed(&waivers, authority, WaiverListing::InForce).await,
+            listed(&waivers, authority, WaiverListing::Ended).await
+        ),
+        (vec![in_force], vec![revoked, expired])
+    );
+}
+
+#[tokio::test]
+async fn counts_the_waivers_in_force_and_those_ended_in_the_repositories_asked_about() {
+    let _turn = THE_WAIVER_SET.lock().await;
+    let waivers = waivers().await;
+    let (authority, _) = one_of_each(&waivers).await;
+
+    assert_eq!(
+        waivers.counts(&[authority], NOW).await.unwrap(),
+        WaiverCounts {
+            in_force: 1,
+            ended: 2
+        }
+    );
 }
