@@ -11,10 +11,11 @@ test('an administrator invites a person, copies the link once, and withdraws the
   await page.goto('/settings/principals');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Principals');
 
+  await page.getByRole('button', { name: 'Invite a person' }).click();
   await page.getByLabel('Name of the person to invite').fill(name);
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   const issued = page.getByText(`The link for ${name} — shown once, here, now`);
-  const proof = page.getByRole('dialog');
+  const proof = page.getByRole('dialog', { name: 'Prove it is you' });
   await expect(issued.or(proof)).toBeVisible();
   if (await proof.isVisible()) {
     await proof.getByLabel('Your password (required)').fill(PASSWORD);
@@ -25,6 +26,7 @@ test('an administrator invites a person, copies the link once, and withdraws the
   await expect(page.getByText(/http:\/\/localhost:4200\/join#/)).toBeVisible();
   await page.mouse.move(0, 0);
   expect(await accessibilityViolations(page), 'AXE violations on Principals').toEqual([]);
+  await page.getByRole('tab', { name: /^Invitations/ }).click();
   await page.getByRole('button', { name: `Withdraw the invitation for ${name}…` }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Withdraw' }).click();
   await expect(
@@ -41,10 +43,11 @@ test('a person invited joins by the link, choosing a password, and is signed in'
 }) => {
   const name = `joiner-${Date.now()}`;
   await page.goto('/settings/principals');
+  await page.getByRole('button', { name: 'Invite a person' }).click();
   await page.getByLabel('Name of the person to invite').fill(name);
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   const issued = page.getByText(`The link for ${name} — shown once, here, now`);
-  const proof = page.getByRole('dialog');
+  const proof = page.getByRole('dialog', { name: 'Prove it is you' });
   await expect(issued.or(proof)).toBeVisible();
   if (await proof.isVisible()) {
     await proof.getByLabel('Your password (required)').fill(PASSWORD);
@@ -69,10 +72,11 @@ test('leaving while an invitation link is on screen asks first, and staying keep
 }) => {
   const name = `kept-${Date.now()}`;
   await page.goto('/settings/principals');
+  await page.getByRole('button', { name: 'Invite a person' }).click();
   await page.getByLabel('Name of the person to invite').fill(name);
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   const issued = page.getByText(`The link for ${name} — shown once, here, now`);
-  const proof = page.getByRole('dialog');
+  const proof = page.getByRole('dialog', { name: 'Prove it is you' });
   await expect(issued.or(proof)).toBeVisible();
   if (await proof.isVisible()) {
     await proof.getByLabel('Your password (required)').fill(PASSWORD);
@@ -105,7 +109,7 @@ test('a person handed a reset link sets a new password and is signed out everywh
 }) => {
   const name = `a-reset-${Date.now()}`;
   const confirmedIfAsked = async (shown: ReturnType<typeof page.getByText>) => {
-    const proof = page.getByRole('dialog');
+    const proof = page.getByRole('dialog', { name: 'Prove it is you' });
     await expect(shown.or(proof)).toBeVisible();
     if (await proof.isVisible()) {
       await proof.getByLabel('Your password (required)').fill(PASSWORD);
@@ -113,6 +117,7 @@ test('a person handed a reset link sets a new password and is signed out everywh
     }
   };
   await page.goto('/settings/principals');
+  await page.getByRole('button', { name: 'Invite a person' }).click();
   await page.getByLabel('Name of the person to invite').fill(name);
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   await confirmedIfAsked(page.getByText(`The link for ${name} — shown once, here, now`));

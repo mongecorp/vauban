@@ -14,17 +14,24 @@ import {
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { components } from '@contract';
+import { NgIcon, provideIcons } from '@ng-icons/core';
 import { Change, FreshProof } from '@core/fresh-proof/fresh-proof';
 import { Outcome, Toasts } from '@core/toasts/toasts';
 import { Confirmation } from '@shared/confirmation';
+import { FitsTheWindow } from '@shared/dialog-fit';
 import { keepInAddress } from '@shared/filters-in-address';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
+import { signCross, signKey, signReset, signRestore, signRevoke } from '@shared/signs';
 import { Snippet } from '@shared/snippet';
+import { TableImports } from '@shared/table';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
+import { HlmTabsImports } from '@spartan-ng/helm/tabs';
+import { HlmTooltip } from '@spartan-ng/helm/tooltip';
 import { InstallPrincipals } from './install-principals';
 import {
   accessActionSaid,
@@ -88,6 +95,12 @@ interface AskedChange {
   imports: [
     Page,
     Confirmation,
+    FitsTheWindow,
+    HlmDialogImports,
+    HlmTabsImports,
+    HlmTooltip,
+    NgIcon,
+    TableImports,
     DatePipe,
     FreshProofDialog,
     HlmButtonImports,
@@ -97,15 +110,24 @@ interface AskedChange {
     Refusal,
     Snippet,
   ],
-  providers: [FreshProof, InstallPrincipals],
+  providers: [
+    FreshProof,
+    InstallPrincipals,
+    provideIcons({ signCross, signKey, signReset, signRestore, signRevoke }),
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section vbPage reading class="gap-8">
-      <header class="flex flex-col gap-1">
-        <h1 class="page-title" i18n>Principals</h1>
-        <p class="text-muted-foreground text-sm" i18n>
-          Who joins the install, and how everyone signs in.
-        </p>
+    <section vbPage class="gap-6">
+      <header class="flex flex-wrap items-start justify-between gap-4">
+        <div class="flex flex-1 basis-80 flex-col gap-1">
+          <h1 class="page-title" i18n>Principals</h1>
+          <p class="text-muted-foreground text-sm" i18n>
+            Who joins the install, and how everyone signs in.
+          </p>
+        </div>
+        @if (install.invitations()) {
+          <button hlmBtn type="button" (click)="startInviting()" i18n>Invite a person</button>
+        }
       </header>
       @if (!install.isOffered()) {
         <p class="text-muted-foreground" i18n>There are no principals for you to administer.</p>
@@ -113,295 +135,462 @@ interface AskedChange {
       @if (install.refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />
       }
-      @if (install.invitations(); as invitations) {
-        <section aria-labelledby="invitations" class="flex flex-col gap-3">
-          <h2 #invitationsHeading id="invitations" tabindex="-1" class="section-title" i18n>
-            Invitations
-          </h2>
-          <form class="flex flex-wrap items-end gap-3" (submit)="invite($event)">
-            <div class="flex flex-col gap-1">
-              <label hlmLabel for="invitee" i18n>Name of the person to invite</label>
-              <input hlmInput id="invitee" type="text" autocomplete="off" #invitee />
-            </div>
-            <button hlmBtn type="submit" i18n>Invite</button>
-          </form>
-          @if (inviteRefusal(); as refusal) {
-            <vb-refusal [problem]="refusal" />
-          }
-          @if (install.issued(); as issued) {
-            <div class="flex flex-col gap-2 shown-once p-4" [vbKeepsSecret]="leavingQuestion()">
-              <p class="font-medium" i18n>The link for {{ issued.name }} — shown once, here, now</p>
-              <vb-snippet
-                #invitationLink
-                [text]="issued.link ?? issued.secret"
-                [names]="said.invitationLink(issued.name)"
-              />
-              <p class="text-muted-foreground text-sm" i18n>
-                Leaving this page loses it, and the page asks before you leave.
-              </p>
-            </div>
-          }
-          <ul class="ruled divide-y border-b">
-            @for (invitation of invitations.invitations; track invitation.name) {
-              <li class="flex items-center justify-between gap-3 py-3 text-sm">
-                <span>{{ invitation.name }}</span>
-                <button
-                  #invitationWithdrawal
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  [attr.aria-label]="said.withdraw(invitation.name)"
-                  (click)="askToWithdraw(invitation)"
-                  i18n
-                >
-                  Withdraw…
-                </button>
-              </li>
-            } @empty {
-              <li class="text-muted-foreground py-3 text-sm" i18n>No invitation is pending.</li>
-            }
-          </ul>
-        </section>
+      @if (install.issued(); as issued) {
+        <div class="flex flex-col gap-2 shown-once p-4" [vbKeepsSecret]="leavingQuestion()">
+          <p class="font-medium" i18n>The link for {{ issued.name }} — shown once, here, now</p>
+          <vb-snippet
+            #invitationLink
+            [text]="issued.link ?? issued.secret"
+            [names]="said.invitationLink(issued.name)"
+          />
+          <p class="text-muted-foreground text-sm" i18n>
+            Leaving this page loses it, and the page asks before you leave.
+          </p>
+        </div>
       }
-      @if (install.resetLinks(); as resetLinks) {
-        <section aria-labelledby="password-resets" class="flex flex-col gap-3">
-          <h2 #resetsHeading id="password-resets" tabindex="-1" class="section-title" i18n>
-            Password resets
-          </h2>
-          @if (install.issuedReset(); as issued) {
-            <div class="flex flex-col gap-2 shown-once p-4" [vbKeepsSecret]="leavingQuestion()">
-              <p class="font-medium" i18n>
-                The reset link for {{ issued.name }} — shown once, here, now
-              </p>
-              <vb-snippet
-                #resetLink
-                [text]="issued.link ?? issued.secret"
-                [names]="said.resetLink(issued.name)"
-              />
-              <p class="text-muted-foreground text-sm" i18n>
-                It works once, until
-                {{ issued.expiresAt * 1000 | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC. Hand it to
-                {{ issued.name }} yourself: Vauban sends no mail. Using it signs
-                {{ issued.name }} out everywhere else; their second factors stay.
-              </p>
-              @if (install.isRestoringLink()) {
-                <p class="text-muted-foreground text-sm" i18n>
-                  The API tokens they had stay revoked.
-                </p>
-              } @else {
-                <p class="text-muted-foreground text-sm" i18n>
-                  Their API tokens keep working. Revoke them if the account may have been misused.
-                </p>
-              }
-            </div>
+      @if (install.issuedReset(); as issued) {
+        <div class="flex flex-col gap-2 shown-once p-4" [vbKeepsSecret]="leavingQuestion()">
+          <p class="font-medium" i18n>
+            The reset link for {{ issued.name }} — shown once, here, now
+          </p>
+          <vb-snippet
+            #resetLink
+            [text]="issued.link ?? issued.secret"
+            [names]="said.resetLink(issued.name)"
+          />
+          <p class="text-muted-foreground text-sm" i18n>
+            It works once, until
+            {{ issued.expiresAt * 1000 | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC. Hand it to
+            {{ issued.name }} yourself: Vauban sends no mail. Using it signs {{ issued.name }} out
+            everywhere else; their second factors stay.
+          </p>
+          @if (install.isRestoringLink()) {
+            <p class="text-muted-foreground text-sm" i18n>The API tokens they had stay revoked.</p>
+          } @else {
+            <p class="text-muted-foreground text-sm" i18n>
+              Their API tokens keep working. Revoke them if the account may have been misused.
+            </p>
           }
-          <ul class="ruled divide-y border-b">
-            @for (link of resetLinks.resetLinks; track link.name) {
-              <li class="flex items-center justify-between gap-3 py-3 text-sm">
-                <span>{{ link.name }}</span>
-                <button
-                  #resetLinkWithdrawal
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  [attr.aria-label]="said.withdrawResetLink(link.name)"
-                  (click)="askToWithdrawResetLink(link)"
-                  i18n
-                >
-                  Withdraw…
-                </button>
-              </li>
-            } @empty {
-              <li class="text-muted-foreground py-3 text-sm" i18n>No reset link is waiting.</li>
-            }
-          </ul>
-        </section>
+        </div>
       }
-      @if (install.signUp(); as signUp) {
-        <section aria-labelledby="sign-up" class="flex flex-col gap-3">
-          <h2 #signUpHeading id="sign-up" tabindex="-1" class="section-title" i18n>Sign-up</h2>
-          <div class="flex flex-wrap items-center gap-3">
-            <p>{{ said.signUp(signUp.isOpen) }}</p>
-            <button hlmBtn variant="outline" size="sm" type="button" (click)="switchSignUp(signUp)">
-              {{ said.signUpSwitch(signUp.isOpen) }}
-            </button>
-          </div>
-          <ul class="ruled divide-y border-b">
-            @for (request of signUp.requests; track request.name) {
-              <li class="flex flex-col gap-2 py-3 text-sm">
-                <div class="flex flex-wrap items-center justify-between gap-3">
-                  <span class="min-w-0 wrap-anywhere">{{ request.name }}</span>
-                  <span class="flex gap-2">
-                    <button
-                      #approval
-                      hlmBtn
-                      size="sm"
-                      type="button"
-                      [attr.aria-label]="said.approve(request.name)"
-                      [attr.aria-describedby]="
-                        request.granted.length ? 'gives-' + request.name : null
-                      "
-                      (click)="approve(request)"
-                      i18n
-                    >
-                      Approve
-                    </button>
-                    <button
-                      #declining
-                      hlmBtn
-                      variant="outline"
-                      size="sm"
-                      type="button"
-                      [attr.aria-label]="said.decline(request.name)"
-                      (click)="askToDecline(request)"
-                      i18n
-                    >
-                      Decline…
-                    </button>
-                  </span>
-                </div>
-                @if (request.granted.length) {
-                  @let gives = said.approvingGives(request.granted);
-                  <p [id]="'gives-' + request.name" class="wrap-anywhere">
-                    {{ said.approvingGivesSaid(request.name, gives.named) }}
-                  </p>
-                  @if (gives.aside.length) {
-                    <details>
-                      <summary class="cursor-pointer">
-                        @if (gives.named.length) {
-                          <ng-container
-                            i18n="@@sign-up-request.more-read-only"
-                            >{gives.aside.length, plural,
-                              other {{{ gives.aside.length }} more repositories, read only}
-                            }</ng-container
-                          >
-                        } @else {
-                          <ng-container
-                            i18n="@@sign-up-request.read-only"
-                            >{gives.aside.length, plural,
-                              other {{{ gives.aside.length }} repositories}
-                            }</ng-container
-                          >
-                        }
-                      </summary>
-                      <ul class="mt-1 flex flex-col gap-1 ps-4">
-                        @for (repository of gives.aside; track repository.repository) {
-                          <li class="wrap-anywhere">{{ repository.repository }}</li>
-                        }
-                      </ul>
-                    </details>
-                  }
-                }
-              </li>
-            } @empty {
-              <li class="text-muted-foreground py-3 text-sm" i18n>No request is waiting.</li>
-            }
-          </ul>
-        </section>
-      }
+
       @if (install.policy(); as policy) {
-        <section aria-labelledby="second-factor-policy" class="flex flex-col gap-3">
+        <section
+          aria-labelledby="second-factor-policy"
+          class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+        >
           <h2 id="second-factor-policy" class="section-title" i18n>Second factors</h2>
-          <div class="flex flex-wrap items-center gap-3">
-            <p>{{ said.policy(policy.isRequired) }}</p>
-            <button hlmBtn variant="outline" size="sm" type="button" (click)="changePolicy(policy)">
-              {{ said.policyChange(policy.isRequired) }}
-            </button>
-          </div>
+          <p>{{ said.policy(policy.isRequired) }}</p>
+          <button hlmBtn variant="outline" size="sm" type="button" (click)="changePolicy(policy)">
+            {{ said.policyChange(policy.isRequired) }}
+          </button>
         </section>
       }
-      @if (install.principals(); as principals) {
-        <section aria-labelledby="everyone" class="flex flex-col gap-3">
-          <h2 #everyone id="everyone" tabindex="-1" class="section-title" i18n>Everyone</h2>
-          <div class="flex flex-col items-start gap-1">
-            <label hlmLabel for="access" i18n>Show</label>
-            <select hlmInput id="access" class="w-auto" (change)="narrow($event)">
-              <option value="" i18n>All</option>
-              <option value="ended" [selected]="install.isEndedOnly()" i18n>Access ended</option>
-            </select>
-          </div>
-          <ul class="ruled divide-y border-b">
-            @for (principal of principals; track principal.name) {
-              <li class="flex flex-wrap items-center gap-3 py-3 text-sm">
-                <span class="mr-auto">
-                  {{ principal.name }}
-                  <span class="text-muted-foreground">
-                    {{ said.principalKind(principal.kind) }}
-                  </span>
-                  @if (principal.accessEnded) {
-                    · <strong class="font-medium" i18n>Access ended</strong>
-                  }
-                </span>
-                @if (principal.affordances.issueResetLink) {
-                  <button
-                    hlmBtn
-                    variant="outline"
-                    size="sm"
-                    type="button"
-                    [attr.aria-label]="said.issueResetLink(principal.name)"
-                    (click)="issueResetLink(principal)"
-                    i18n
-                  >
-                    Issue a password reset link
-                  </button>
-                }
-                @if (principal.affordances.resetFactors) {
-                  <button
-                    hlmBtn
-                    variant="outline"
-                    size="sm"
-                    type="button"
-                    [attr.aria-label]="said.resetFactors(principal.name)"
-                    (click)="install.factorsAtStake.set(principal)"
-                    i18n
-                  >
-                    Reset second factors…
-                  </button>
-                }
-                @if (principal.affordances.endAccess) {
-                  <button
-                    #access
-                    hlmBtn
-                    variant="outline"
-                    size="sm"
-                    type="button"
-                    [attr.data-of]="principal.name"
-                    [attr.aria-label]="said.endAccess(principal.name)"
-                    (click)="considerAccess(principal)"
-                    i18n
-                  >
-                    End access…
-                  </button>
-                } @else if (principal.affordances.restoreAccess) {
-                  <button
-                    #access
-                    hlmBtn
-                    variant="outline"
-                    size="sm"
-                    type="button"
-                    [attr.data-of]="principal.name"
-                    [attr.aria-label]="said.restoreAccess(principal.name)"
-                    (click)="considerAccess(principal)"
-                    i18n
-                  >
-                    Restore access…
-                  </button>
-                }
-              </li>
-            } @empty {
-              @if (install.isEndedOnly()) {
-                <li class="text-muted-foreground py-3 text-sm" i18n>Nobody’s access has ended.</li>
+      @if (opened(); as opened) {
+        <hlm-tabs [tab]="opened" (tabActivated)="chosen.set($event)" class="gap-4">
+          <div class="overflow-x-auto">
+            <hlm-tabs-list aria-label="Principals by standing" i18n-aria-label>
+              @if (install.principals()) {
+                <button [hlmTabsTrigger]="'everyone'" i18n>Everyone</button>
               }
-            }
-          </ul>
-          @if (install.nextPrincipals()) {
-            <button hlmBtn variant="ghost" type="button" (click)="install.morePrincipals()" i18n>
-              More principals
-            </button>
+              @if (install.invitations(); as invitations) {
+                <button [hlmTabsTrigger]="'invitations'" i18n>
+                  Invitations ({{ invitations.invitations.length }})
+                </button>
+              }
+              @if (install.signUp(); as signUp) {
+                <button [hlmTabsTrigger]="'sign-up'" i18n>
+                  Sign-up ({{ signUp.requests.length }})
+                </button>
+              }
+              @if (install.resetLinks(); as resetLinks) {
+                <button [hlmTabsTrigger]="'password-resets'" i18n>
+                  Password resets ({{ resetLinks.resetLinks.length }})
+                </button>
+              }
+            </hlm-tabs-list>
+          </div>
+          @if (install.principals(); as principals) {
+            <section [hlmTabsContent]="'everyone'" class="flex flex-col gap-3">
+              <h2
+                #everyone
+                id="everyone"
+                tabindex="-1"
+                class="section-title sr-only focus:not-sr-only"
+                i18n
+              >
+                Everyone
+              </h2>
+              <div class="flex items-center gap-2">
+                <label hlmLabel for="access" i18n>Show</label>
+                <select hlmInput id="access" class="w-auto" (change)="narrow($event)">
+                  <option value="" i18n>All</option>
+                  <option value="ended" [selected]="install.isEndedOnly()" i18n>
+                    Access ended
+                  </option>
+                </select>
+              </div>
+              <table vbTable>
+                <thead vbTableHead>
+                  <tr>
+                    <th vbHeaderCell scope="col" i18n>Name</th>
+                    <th vbHeaderCell scope="col" class="w-36 max-sm:hidden" i18n>Kind</th>
+                    <th vbHeaderCell scope="col" class="w-28 pr-0!">
+                      <span class="sr-only" i18n>Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody vbTableBody>
+                  @for (principal of principals; track principal.name) {
+                    <tr>
+                      <th vbCell scope="row" class="wrap-anywhere">
+                        <span
+                          class="font-medium"
+                          [class.text-muted-foreground]="principal.accessEnded"
+                          >{{ principal.name }}</span
+                        >
+                        <span class="block text-xs">
+                          <span class="text-muted-foreground sm:hidden">{{
+                            said.principalKind(principal.kind)
+                          }}</span>
+                          @if (principal.accessEnded) {
+                            <span class="sm:hidden"> · </span>
+                            <strong class="font-medium" i18n>Access ended</strong>
+                          }
+                        </span>
+                      </th>
+                      <td vbCell class="text-muted-foreground max-sm:hidden">
+                        {{ said.principalKind(principal.kind) }}
+                      </td>
+                      <td vbCell class="pr-0!">
+                        <div class="flex justify-end">
+                          @if (principal.affordances.issueResetLink) {
+                            <button
+                              hlmBtn
+                              variant="ghost"
+                              size="icon"
+                              type="button"
+                              hlmTooltip="Issue a password reset link"
+                              i18n-hlmTooltip
+                              [attr.aria-label]="said.issueResetLink(principal.name)"
+                              (click)="issueResetLink(principal)"
+                            >
+                              <ng-icon name="signKey" aria-hidden="true" />
+                            </button>
+                          }
+                          @if (principal.affordances.resetFactors) {
+                            <button
+                              hlmBtn
+                              variant="ghost"
+                              size="icon"
+                              type="button"
+                              hlmTooltip="Reset second factors…"
+                              i18n-hlmTooltip
+                              [attr.aria-label]="said.resetFactors(principal.name)"
+                              (click)="install.factorsAtStake.set(principal)"
+                            >
+                              <ng-icon name="signReset" aria-hidden="true" />
+                            </button>
+                          }
+                          @if (principal.affordances.endAccess) {
+                            <button
+                              #access
+                              hlmBtn
+                              variant="ghost"
+                              size="icon"
+                              type="button"
+                              hlmTooltip="End access…"
+                              i18n-hlmTooltip
+                              [attr.data-of]="principal.name"
+                              [attr.aria-label]="said.endAccess(principal.name)"
+                              (click)="considerAccess(principal)"
+                            >
+                              <ng-icon name="signRevoke" aria-hidden="true" />
+                            </button>
+                          } @else if (principal.affordances.restoreAccess) {
+                            <button
+                              #access
+                              hlmBtn
+                              variant="ghost"
+                              size="icon"
+                              type="button"
+                              hlmTooltip="Restore access…"
+                              i18n-hlmTooltip
+                              [attr.data-of]="principal.name"
+                              [attr.aria-label]="said.restoreAccess(principal.name)"
+                              (click)="considerAccess(principal)"
+                            >
+                              <ng-icon name="signRestore" aria-hidden="true" />
+                            </button>
+                          }
+                        </div>
+                      </td>
+                    </tr>
+                  } @empty {
+                    @if (install.isEndedOnly()) {
+                      <tr>
+                        <td vbCell colspan="3" class="text-muted-foreground" i18n>
+                          Nobody’s access has ended.
+                        </td>
+                      </tr>
+                    }
+                  }
+                </tbody>
+              </table>
+              @if (install.nextPrincipals()) {
+                <button
+                  hlmBtn
+                  variant="outline"
+                  type="button"
+                  class="self-start"
+                  (click)="install.morePrincipals()"
+                  i18n
+                >
+                  More principals
+                </button>
+              }
+            </section>
           }
-        </section>
+          @if (install.invitations(); as invitations) {
+            <section [hlmTabsContent]="'invitations'">
+              <h2
+                #invitationsHeading
+                id="invitations"
+                tabindex="-1"
+                class="section-title sr-only focus:not-sr-only"
+                i18n
+              >
+                Invitations
+              </h2>
+              <table vbTable>
+                <thead vbTableHead>
+                  <tr>
+                    <th vbHeaderCell scope="col" i18n>Name</th>
+                    <th vbHeaderCell scope="col" class="w-10 pr-0!">
+                      <span class="sr-only" i18n>Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody vbTableBody>
+                  @for (invitation of invitations.invitations; track invitation.name) {
+                    <tr>
+                      <th vbCell scope="row" class="font-medium! wrap-anywhere">
+                        {{ invitation.name }}
+                      </th>
+                      <td vbCell class="pr-0! text-right">
+                        <button
+                          #invitationWithdrawal
+                          hlmBtn
+                          variant="ghost"
+                          size="icon"
+                          type="button"
+                          hlmTooltip="Withdraw…"
+                          i18n-hlmTooltip
+                          [attr.aria-label]="said.withdraw(invitation.name)"
+                          (click)="askToWithdraw(invitation)"
+                        >
+                          <ng-icon name="signCross" aria-hidden="true" />
+                        </button>
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td vbCell colspan="2" class="text-muted-foreground" i18n>
+                        No invitation is pending.
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </section>
+          }
+          @if (install.signUp(); as signUp) {
+            <section [hlmTabsContent]="'sign-up'" class="flex flex-col gap-3">
+              <h2
+                #signUpHeading
+                id="sign-up"
+                tabindex="-1"
+                class="section-title sr-only focus:not-sr-only"
+                i18n
+              >
+                Sign-up
+              </h2>
+              <div class="flex flex-wrap items-center gap-3 text-sm">
+                <p>{{ said.signUp(signUp.isOpen) }}</p>
+                <button
+                  hlmBtn
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  (click)="switchSignUp(signUp)"
+                >
+                  {{ said.signUpSwitch(signUp.isOpen) }}
+                </button>
+              </div>
+              <table vbTable>
+                <thead vbTableHead>
+                  <tr>
+                    <th vbHeaderCell scope="col" class="w-1/3" i18n>Name</th>
+                    <th vbHeaderCell scope="col" i18n>What approving gives</th>
+                    <th vbHeaderCell scope="col" class="w-32 pr-0!">
+                      <span class="sr-only" i18n>Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody vbTableBody>
+                  @for (request of signUp.requests; track request.name) {
+                    <tr>
+                      <th vbCell scope="row" class="font-medium! wrap-anywhere">
+                        {{ request.name }}
+                      </th>
+                      <td vbCell>
+                        @if (request.granted.length) {
+                          @let gives = said.approvingGives(request.granted);
+                          <p [id]="'gives-' + request.name" class="wrap-anywhere">
+                            {{ said.approvingGivesSaid(request.name, gives.named) }}
+                          </p>
+                          @if (gives.aside.length) {
+                            <details>
+                              <summary class="cursor-pointer">
+                                @if (gives.named.length) {
+                                  <ng-container
+                                    i18n="@@sign-up-request.more-read-only"
+                                    >{gives.aside.length, plural,
+                                      other {{{ gives.aside.length }} more repositories, read only}
+                                    }</ng-container
+                                  >
+                                } @else {
+                                  <ng-container
+                                    i18n="@@sign-up-request.read-only"
+                                    >{gives.aside.length, plural,
+                                      other {{{ gives.aside.length }} repositories}
+                                    }</ng-container
+                                  >
+                                }
+                              </summary>
+                              <ul class="mt-1 flex flex-col gap-1 ps-4">
+                                @for (repository of gives.aside; track repository.repository) {
+                                  <li class="wrap-anywhere">{{ repository.repository }}</li>
+                                }
+                              </ul>
+                            </details>
+                          }
+                        }
+                      </td>
+                      <td vbCell class="pr-0!">
+                        <div class="flex items-center justify-end">
+                          <button
+                            #approval
+                            hlmBtn
+                            size="sm"
+                            type="button"
+                            [attr.aria-label]="said.approve(request.name)"
+                            [attr.aria-describedby]="
+                              request.granted.length ? 'gives-' + request.name : null
+                            "
+                            (click)="approve(request)"
+                            i18n
+                          >
+                            Approve
+                          </button>
+                          <button
+                            #declining
+                            hlmBtn
+                            variant="ghost"
+                            size="icon"
+                            type="button"
+                            hlmTooltip="Decline…"
+                            i18n-hlmTooltip
+                            [attr.aria-label]="said.decline(request.name)"
+                            (click)="askToDecline(request)"
+                          >
+                            <ng-icon name="signCross" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td vbCell colspan="3" class="text-muted-foreground" i18n>
+                        No request is waiting.
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </section>
+          }
+          @if (install.resetLinks(); as resetLinks) {
+            <section [hlmTabsContent]="'password-resets'">
+              <h2
+                #resetsHeading
+                id="password-resets"
+                tabindex="-1"
+                class="section-title sr-only focus:not-sr-only"
+                i18n
+              >
+                Password resets
+              </h2>
+              <table vbTable>
+                <thead vbTableHead>
+                  <tr>
+                    <th vbHeaderCell scope="col" i18n>Name</th>
+                    <th vbHeaderCell scope="col" class="w-10 pr-0!">
+                      <span class="sr-only" i18n>Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody vbTableBody>
+                  @for (link of resetLinks.resetLinks; track link.name) {
+                    <tr>
+                      <th vbCell scope="row" class="font-medium! wrap-anywhere">{{ link.name }}</th>
+                      <td vbCell class="pr-0! text-right">
+                        <button
+                          #resetLinkWithdrawal
+                          hlmBtn
+                          variant="ghost"
+                          size="icon"
+                          type="button"
+                          hlmTooltip="Withdraw…"
+                          i18n-hlmTooltip
+                          [attr.aria-label]="said.withdrawResetLink(link.name)"
+                          (click)="askToWithdrawResetLink(link)"
+                        >
+                          <ng-icon name="signCross" aria-hidden="true" />
+                        </button>
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td vbCell colspan="2" class="text-muted-foreground" i18n>
+                        No reset link is waiting.
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </section>
+          }
+        </hlm-tabs>
+      }
+      @if (isInviting()) {
+        <hlm-dialog [state]="'open'" (closed)="isInviting.set(false)">
+          <ng-template hlmDialogPortal>
+            <hlm-dialog-content vbFitsTheWindow>
+              <hlm-dialog-header><h2 hlmDialogTitle i18n>Invite a person</h2></hlm-dialog-header>
+              <form class="flex flex-col gap-4" (submit)="invite($event)">
+                <div class="flex flex-col gap-1">
+                  <label hlmLabel for="invitee" i18n>Name of the person to invite</label>
+                  <input hlmInput id="invitee" type="text" autocomplete="off" />
+                </div>
+                @if (inviteRefusal(); as refusal) {
+                  <vb-refusal [problem]="refusal" />
+                }
+                <button hlmBtn type="submit" class="self-start" i18n>Invite</button>
+              </form>
+            </hlm-dialog-content>
+          </ng-template>
+        </hlm-dialog>
       }
       @if (install.accessAtStake(); as atStake) {
         <vb-confirmation
@@ -489,6 +678,21 @@ export class Principals implements OnInit, ShowsASecret {
     restoring: restoringSaid,
   };
 
+  protected readonly isInviting = signal(false);
+  protected readonly chosen = signal<string | undefined>(undefined);
+  /** The list on screen: the one chosen, or the first of those read. */
+  protected readonly opened = computed(() => {
+    if (this.chosen() || this.install.principals()) {
+      return this.chosen() ?? 'everyone';
+    }
+    if (this.install.invitations()) {
+      return 'invitations';
+    }
+    if (this.install.signUp()) {
+      return 'sign-up';
+    }
+    return this.install.resetLinks() ? 'password-resets' : undefined;
+  });
   protected readonly inviteRefusal = signal<Problem | undefined>(undefined);
   /** The withdrawal or the decline asked about before it is made. */
   protected readonly askedChange = signal<AskedChange | undefined>(undefined);
@@ -518,6 +722,11 @@ export class Principals implements OnInit, ShowsASecret {
     return this.install.load();
   }
 
+  protected startInviting(): void {
+    this.inviteRefusal.set(undefined);
+    this.isInviting.set(true);
+  }
+
   /** Invites the person named, then moves focus to copying their link. */
   protected async invite(event: Event) {
     event.preventDefault();
@@ -527,6 +736,7 @@ export class Principals implements OnInit, ShowsASecret {
       const shown = this.install.issued();
       this.inviteRefusal.set(await this.install.invite(name));
       if (this.install.issued() !== shown) {
+        this.isInviting.set(false);
         afterNextRender(() => this.invitationLink()?.focusCopy(), { injector: this.injector });
       }
     }

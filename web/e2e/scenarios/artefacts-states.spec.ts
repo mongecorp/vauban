@@ -31,6 +31,7 @@ async function joined(browser: Browser, page: Page): Promise<void> {
   const administrator = await (await browser.newContext()).newPage();
   await signedIn(administrator);
   await administrator.goto('/settings/principals');
+  await administrator.getByRole('button', { name: 'Invite a person' }).click();
   await administrator.getByLabel('Name of the person to invite').fill(name);
   await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
   const link = await administrator.getByText(/\/join#/).textContent();

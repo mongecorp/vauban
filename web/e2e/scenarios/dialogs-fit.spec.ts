@@ -101,6 +101,7 @@ for (const { at, isTextDoubled } of SIZES) {
     await signedIn(page, isTextDoubled);
     await signUpLeft(page, 'closed');
     letFiveMinutesPass(OPERATOR);
+    await page.getByRole('button', { name: 'Invite a person' }).click();
     await page.getByLabel('Name of the person to invite').fill(`invitee-${Date.now()}`);
     await page.getByRole('button', { name: 'Invite', exact: true }).click();
 

@@ -50,36 +50,33 @@
 - main:
   - heading "Principals" [level=1]
   - paragraph: Who joins the install, and how everyone signs in.
-  - region "Invitations":
-    - heading "Invitations" [level=2]
-    - text: Name of the person to invite
-    - textbox "Name of the person to invite"
-    - button "Invite"
-    - list:
-      - listitem: No invitation is pending.
-  - region "Password resets":
-    - heading "Password resets" [level=2]
-    - list:
-      - listitem: No reset link is waiting.
-  - region "Sign-up":
-    - heading "Sign-up" [level=2]
-    - paragraph: Sign-up is closed.
-    - button "Open sign-up"
-    - list:
-      - listitem: No request is waiting.
+  - button "Invite a person"
   - region "Second factors":
     - heading "Second factors" [level=2]
     - paragraph: Left to each.
     - button "Require of everyone"
-  - region "Everyone":
+  - tablist "Principals by standing":
+    - tab "Everyone" [selected]
+    - tab "Invitations (<n>)"
+    - tab "Sign-up (<n>)"
+    - tab "Password resets (<n>)"
+  - tabpanel "Everyone":
     - heading "Everyone" [level=2]
     - text: Show
     - combobox "Show":
       - option "All" [selected]
       - option "Access ended"
-    - list:
-      - listitem:
-        - text: operator person
-        - button "Issue a password reset link for operator": Issue a password reset link
-        - button "Reset second factors of operator…": Reset second factors…
+    - table:
+      - rowgroup:
+        - row "Name Kind Actions":
+          - columnheader "Name"
+          - columnheader "Kind"
+          - columnheader "Actions"
+      - rowgroup:
+        - row "operator person Issue a password reset link for operator Reset second factors of operator…":
+          - rowheader "operator"
+          - cell "person"
+          - cell "Issue a password reset link for operator Reset second factors of operator…":
+            - button "Issue a password reset link for operator"
+            - button "Reset second factors of operator…"
 - region "Notifications alt+T"

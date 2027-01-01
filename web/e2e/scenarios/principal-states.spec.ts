@@ -34,6 +34,7 @@ async function signedIn(page: Page): Promise<void> {
 async function joined(browser: Browser, administrator: Page): Promise<string> {
   const name = `jesse-${Date.now()}`;
   await administrator.goto('/settings/principals');
+  await administrator.getByRole('button', { name: 'Invite a person' }).click();
   await administrator.getByLabel('Name of the person to invite').fill(name);
   await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
   const link = await administrator.getByText(/\/join#/).textContent();
@@ -65,7 +66,9 @@ test('with no invitation pending and no request waiting, each list says so', asy
   await signedIn(page);
   await page.goto('/settings/principals');
 
+  await page.getByRole('tab', { name: 'Invitations (0)' }).click();
   await expect(page.getByText('No invitation is pending.')).toBeVisible();
+  await page.getByRole('tab', { name: 'Sign-up (0)' }).click();
   await expect(page.getByText('No request is waiting.')).toBeVisible();
   await expectAccessible(page, 'Principals, nothing pending');
 });

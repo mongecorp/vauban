@@ -22,6 +22,7 @@ async function invitationLink(browser: Browser, name: string): Promise<string> {
     administrator.getByRole('button', { name: `Signed in as ${OPERATOR}` }),
   ).toBeVisible();
   await administrator.goto('/settings/principals');
+  await administrator.getByRole('button', { name: 'Invite a person' }).click();
   await administrator.getByLabel('Name of the person to invite').fill(name);
   await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
   await expect(
