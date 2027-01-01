@@ -38,8 +38,12 @@ export class WaiverRegister {
   readonly isKept = computed(() => !!this.home.affordances().waivers || this.home.isUnreadable());
   /** No waiver was ever granted here. */
   readonly isEmpty = computed(() => this.register()?.waivers.length === 0);
-  readonly expiring = computed(() => this.standing('expiring'));
-  readonly inForce = computed(() => this.standing('in-force'));
+  /** Those in force, the next to expire first. */
+  readonly current = computed(() =>
+    (this.register()?.waivers ?? [])
+      .filter((waiver) => ['expiring', 'in-force'].includes(waiver.standing))
+      .sort((one, other) => one.expiresAt.localeCompare(other.expiresAt)),
+  );
   readonly ended = computed(() =>
     (this.register()?.waivers ?? []).filter(
       (waiver) => !['expiring', 'in-force'].includes(waiver.standing),
@@ -112,10 +116,6 @@ export class WaiverRegister {
       await this.load();
     }
     return sent;
-  }
-
-  private standing(standing: WaiverView['standing']): WaiverView[] {
-    return (this.register()?.waivers ?? []).filter((waiver) => waiver.standing === standing);
   }
 
   private async send<T>(offered: Affordance, body?: object): Promise<Sent<T>> {

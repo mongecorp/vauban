@@ -8,6 +8,8 @@ import {
 } from '@angular/core';
 import { components } from '@contract';
 import { Confirmation } from '@shared/confirmation';
+import { Sign } from '@shared/sign';
+import { TableImports } from '@shared/table';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 
 type ScopeView = components['schemas']['ScopeView'];
@@ -15,60 +17,67 @@ type WaiverView = components['schemas']['WaiverView'];
 
 /** One registered waiver: what it covers, why, until when, and its revocation where offered. */
 @Component({
-  selector: 'vb-waiver-row',
-  imports: [Confirmation, HlmButtonImports],
+  selector: 'tr[vbWaiverRow]',
+  imports: [Confirmation, HlmButtonImports, Sign, TableImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="flex flex-col gap-2 py-3">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="flex min-w-0 flex-col gap-1">
-          <span class="font-medium">{{ waiver().advisory }}</span>
-          <span class="text-sm break-all">{{ covers(waiver().scope) }}</span>
-          @if (waiver().coversUpstream && isInForce()) {
-            <span
-              class="text-muted-foreground text-sm break-words"
-              i18n="@@waiver.rowCoversUpstream"
-              >Also covers any advisory that comes from
-              <code class="font-mono">{{ waiver().advisory }}</code> alone, even one published since
-              it was granted.</span
-            >
-          }
-          <span class="text-muted-foreground text-sm">
-            @if (waiver().repository; as repository) {
-              {{ repository }} · {{ standing() }}
-            } @else {
-              <ng-container i18n>a repository no longer declared</ng-container> ·
-              {{ standing() }}
-            }
-          </span>
-          <span class="text-muted-foreground text-sm">“{{ waiver().justification }}”</span>
-        </div>
-        @if (waiver().revoke) {
-          <button
-            #revokeButton
-            hlmBtn
-            variant="outline"
-            size="sm"
-            type="button"
-            [attr.aria-label]="revokeLabel()"
-            (click)="isAskingToRevoke.set(true)"
-            i18n
-          >
-            Revoke…
-          </button>
-          <vb-confirmation
-            [question]="revokeQuestion()"
-            consequence="What it covers is judged again without it, and may then be refused. A revoked waiver is not put back: you would grant another."
-            i18n-consequence
-            action="Revoke waiver"
-            i18n-action
-            [isAsking]="isAskingToRevoke()"
-            (confirmed)="revoke()"
-            (cancelled)="isAskingToRevoke.set(false)"
-          />
-        }
-      </div>
-    </div>
+    <th scope="row" class="border-b py-3 pr-4 align-top font-normal">
+      <span class="font-semibold">{{ waiver().advisory }}</span>
+      @if (waiver().standing === 'expiring') {
+        <span class="item-tag mt-1 flex gap-1" i18n
+          ><vb-sign name="signAttention" class="text-xs!" />Expires within 7 days</span
+        >
+      }
+    </th>
+    <td vbCell>
+      <span class="wrap-anywhere" [title]="covers(waiver().scope)">{{
+        covers(waiver().scope, true)
+      }}</span>
+      <span class="text-muted-foreground mt-0.5 block">“{{ waiver().justification }}”</span>
+      @if (waiver().coversUpstream && isInForce()) {
+        <span
+          class="text-muted-foreground mt-0.5 block text-xs break-words"
+          i18n="@@waiver.rowCoversUpstream"
+          >Also covers any advisory that comes from
+          <code class="font-mono">{{ waiver().advisory }}</code> alone, even one published since it
+          was granted.</span
+        >
+      }
+    </td>
+    <td vbCell class="break-words">
+      @if (waiver().repository; as repository) {
+        {{ repository }}
+      } @else {
+        <span class="text-muted-foreground" i18n>no longer declared</span>
+      }
+    </td>
+    <td vbCell class="tabular-nums">{{ standing() }}</td>
+    <td class="border-b py-2 text-right align-top">
+      @if (waiver().revoke) {
+        <button
+          #revokeButton
+          hlmBtn
+          variant="outline"
+          size="sm"
+          type="button"
+          [attr.aria-label]="revokeLabel()"
+          (click)="isAskingToRevoke.set(true)"
+          i18n
+        >
+          Revoke…
+        </button>
+        <vb-confirmation
+          [question]="revokeQuestion()"
+          consequence="What it covers is judged again without it, and may then be refused. A revoked waiver is not put back: you would grant another."
+          i18n-consequence
+          action="Revoke waiver"
+          i18n-action
+          [isAsking]="isAskingToRevoke()"
+          (confirmed)="revoke()"
+          (cancelled)="isAskingToRevoke.set(false)"
+        />
+      }
+    </td>
   `,
 })
 export class WaiverRow {
@@ -79,12 +88,13 @@ export class WaiverRow {
 
   protected readonly isAskingToRevoke = signal(false);
 
-  protected covers(scope: ScopeView): string {
+  protected covers(scope: ScopeView, isShort = false): string {
+    const named = (digest: string) => (isShort ? shortDigest(digest) : digest);
     switch (scope.kind) {
       case 'finding':
-        return $localize`${scope.component}:component: in ${scope.artefact}:artefact:`;
+        return $localize`${scope.component}:component: in ${named(scope.artefact)}:artefact:`;
       case 'artefact':
-        return $localize`every finding in ${scope.artefact}:artefact:`;
+        return $localize`every finding in ${named(scope.artefact)}:artefact:`;
       case 'repository':
         return $localize`every finding in ${scope.repository}:repository:`;
       case 'component':
@@ -99,16 +109,16 @@ export class WaiverRow {
   protected standing(): string {
     const { standing, expiresAt, endedAt } = this.waiver();
     if (this.isInForce()) {
-      return $localize`expires ${day(expiresAt)}:day:`;
+      return day(expiresAt);
     }
     if (standing === 'expired') {
-      return $localize`expired ${day(expiresAt)}:day: · kept for audit`;
+      return $localize`expired ${day(expiresAt)}:day:`;
     }
     const ended = day(endedAt ?? expiresAt);
     if (standing === 'revoked') {
-      return $localize`revoked ${ended}:day: · kept for audit`;
+      return $localize`revoked ${ended}:day:`;
     }
-    return $localize`lapsed ${ended}:day: · kept for audit`;
+    return $localize`lapsed ${ended}:day:`;
   }
 
   protected revokeLabel(): string {
@@ -134,4 +144,8 @@ export class WaiverRow {
 
 function day(instant: string): string {
   return instant.slice(0, 10);
+}
+
+function shortDigest(digest: string): string {
+  return digest.slice(0, 'sha256:'.length + 12);
 }

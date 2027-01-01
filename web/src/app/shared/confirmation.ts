@@ -6,6 +6,7 @@ import { FitsTheWindow, StaysInView } from '@shared/dialog-fit';
 /** Asks before an action that cannot be undone: what it is, what it ends, and the action itself. */
 @Component({
   selector: 'vb-confirmation',
+  host: { class: 'contents' },
   imports: [FitsTheWindow, StaysInView, HlmButtonImports, HlmDialogImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `

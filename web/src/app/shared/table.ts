@@ -11,13 +11,12 @@ export class Table {}
 
 @Directive({
   selector: 'thead[vbTableHead]',
-  host: { class: 'text-muted-foreground' },
 })
 export class TableHead {}
 
 @Directive({
   selector: 'th[vbHeaderCell]',
-  host: { class: 'column-title border-foreground border-b py-2 pr-4 align-bottom' },
+  host: { class: 'column-name border-foreground border-b py-2 pr-4 align-bottom' },
 })
 export class HeaderCell {}
 
