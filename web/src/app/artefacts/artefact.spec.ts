@@ -197,7 +197,7 @@ describe('Artefact', () => {
       'Lists 1 image',
       'linux/amd64',
       'sha256:4f2a91c4e7b1',
-      'Held in dockerhub and released/web',
+      'Held locally in dockerhub and released/web',
     ]);
     const link = document.querySelector('[aria-labelledby="images"] a');
     expect(link?.getAttribute('title')).toBe(LISTED);
@@ -210,7 +210,11 @@ describe('Artefact', () => {
         digest: LISTED,
         heldIn: [],
         notHeldIn: [
-          { repository: 'dockerhub', isDownloadedWhenPulled: true },
+          {
+            repository: 'dockerhub/library/alpine',
+            isDownloadedWhenPulled: true,
+            upstream: 'https://registry-1.docker.io/library/alpine',
+          },
           { repository: 'team/app', isDownloadedWhenPulled: false },
         ],
         links: {},
@@ -221,8 +225,8 @@ describe('Artefact', () => {
       'Lists 1 image',
       'No platform',
       'sha256:4f2a91c4e7b1',
-      'Not held in dockerhub yet: it is downloaded when it is first pulled',
-      'Not held in team/app',
+      'Not held locally in dockerhub/library/alpine yet: it is downloaded from registry-1.docker.io/library/alpine when it is first pulled',
+      'Not held locally in team/app',
     ]);
     expect(document.querySelector('[aria-labelledby="images"] a')).toBeNull();
   });
@@ -244,6 +248,122 @@ describe('Artefact', () => {
     expect(document.querySelector('[aria-labelledby="images"]')?.textContent).not.toContain(
       'Only the first',
     );
+  });
+
+  it('says a remote repository holds a local copy, and where it was downloaded from', async () => {
+    const upstream = 'https://registry-1.docker.io/library/alpine';
+    const fixture = await opened(
+      artefact({
+        placements: [placement('dockerhub/library/alpine', { upstream }), placement('team/app')],
+      }),
+    );
+
+    const [remote, local] = placements(fixture);
+    expect(remote).toContain('downloaded 2026-12-01 09:00 UTC');
+    expect(remote).toContain('A local copy, downloaded from registry-1.docker.io/library/alpine.');
+    expect(local).toContain('pushed 2026-12-01 09:00 UTC');
+    expect(local).not.toContain('downloaded');
+  });
+
+  const FOUND_IN_IMAGE = {
+    advisory: 'ALPINE-CVE-2023-42363',
+    feed: 'Alpine',
+    component: 'pkg:apk/alpine/busybox@1.36.1-r0',
+    path: 'lib/apk/db/installed',
+    isVersionCompared: true,
+    isFeedSynced: true,
+  };
+
+  /** Opens a multi-arch image's page, the server answering `images` as what is found in each. */
+  async function foundIn(images: object[], waived: object[] = []) {
+    const offered = (facet: string) => ({ method: 'GET', href: `${READ}/${facet}` });
+    const links = {
+      self: { method: 'GET', href: READ },
+      images: offered('images'),
+      findings: offered('findings'),
+      waivers: offered('waivers'),
+    };
+    const fixture = await opened(artefact({ links }));
+    server.expectOne(links.images.href).flush({ count: 0, images: [] }, OK);
+    server.expectOne(links.findings.href).flush({ findings: [], images }, OK);
+    server
+      .expectOne(links.waivers.href)
+      .flush({ repositories: [{ repository: 'team/app', waivers: waived }] }, OK);
+    await settled(fixture);
+    return fixture;
+  }
+
+  function imageFindings(digest: string, platform: string, overrides: object = {}) {
+    return {
+      digest,
+      platform,
+      isHeld: true,
+      comparison: { components: 16, uncompared: 0, uncomparedSystems: [] },
+      findings: [FOUND_IN_IMAGE],
+      links: {},
+      ...overrides,
+    };
+  }
+
+  function tabs(fixture: ComponentFixture<Artefact>): (string | undefined)[] {
+    return Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('[role="tab"]'),
+      (each) => each.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+  }
+
+  it('opens a multi-arch image on what is found in its images, a finding they share counted once', async () => {
+    const fixture = await foundIn([
+      imageFindings(LISTED, 'linux/amd64'),
+      imageFindings(OTHER, 'linux/arm64'),
+    ]);
+
+    expect(tabs(fixture)).toEqual(['Findings 1']);
+    expect(tab(fixture, 'Findings')?.getAttribute('aria-selected')).toBe('true');
+    expect(panel(fixture, 'Findings')).toMatch(
+      /linux\/amd64.*ALPINE-CVE-2023-42363.*linux\/arm64.*ALPINE-CVE-2023-42363/,
+    );
+  });
+
+  it('says how many images are not held locally, and never that no advisory affects them', async () => {
+    const away = { isHeld: false, comparison: undefined, findings: [] };
+
+    const fixture = await foundIn([
+      imageFindings(LISTED, 'linux/amd64', { findings: [] }),
+      imageFindings(OTHER, 'linux/arm64', away),
+    ]);
+
+    const said = panel(fixture, 'Findings');
+    expect(said).toContain(
+      '1 of the images it lists is not held locally, so its findings are not known.',
+    );
+    expect(said).toMatch(/linux\/amd64\s*No known advisory affects it/);
+    expect(said).not.toContain('linux/arm64');
+  });
+
+  it('does not say an image no component is recorded of is free of advisories', async () => {
+    const unread = { comparison: undefined, findings: [] };
+
+    const fixture = await foundIn([imageFindings(LISTED, 'linux/amd64', unread)]);
+
+    const said = panel(fixture, 'Findings');
+    expect(said).toContain(
+      'No component is recorded of this image, so its findings are not known.',
+    );
+    expect(said).not.toContain('No known advisory');
+  });
+
+  it('offers the waivers of a multi-arch image once one names it', async () => {
+    const waiver = {
+      id: 'w1',
+      advisory: 'GHSA-7fh5-64p2-3v2j',
+      justification: 'Never loaded.',
+      expiresAt: '2027-02-01T00:00:00Z',
+    };
+
+    const fixture = await foundIn([imageFindings(LISTED, 'linux/amd64')], [waiver]);
+
+    expect(tabs(fixture)).toEqual(['Findings 1', 'Waivers']);
   });
 
   const OTHER = `sha256:${'0c9e4f2a'.repeat(8)}`;
@@ -573,25 +693,11 @@ describe('Artefact', () => {
     expect(await besideSupplied(undefined)).not.toContain('supplied SBOM');
   });
 
-  it('leads from each verdict to the advisory set it was judged against', async () => {
+  it('names the advisory set a verdict was judged against without leading to what that set changed', async () => {
     const fixture = await judged([{ repository: 'team/app', verdict: 'compliant', asOf: AS_OF }]);
 
-    const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
-      '[aria-labelledby="held-in"] a',
-    );
-    expect(link?.textContent?.trim()).toBe('advisory set 42');
-    expect(link?.getAttribute('href')).toBe('/advisories/42');
-  });
-
-  it("names each verdict's link to the advisory set by the repository the verdict is for", async () => {
-    const fixture = await judged([{ repository: 'team/app', verdict: 'compliant', asOf: AS_OF }]);
-
-    const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
-      '[aria-labelledby="held-in"] a',
-    );
-    expect(link?.getAttribute('aria-label')).toBe(
-      'advisory set 42, which the verdict in team/app was judged against',
-    );
+    expect(placements(fixture)[0]).toContain('As of advisory set 42');
+    expect(document.querySelector('a[href^="/advisories"]')).toBeNull();
   });
 
   function signedIn(repository: string, signature: object) {
@@ -1449,7 +1555,7 @@ describe('Artefact', () => {
     const fixture = await provenanceOf({ reading: 'read', attestations: [] });
 
     expect(panel(fixture, 'Provenance')).toContain(
-      'No provenance attestation is attached to this digest.',
+      'No provenance attestation is attached to this digest. One that a build tool only lists inside a multi-arch image is not signed, and is not read.',
     );
   });
 
@@ -1981,7 +2087,9 @@ describe('Artefact', () => {
   it('says nowhere may be promoted into when the server explains nothing', async () => {
     const fixture = await opened(artefact({ placements: [placement('team/app')] }));
 
-    expect(section(fixture, 'promotion')).toContain('Nowhere you may promote into.');
+    expect(section(fixture, 'promotion')).toContain(
+      'Nowhere you may promote into. A promotion goes into a repository declared immutable, on which you have the right to promote.',
+    );
   });
 
   it('says what a repository needs to be promoted into, as the server explains it', async () => {
@@ -2349,32 +2457,6 @@ describe('Artefact, inside the frame', () => {
 
     expect((fixture.nativeElement as HTMLElement).textContent?.replace(/\s+/g, ' ')).toContain(
       'No known advisory affects it, as of advisory set 42.',
-    );
-    server.verify();
-  });
-
-  it("names the findings' link to the advisory set as what they were read against", async () => {
-    const server = TestBed.inject(HttpTestingController);
-    const fixture = TestBed.createComponent(Artefact);
-    fixture.componentRef.setInput('digest', DIGEST);
-    fixture.detectChanges();
-    server.expectOne({ method: 'GET', url: READ }).flush(
-      artefact({
-        placements: [],
-        links: { self: { method: 'GET', href: READ }, findings: FINDINGS },
-      }),
-    );
-    await new Promise((answered) => setTimeout(answered));
-    server.expectOne({ method: 'GET', url: FINDINGS.href }).flush({ findings: [] });
-    await new Promise((answered) => setTimeout(answered));
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
-      'a[href="/advisories/42"]',
-    );
-    expect(link?.getAttribute('aria-label')).toBe(
-      'advisory set 42, which the findings were read against',
     );
     server.verify();
   });

@@ -9,7 +9,7 @@ use super::readable_placements::ReadablePlacements;
 use crate::contract::{
     ArtefactPlacements, ImagesOfIndexes, ListedImage, ListedPlatform, Placement, PlacementsError,
 };
-use crate::domain::{LARGEST_MANIFEST, ListedManifest, MOST_LISTED_MANIFESTS};
+use crate::domain::{LARGEST_MANIFEST, ListedManifest, MOST_LISTED_MANIFESTS, Upstream};
 
 /// What an index lists: its first [`MOST_LISTED_MANIFESTS`] images, and how many it has in all.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,8 +31,8 @@ pub struct IndexedImage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lacking {
     pub repository: String,
-    /// It has an upstream to download the image from, once it is pulled.
-    pub is_remote: bool,
+    /// The upstream it downloads the image from, once it is pulled; none where nothing would.
+    pub downloads_from: Option<Upstream>,
 }
 
 /// The images of a multi-arch image, as far as the caller may read.
@@ -63,8 +63,10 @@ where
         }
         let mut holding_the_index = Vec::new();
         for placement in placements {
+            let repository = self.placements.repository(&placement.repository).await?;
             holding_the_index.push(Lacking {
-                is_remote: self.placements.is_remote(&placement.repository).await?,
+                downloads_from: repository
+                    .and_then(|repository| repository.fetches_from().cloned()),
                 repository: placement.repository,
             });
         }
@@ -139,6 +141,7 @@ where
         };
         let images = listing.images.into_iter().map(|image| ListedImage {
             digest: image.listed.digest,
+            is_held: !image.held_in.is_empty(),
             platform: image.listed.platform.map(|platform| ListedPlatform {
                 os: platform.os,
                 architecture: platform.architecture,

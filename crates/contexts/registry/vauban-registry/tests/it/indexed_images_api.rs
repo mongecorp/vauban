@@ -53,6 +53,8 @@ struct Install {
     amd64: String,
     arm64: String,
     index: String,
+    /// What the remote downloads from.
+    upstream: String,
 }
 
 impl Install {
@@ -82,7 +84,8 @@ impl Install {
         let headers = [("content-type", OCI_INDEX)];
         origin.send(Method::PUT, &uri, &headers, index).await;
         let served = origin.serve().await;
-        let registry = Registry::mirroring(&served.repository_url(&origin.name)).await;
+        let upstream = served.repository_url(&origin.name);
+        let registry = Registry::mirroring(&upstream).await;
         registry.manifest("latest").await;
         registry.manifest(&amd64.1).await;
         Self {
@@ -92,6 +95,7 @@ impl Install {
             amd64: amd64.1,
             arm64: arm64.1,
             index: digest,
+            upstream,
         }
     }
 
@@ -158,7 +162,7 @@ async fn are_listed_once_each_with_where_they_are_held_and_where_not() {
             {
                 "digest": install.arm64, "platform": "linux/arm64",
                 "heldIn": [install.pushed],
-                "notHeldIn": [{ "repository": install.remote, "isDownloadedWhenPulled": true }],
+                "notHeldIn": [{ "repository": install.remote, "isDownloadedWhenPulled": true, "upstream": install.upstream }],
                 "links": read(&install.arm64),
             },
         ] })
@@ -175,7 +179,7 @@ async fn tell_nothing_of_a_repository_the_caller_may_not_read() {
         body["images"][1],
         json!({
             "digest": install.arm64, "platform": "linux/arm64", "heldIn": [],
-            "notHeldIn": [{ "repository": install.remote, "isDownloadedWhenPulled": true }],
+            "notHeldIn": [{ "repository": install.remote, "isDownloadedWhenPulled": true, "upstream": install.upstream }],
             "links": {},
         })
     );

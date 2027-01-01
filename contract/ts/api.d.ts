@@ -1695,7 +1695,13 @@ export interface components {
         };
         ArtefactFindingsView: {
             comparison?: components["schemas"]["ComparisonView"] | null;
+            /** @description Its own; a multi-arch image has none, and each image it lists has its own. */
             findings: components["schemas"]["FindingView"][];
+            /**
+             * @description The images it lists, each with its findings, in its order; absent unless it is a multi-arch
+             *     image.
+             */
+            images?: components["schemas"]["ImageFindingsView"][] | null;
         };
         /**
          * @description What may be read about the artefact; each other link is offered by the context that answers it,
@@ -1720,11 +1726,19 @@ export interface components {
             isReleased: boolean;
             links: components["schemas"]["ArtefactPlacementLinks"];
             package?: components["schemas"]["HeldPackageView"] | null;
-            /** @example 2026-12-01T09:00:00Z */
+            /**
+             * @description When it was pushed, or downloaded where a remote repository holds it.
+             * @example 2026-12-01T09:00:00Z
+             */
             pushedAt: string;
             /** @example released/app */
             repository: string;
             tags: string[];
+            /**
+             * @description The upstream the repository downloads from, where it is a remote; absent otherwise.
+             * @example https://registry-1.docker.io/library/nginx
+             */
+            upstream?: string | null;
         };
         ArtefactProvenanceView: {
             /** @description Those attached in a repository the caller may read; none unless `reading` is `read`. */
@@ -2514,6 +2528,27 @@ export interface components {
             verdict?: components["schemas"]["AffordanceTemplate"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
+        ImageFindingsLinks: {
+            self?: components["schemas"]["Affordance"] | null;
+        };
+        /** @description An image a multi-arch image lists, and the advisories that affect what it is made of. */
+        ImageFindingsView: {
+            comparison?: components["schemas"]["ComparisonView"] | null;
+            /** @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e */
+            digest: string;
+            findings: components["schemas"]["FindingView"][];
+            /**
+             * @description Whether a repository the caller may read holds it. Nothing is analysed of one not held, and
+             *     it has no findings here.
+             */
+            isHeld: boolean;
+            links: components["schemas"]["ImageFindingsLinks"];
+            /**
+             * @description Absent when the multi-arch image names no platform for it.
+             * @example linux/arm64/v8
+             */
+            platform?: string | null;
+        };
         ImageVerdictAffordances: {
             /** @description The image's whole verdict, as a pull of it from the repository asked would meet it. */
             read: components["schemas"]["Affordance"];
@@ -2634,6 +2669,11 @@ export interface components {
             isDownloadedWhenPulled: boolean;
             /** @example dockerhub/library/nginx */
             repository: string;
+            /**
+             * @description The upstream it would download it from; absent where it downloads nothing.
+             * @example https://registry-1.docker.io/library/nginx
+             */
+            upstream?: string | null;
         };
         /**
          * @description Why a licence rule refused the component: `not-allowed`, with the licence as read, or

@@ -40,9 +40,7 @@ test('Alex, day 0: install to informed decision', async ({ page }) => {
   await expect(page.getByText(`${VULNERABLE.name}`).first()).toBeVisible();
   await page.getByRole('tab', { name: /^Findings/ }).click();
   await expect(page.getByRole('tabpanel').getByText(RECORD).first()).toBeVisible();
-  await expect(
-    page.getByRole('link', { name: /^advisory set \d+, which the verdict in / }).first(),
-  ).toBeVisible();
+  await expect(page.getByText(/^\s*As of advisory set \d+, policy version \d+/)).toBeVisible();
   expect(await accessibilityViolations(page), 'AXE violations on the artefact').toEqual([]);
 
   await page.goto(`/repositories/${REPOSITORY}`);

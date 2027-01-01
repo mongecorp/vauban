@@ -74,7 +74,7 @@ pub use read_repositories::{
 };
 pub use readable_placements::{
     ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, ListFacts, Narrowing,
-    ReadablePlacements, VERDICT_SCAN_PAGES,
+    ReadablePlacements, ShownPlacement, VERDICT_SCAN_PAGES,
 };
 pub use remote_above::remote_above;
 pub use retire_undeclared_repositories::{Retirements, retire_undeclared_repositories};

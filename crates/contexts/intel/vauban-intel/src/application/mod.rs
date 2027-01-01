@@ -23,7 +23,7 @@ pub use affected_by::{
     AffectedAnswer, AffectedArtefact, AffectedBy, AffectedByError, AffectedGroup, CauseCount,
     FindAffected, PageCursor, Pages, UndeterminedArtefact, UndeterminedCause, UndeterminedGroup,
 };
-pub use artefact_findings::{ArtefactFindingsError, FindingsRead, artefact_findings};
+pub use artefact_findings::{ArtefactFindingsError, FindingsRead, ImageRead, artefact_findings};
 pub use compare_components::ComponentComparison;
 pub use exposure_pages::{ARTEFACTS_AT_A_TIME, ExposurePages};
 pub use feed_age::feed_age;

@@ -1,19 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Page } from '@playwright/test';
-import { pushedImage } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
-import {
-  applyDeclaration,
-  expect,
-  expectAccessible,
-  syncAdvisory,
-  test,
-  whileServeIsStopped,
-} from './scenario';
+import { expect, expectAccessible, syncAdvisory, test, whileServeIsStopped } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
-const REPOSITORY = 'scenarios/advisory-sets';
 /** Where tests/scenarios/advisories keeps what the scenarios' feed holds. */
 const SEEDED = join(__dirname, '../../../tests/scenarios/advisories');
 /** Every advisory the scenarios' feed holds: the seeded ones, and the one tests/scenarios/run.sh adds. */
@@ -73,32 +64,14 @@ test('a set whose only advisory changed again in a later set says it changed no 
 test('an advisory set that cannot be read is said to be unavailable for now', async ({ page }) => {
   test.setTimeout(120_000);
   await signedIn(page);
-  applyDeclaration(`${REPOSITORY};read=${OPERATOR};write=${OPERATOR}`);
-  const digest = await pushedImage(page.request, OPERATOR, REPOSITORY, `sets-${Date.now()}`, [
-    { name: 'scenarios-sets-lib', version: '1.0' },
-  ]);
-  await expect
-    .poll(
-      async () => {
-        await page.goto(`/artefacts/${digest}`);
-        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-        const findings = page.getByRole('tab', { name: /^Findings/ });
-        await findings.click();
-        await expect(findings).toHaveAttribute('aria-selected', 'true');
-        return page
-          .getByRole('tabpanel')
-          .getByRole('link', { name: /advisory set/ })
-          .count();
-      },
-      { timeout: 60_000 },
-    )
-    .toBeGreaterThan(0);
+  await page.goto('/findings');
+  const leading = page
+    .getByRole('main')
+    .getByRole('link', { name: /advisory set/ })
+    .first();
+  await expect(leading).toBeVisible();
   await whileServeIsStopped(async () => {
-    await page
-      .getByRole('tabpanel')
-      .getByRole('link', { name: /advisory set/ })
-      .first()
-      .click();
+    await leading.click();
     await expect(page.getByRole('alert')).toContainText(
       'The advisory set cannot be read for now. Try again in a moment.',
     );

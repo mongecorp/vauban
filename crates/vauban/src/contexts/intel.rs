@@ -38,6 +38,7 @@ use vauban_intel::infrastructure::postgres::{
 use vauban_outbox::Worker;
 use vauban_policy::application::LiveWaivers;
 use vauban_policy::infrastructure::postgres::{PostgresJudgedOnClaims, PostgresWaivers};
+use vauban_registry::application::IndexedImages;
 use vauban_registry::contract::{HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED};
 use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPlacements};
 
@@ -208,6 +209,11 @@ pub fn screens(screens: &Screens) -> Router {
     .merge(intel_http::artefact_findings_router(
         intel_http::ArtefactFindingsApi::new(
             screens.placements_through(reads),
+            IndexedImages {
+                placements: screens.placements_through(reads),
+                holders: PostgresPlacements::new(reads.clone()),
+                documents: screens.manifests.clone(),
+            },
             PostgresFindings::new(reads.clone()),
             component_comparison(reads),
             PostgresAdvisoryResolution::new(reads.clone()),
