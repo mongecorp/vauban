@@ -155,10 +155,10 @@ registry:
   upstreamCredentialsSecret:
     name: ""
     key: config.json
-  # How many layers each serve downloads at once from one upstream registry, shared by every pull
-  # and promotion. Several upstreams share these, but for one place kept for each: each upstream
-  # beyond the first can add one, up to four in all. Each download takes about 20 MiB of memory on
-  # S3: raise serve's memory limit with it.
+  # How many layers, npm documents and npm tarballs each serve downloads at once from one upstream
+  # registry, shared by every pull, install and promotion. Several upstreams share these, but for
+  # one place kept for each: each upstream beyond the first can add one, up to four in all. Each
+  # download takes about 20 MiB of memory on S3: raise serve's memory limit with it.
   upstreamDownloads: 8
   # The .npmrc whose `//host/:_authToken=` lines remote npm repositories send their upstreams,
   # each token only to its host and only over HTTPS, from an existing Secret. Mounted read-only
@@ -181,7 +181,8 @@ registry:
   # doesn't answer within 5 s or doesn't give the new one, and serve logs it. 0 never asks. To pin
   # an image, pull it by digest, or declare its remote immutable.
   ociTagRefreshSeconds: 600
-  # Bytes of memory the read cache keeps small blobs in; zero runs without it.
+  # Bytes of memory the read cache keeps small blobs in; zero runs without it. They come on top of
+  # what serve uses: raise its memory limit with them.
   cacheMemorySize: 0
   # Bytes of node disk the read cache claims at startup; zero runs without it. The cache
   # volume and serve's ephemeral-storage request and limit are sized from it, so the kubelet

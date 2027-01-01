@@ -187,6 +187,19 @@ impl ServedRegistry {
         }
     }
 
+    /// The most memory `serve` has held so far, in bytes.
+    #[allow(dead_code, reason = "each test binary uses part of the module")]
+    pub fn peak_memory(&self) -> u64 {
+        let status = std::fs::read_to_string(format!("/proc/{}/status", self.serve.process.id()))
+            .expect("serve is running");
+        let peak = status
+            .lines()
+            .find_map(|line| line.strip_prefix("VmHWM:"))
+            .and_then(|peak| peak.trim().strip_suffix(" kB"))
+            .expect("the kernel says how much");
+        peak.parse::<u64>().expect("a number of KiB") * 1024
+    }
+
     /// Stops `serve` as the kubelet does, once it has written down what it held, and answers what
     /// it logged.
     pub fn stops_serving(&mut self) -> String {

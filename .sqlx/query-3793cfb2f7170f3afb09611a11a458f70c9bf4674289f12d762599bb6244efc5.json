@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE\n                        WHEN $3 THEN p.document\n                        WHEN $4::text IS NULL\n                          THEN jsonb_build_object('dist-tags', p.document->'dist-tags')\n                        ELSE jsonb_build_object(\n                          'versions', jsonb_build_object($4::text, p.document->'versions'->$4),\n                          'time', jsonb_build_object($4::text, p.document->'time'->$4))\n                      END::text AS \"document!\",\n                      p.fetched_at\n               FROM upstream_packument p\n               JOIN repository r ON r.id = p.repository_id\n              WHERE r.name = $1 AND p.package = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "document!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "fetched_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "upstream_packument",
+            "name": "fetched_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      false
+    ]
+  },
+  "hash": "3793cfb2f7170f3afb09611a11a458f70c9bf4674289f12d762599bb6244efc5"
+}

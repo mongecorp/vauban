@@ -12,7 +12,7 @@ use vauban_identity_contract::{Action, Caller};
 use vauban_policy_contract::{Enforcement, PullDecision, PulledArtefact};
 use vauban_registry::application::port::{Access, Asking, RepositoryAccess};
 use vauban_registry::application::{
-    Downloaded, PackageDownload, PackagePullThrough, PackageReading,
+    DownloadPlaces, Downloaded, PackageDownload, PackagePullThrough, PackageReading,
 };
 use vauban_registry::domain::{Repository, RepositoryName};
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
@@ -176,6 +176,8 @@ fn pull_through(
         upstream: HttpPackageUpstream::new(),
         packuments: PostgresUpstreamPackuments::new(pool.clone()),
         refresh_after: Duration::from_secs(600),
+        places: DownloadPlaces::new(8),
+        document_places: DownloadPlaces::new(3),
     }
 }
 

@@ -36,14 +36,14 @@ impl PackageVersions for PostgresPackageVersions {
         version: &str,
     ) -> Result<Option<KeptVersion>, PackageVersionsError> {
         let Some(row) = sqlx::query!(
-            "SELECT package_version.version, artefact.digest, package_version.integrity,
-                    package_version.metadata, package_version.published_at,
+            r#"SELECT package_version.version, artefact.digest, package_version.integrity,
+                    package_version.metadata::text AS "metadata!", package_version.published_at,
                     package_version.deprecated
              FROM package_version
              JOIN artefact ON artefact.id = package_version.artefact_id
              JOIN repository ON repository.id = package_version.repository_id
              WHERE repository.name = $1 AND package_version.package = $2
-               AND package_version.version = $3",
+               AND package_version.version = $3"#,
             repository.to_string(),
             package,
             version,
@@ -58,7 +58,7 @@ impl PackageVersions for PostgresPackageVersions {
             version: row.version,
             tarball: row.digest.parse().map_err(unavailable)?,
             integrity: row.integrity,
-            metadata: row.metadata,
+            metadata: row.metadata.into(),
             published_at: row.published_at,
             deprecated: row.deprecated,
         }))
@@ -90,14 +90,14 @@ impl PackageVersions for PostgresPackageVersions {
         package: &str,
     ) -> Result<Vec<KeptVersion>, PackageVersionsError> {
         let rows = sqlx::query!(
-            "SELECT package_version.version, artefact.digest, package_version.integrity,
-                    package_version.metadata, package_version.published_at,
+            r#"SELECT package_version.version, artefact.digest, package_version.integrity,
+                    package_version.metadata::text AS "metadata!", package_version.published_at,
                     package_version.deprecated
              FROM package_version
              JOIN artefact ON artefact.id = package_version.artefact_id
              JOIN repository ON repository.id = package_version.repository_id
              WHERE repository.name = $1 AND package_version.package = $2
-             ORDER BY package_version.published_at, package_version.version",
+             ORDER BY package_version.published_at, package_version.version"#,
             repository.to_string(),
             package,
         )
@@ -110,7 +110,7 @@ impl PackageVersions for PostgresPackageVersions {
                     version: row.version,
                     tarball: row.digest.parse().map_err(unavailable)?,
                     integrity: row.integrity,
-                    metadata: row.metadata,
+                    metadata: row.metadata.into(),
                     published_at: row.published_at,
                     deprecated: row.deprecated,
                 })

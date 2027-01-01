@@ -8,7 +8,7 @@ use std::time::Duration;
 use sqlx::PgPool;
 use vauban_outbox::Worker;
 use vauban_policy::application::PULLS_WAITING_AT_ONCE;
-use vauban_registry::application::PackagePullThrough;
+use vauban_registry::application::{DownloadPlaces, PackagePullThrough};
 use vauban_registry::contract::{ATTACHMENTS_WANTED, UPSTREAM_PACKUMENT_STALE};
 use vauban_registry::infrastructure::attachments_wanted_events::AttachmentsWantedHandler;
 use vauban_registry::infrastructure::http::{RemoteFetches, UpstreamDownloads};
@@ -47,6 +47,9 @@ impl OciUpstreamSettings {
     }
 }
 
+/// How many npm documents a process reads at once from one upstream: the largest take tens of MiB.
+const NPM_DOCUMENTS_AT_ONCE: usize = 3;
+
 /// How remote npm repositories read their upstreams: `serve` on a first read, `work` again once
 /// stale.
 #[derive(clap::Args)]
@@ -68,6 +71,7 @@ impl NpmUpstreamSettings {
     pub fn pull_through(
         &self,
         pool: &PgPool,
+        places: DownloadPlaces,
     ) -> Result<PackagePullThrough<HttpPackageUpstream, PostgresUpstreamPackuments>, std::io::Error>
     {
         let upstream = match &self.npm_upstream_credentials {
@@ -78,6 +82,8 @@ impl NpmUpstreamSettings {
             upstream,
             packuments: PostgresUpstreamPackuments::new(pool.clone()),
             refresh_after: Duration::from_secs(self.npm_packument_refresh_seconds),
+            places,
+            document_places: DownloadPlaces::new(NPM_DOCUMENTS_AT_ONCE),
         })
     }
 }
@@ -121,8 +127,8 @@ pub struct RegistrySettings {
     /// again; `0` never asks.
     #[arg(long, env = "VAUBAN_OCI_TAG_REFRESH_SECONDS", default_value_t = 600)]
     pub oci_tag_refresh_seconds: u64,
-    /// How many layers this process downloads at once from one upstream registry; each other one may
-    /// add a download.
+    /// How many layers, npm documents and npm tarballs this process downloads at once from one
+    /// upstream registry; each other one may add a download.
     #[arg(long, env = "VAUBAN_UPSTREAM_DOWNLOADS", default_value = "8")]
     pub upstream_downloads: NonZeroUsize,
     #[command(flatten)]
@@ -201,7 +207,7 @@ pub fn subscribed(
             UpstreamPackumentStaleHandler::new(
                 PostgresRepositories::new(pool.clone()),
                 PostgresPackageVersions::new(pool.clone()),
-                npm_upstream.pull_through(pool)?,
+                npm_upstream.pull_through(pool, DownloadPlaces::new(1))?,
             ),
         );
     Ok(worker)
