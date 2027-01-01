@@ -262,9 +262,7 @@ test('a passkey whose fresh proof is cancelled is not said to be added, and stay
 
   await expect(proof).toBeHidden();
   await expect(page.getByLabel('Name of the passkey (required)')).toHaveValue('Work laptop');
-  await expect(page.getByRole('region', { name: 'Passkeys' })).toContainText(
-    'No passkey enrolled.',
-  );
+  await expect(page.getByText('No passkey enrolled.')).toBeVisible();
   expect(await announced(page)).not.toContain('added');
   await expectAccessible(page, 'Your second factors, a passkey whose proof was cancelled');
 });
