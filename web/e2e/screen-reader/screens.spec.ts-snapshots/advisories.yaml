@@ -1,0 +1,100 @@
+- banner:
+  - link "Vauban":
+    - /url: /
+  - navigation "Breadcrumb":
+    - list:
+      - listitem: Advisories
+  - button "Jump to"
+  - button "Signed in as operator": operator
+- navigation "Vauban":
+  - list:
+    - listitem:
+      - link "Get started <n> of <n> steps done":
+        - /url: /start
+  - list:
+    - listitem:
+      - link "Overview":
+        - /url: /
+    - listitem:
+      - link "Artefacts":
+        - /url: /artefacts
+    - listitem:
+      - link "Find affected":
+        - /url: /affected
+  - list:
+    - listitem:
+      - link "Findings <n> advisories found":
+        - /url: /findings
+    - listitem:
+      - link "Advisories":
+        - /url: /advisories
+    - listitem:
+      - link "Policies":
+        - /url: /policies
+    - listitem:
+      - link "Waivers <n> expiring soon":
+        - /url: /waivers
+    - listitem:
+      - link "Repositories":
+        - /url: /repositories
+    - listitem:
+      - link "Audit":
+        - /url: /audit
+    - listitem:
+      - link "Settings":
+        - /url: /settings
+- paragraph: Standalone · advisory set <n>
+- main:
+  - heading "Advisories" [level=1]
+  - paragraph:
+    - text: Every advisory your feeds have published, whether or not it affects what you hold. Those that do are in
+    - link "Findings":
+      - /url: /findings
+    - text: .
+  - paragraph:
+    - text: As of
+    - link "advisory set <n>":
+      - /url: /advisories/<n>
+    - text: · every feed as of <moment> or later
+  - search "Filter advisories":
+    - group:
+      - text: CVE, advisory id or package
+      - searchbox "CVE, advisory id or package"
+    - group:
+      - text: Feed
+      - combobox "Feed":
+        - option "Any" [selected]
+        - option "journeys"
+    - button "Filter"
+    - button "Clear"
+  - paragraph: Showing every advisory, the last modified first.
+  - status: <n> advisories
+  - region "Advisories":
+    - table:
+      - rowgroup:
+        - row "Advisory Summary Severity and score Modified In what you hold":
+          - columnheader "Advisory"
+          - columnheader "Summary"
+          - columnheader "Severity and score"
+          - columnheader "Modified"
+          - columnheader "In what you hold"
+      - rowgroup:
+        - row "JOURNEYS-WAIVERS-<n> CVE-<n>-<n> journeys The advisory the waiver journeys waive, by its CVE. No severity stated No CVSS base score stated <moment> Not found":
+          - rowheader "JOURNEYS-WAIVERS-<n> CVE-<n>-<n> journeys":
+            - link "JOURNEYS-WAIVERS-<n>":
+              - /url: /affected/JOURNEYS-WAIVERS-<n>
+            - text: CVE-<n>-<n> journeys
+          - cell "The advisory the waiver journeys waive, by its CVE."
+          - cell "No severity stated No CVSS base score stated"
+          - cell "<moment>"
+          - cell "Not found"
+        - row "JOURNEYS-ROBIN-<n> CVE-<n>-<n> journeys A flaw in journeys-robin-lib, the package the Robin journey pushes. No severity stated No CVSS base score stated <moment> Not found":
+          - rowheader "JOURNEYS-ROBIN-<n> CVE-<n>-<n> journeys":
+            - link "JOURNEYS-ROBIN-<n>":
+              - /url: /affected/JOURNEYS-ROBIN-<n>
+            - text: CVE-<n>-<n> journeys
+          - cell "A flaw in journeys-robin-lib, the package the Robin journey pushes."
+          - cell "No severity stated No CVSS base score stated"
+          - cell "<moment>"
+          - cell "Not found"
+- region "Notifications alt+T"

@@ -33,7 +33,7 @@ use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryRanges, PostgresAdvisoryResolution, PostgresAdvisoryScoring,
     PostgresAdvisorySets, PostgresExposurePages, PostgresExposures, PostgresFindings,
-    PostgresFindingsRebuilds, PostgresMatchingTurns,
+    PostgresFindingsRebuilds, PostgresKnownAdvisories, PostgresMatchingTurns,
 };
 use vauban_outbox::Worker;
 use vauban_policy::application::LiveWaivers;
@@ -187,6 +187,16 @@ pub fn screens(screens: &Screens) -> Router {
                 PostgresWaivers::new(reads.clone()),
                 PostgresFindings::new(reads.clone()),
             ),
+            PostgresAdvisorySets::new(reads.clone()),
+            PostgresAdvisoryResolution::new(reads.clone()),
+            screens.caller(),
+        ),
+    ))
+    .merge(intel_http::known_advisories_router(
+        intel_http::KnownAdvisoriesApi::new(
+            AuthorisedFeedsAccess::new(screens.authorisation()),
+            screens.reading(),
+            PostgresKnownAdvisories::new(reads.clone()),
             PostgresAdvisorySets::new(reads.clone()),
             PostgresAdvisoryResolution::new(reads.clone()),
             screens.caller(),

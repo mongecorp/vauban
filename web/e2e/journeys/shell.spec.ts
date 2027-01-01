@@ -6,6 +6,7 @@ const RAIL = [
   ['Artefacts', '/artefacts'],
   ['Find affected', '/affected'],
   ['Findings', '/findings'],
+  ['Advisories', '/advisories'],
   ['Policies', '/policies'],
   ['Waivers', '/waivers'],
   ['Repositories', '/repositories'],
@@ -22,7 +23,7 @@ test('the root lands on the overview, or on Get started while it is incomplete',
   await expect(page.getByRole('navigation', { name: 'Vauban' })).toBeVisible();
 });
 
-test('the rail lists the nine entries of the information architecture, in order', async ({
+test('the rail lists the ten entries of the information architecture, in order', async ({
   page,
 }) => {
   await page.goto('/');
@@ -53,14 +54,14 @@ for (const [label, path] of RAIL) {
   test(`the rail entry ${label} opens ${path} and marks itself current`, async ({ page }) => {
     await page.goto('/');
 
-    await page
+    const entry = page
       .getByRole('navigation', { name: 'Vauban' })
-      .getByRole('link', { name: label })
-      .click();
+      .getByRole('link', { name: new RegExp(`^${label}`) });
+    await entry.click();
 
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(label);
-    await expect(page.getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');
+    await expect(entry).toHaveAttribute('aria-current', 'page');
   });
 }
 

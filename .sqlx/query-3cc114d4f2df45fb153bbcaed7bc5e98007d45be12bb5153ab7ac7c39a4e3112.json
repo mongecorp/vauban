@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE kept AS (\n             SELECT min(feed) AS feed FROM advisory\n             UNION ALL\n             SELECT (SELECT min(next.feed) FROM advisory AS next WHERE next.feed > kept.feed)\n               FROM kept WHERE kept.feed IS NOT NULL),\n           filed AS (\n             SELECT min(ecosystem) AS ecosystem FROM advisory_range\n             UNION ALL\n             SELECT (SELECT min(next.ecosystem) FROM advisory_range AS next\n                      WHERE next.ecosystem > filed.ecosystem)\n               FROM filed WHERE filed.ecosystem IS NOT NULL),\n           named AS (\n             SELECT feed, id FROM kept JOIN advisory USING (feed) WHERE id = $1\n             UNION\n             SELECT feed, id FROM advisory WHERE aliases @> ARRAY[$1]\n             UNION\n             SELECT feed, id FROM advisory WHERE document->'upstream' @> to_jsonb($1::text)\n             UNION\n             SELECT feed, advisory_id FROM filed JOIN advisory_range USING (ecosystem)\n              WHERE package = $2)\n           SELECT feed AS \"feed!\", id AS \"id!\" FROM named JOIN advisory USING (feed, id)\n            WHERE ($3::text IS NULL OR feed = $3)\n              AND ($4::timestamptz IS NULL\n                   OR (modified, feed, id) < ($4, $5::text, $6::text))\n            ORDER BY modified DESC, feed DESC, id DESC\n            LIMIT $7",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "feed!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "3cc114d4f2df45fb153bbcaed7bc5e98007d45be12bb5153ab7ac7c39a4e3112"
+}

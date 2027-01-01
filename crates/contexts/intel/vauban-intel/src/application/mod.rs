@@ -8,6 +8,7 @@ mod exposure_pages;
 mod feed_age;
 mod findings_register;
 mod holding_ranges;
+mod known_advisories;
 mod match_artefact;
 mod match_claims;
 pub mod port;
@@ -30,6 +31,7 @@ pub use feed_age::feed_age;
 pub use findings_register::{
     FindingsRegisterError, RegisterPage, RegisteredAdvisory, findings_register, register_total,
 };
+pub use known_advisories::{KnownPage, known_advisories};
 pub use match_artefact::{ArtefactMatching, match_artefact};
 pub use match_claims::ClaimsMatching;
 pub use rebuild_findings::{Phase, Rebuilt, rebuild_findings};

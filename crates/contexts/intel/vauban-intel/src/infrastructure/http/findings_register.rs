@@ -368,7 +368,7 @@ fn address(path: &str, filter: &RegisterFilter, after: Option<&RegisterCursor>) 
 }
 
 /// Percent-encodes all but the characters a query value may carry bare.
-fn encoded(value: &str) -> String {
+pub(super) fn encoded(value: &str) -> String {
     value
         .bytes()
         .map(|byte| match byte {
