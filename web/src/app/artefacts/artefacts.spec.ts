@@ -192,8 +192,8 @@ describe('Artefacts', () => {
     await opened(page({ artefacts: [RELEASED, PENDING] }));
 
     expect(links().map((link) => link.getAttribute('href'))).toEqual([
-      `/supply/artefacts/${RELEASED.digest}`,
-      `/supply/artefacts/${PENDING.digest}`,
+      `/artefacts/${RELEASED.digest}`,
+      `/artefacts/${PENDING.digest}`,
     ]);
   });
 
@@ -313,7 +313,7 @@ describe('Artefacts', () => {
     await opened(page({ artefacts: [NOTES] }));
 
     expect(referred()?.querySelector('a')?.getAttribute('href')).toBe(
-      `/supply/artefacts/${PENDING.digest}`,
+      `/artefacts/${PENDING.digest}`,
     );
   });
 
@@ -1071,7 +1071,7 @@ describe('Artefacts', () => {
     expect(text(fixture)).toContain(
       'Get set up shows how to point Docker, npm and Maven at Vauban.',
     );
-    expect(pointer?.getAttribute('href')).toBe('/supply/settings/tokens');
+    expect(pointer?.getAttribute('href')).toBe('/settings/tokens');
   });
 
   it('points nowhere when nothing is pushed and the session offers no tokens', async () => {

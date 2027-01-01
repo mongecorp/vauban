@@ -312,7 +312,7 @@ export class Repository {
   }
 
   protected adjustPolicy(repository: string): void {
-    void this.router.navigate(['/supply/policies'], { queryParams: { for: repository } });
+    void this.router.navigate(['/policies'], { queryParams: { for: repository } });
   }
 }
 

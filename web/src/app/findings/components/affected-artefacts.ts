@@ -25,7 +25,7 @@ type Affordance = components['schemas']['Affordance'];
             <li class="flex flex-col">
               <a
                 class="font-mono text-xs break-all underline"
-                [routerLink]="['/supply/artefacts', artefact.digest]"
+                [routerLink]="['/artefacts', artefact.digest]"
                 >{{ artefact.digest }}</a
               >
               <span class="text-muted-foreground text-xs">

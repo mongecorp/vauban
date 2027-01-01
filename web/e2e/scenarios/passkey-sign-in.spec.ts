@@ -62,7 +62,7 @@ test('a person adds a passkey, then finishes signing in with it, under the polic
   await signInAs(page, person);
   await expect(page.getByRole('button', { name: `Signed in as ${person.name}` })).toBeVisible();
 
-  await page.goto('/supply/settings/second-factors');
+  await page.goto('/settings/second-factors');
   await page.getByRole('button', { name: 'Add a passkey' }).click();
   await page.getByLabel('Name of the passkey (required)').fill('Work laptop');
   await page.getByRole('button', { name: 'Create the passkey' }).click();

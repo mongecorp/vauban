@@ -8,7 +8,7 @@ test('an administrator invites a person, copies the link once, and withdraws the
   page,
 }) => {
   const name = `invitee-${Date.now()}`;
-  await page.goto('/supply/settings/principals');
+  await page.goto('/settings/principals');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Principals');
 
   await page.getByLabel('Name of the person to invite').fill(name);
@@ -40,7 +40,7 @@ test('a person invited joins by the link, choosing a password, and is signed in'
   browser,
 }) => {
   const name = `joiner-${Date.now()}`;
-  await page.goto('/supply/settings/principals');
+  await page.goto('/settings/principals');
   await page.getByLabel('Name of the person to invite').fill(name);
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   const issued = page.getByText(`The link for ${name} — shown once, here, now`);
@@ -59,7 +59,7 @@ test('a person invited joins by the link, choosing a password, and is signed in'
   await joining.getByLabel('Choose a password (required)').fill('violet tractor mumbles quietly');
   await joining.getByRole('button', { name: 'Join' }).click();
 
-  await expect(joining).toHaveURL(/\/supply$/);
+  await expect(joining).toHaveURL(/\/$/);
   await expect(joining.getByRole('button', { name: `Signed in as ${name}` })).toBeVisible();
   await invitee.close();
 });
@@ -68,7 +68,7 @@ test('leaving while an invitation link is on screen asks first, and staying keep
   page,
 }) => {
   const name = `kept-${Date.now()}`;
-  await page.goto('/supply/settings/principals');
+  await page.goto('/settings/principals');
   await page.getByLabel('Name of the person to invite').fill(name);
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   const issued = page.getByText(`The link for ${name} — shown once, here, now`);
@@ -88,14 +88,14 @@ test('leaving while an invitation link is on screen asks first, and staying keep
     void dialog.dismiss();
   });
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: 'Overview' })
     .click();
 
   await expect
     .poll(() => asked)
     .toEqual([`Leave? The invitation link for ${name} is shown only here, and leaving loses it.`]);
-  await expect(page).toHaveURL(/\/supply\/settings\/principals$/);
+  await expect(page).toHaveURL(/\/settings\/principals$/);
   await expect(issued).toBeVisible();
 });
 
@@ -112,7 +112,7 @@ test('a person handed a reset link sets a new password and is signed out everywh
       await proof.getByRole('button', { name: 'Confirm' }).click();
     }
   };
-  await page.goto('/supply/settings/principals');
+  await page.goto('/settings/principals');
   await page.getByLabel('Name of the person to invite').fill(name);
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   await confirmedIfAsked(page.getByText(`The link for ${name} — shown once, here, now`));
@@ -122,9 +122,9 @@ test('a person handed a reset link sets a new password and is signed out everywh
   await signedIn.goto(invitation!.trim());
   await signedIn.getByLabel('Choose a password (required)').fill('violet tractor mumbles quietly');
   await signedIn.getByRole('button', { name: 'Join' }).click();
-  await expect(signedIn).toHaveURL(/\/supply$/);
+  await expect(signedIn).toHaveURL(/\/$/);
 
-  await page.goto('/supply/settings/principals');
+  await page.goto('/settings/principals');
   await page.getByRole('button', { name: `Issue a password reset link for ${name}` }).click();
   await confirmedIfAsked(page.getByText(`The reset link for ${name} — shown once, here, now`));
   const link = await page.getByText(/http:\/\/localhost:4200\/reset#/).textContent();

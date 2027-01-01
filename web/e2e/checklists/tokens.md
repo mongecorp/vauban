@@ -3,7 +3,7 @@
 > The person's tokens: minted, shown once, revoked. Copy to `tokens-YYYY-MM-DD.md`, fill it in,
 > commit it, as `TEMPLATE.md` says; the checks below add what this screen asks beyond it.
 
-- **Screen:** `/supply/settings/tokens`
+- **Screen:** `/settings/tokens`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail

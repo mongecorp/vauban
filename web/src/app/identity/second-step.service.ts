@@ -22,7 +22,7 @@ export const PASSKEY_SILENT = $localize`The passkey did not answer. Try again, o
 
 const PASSKEY_UNPROVEN = $localize`The passkey did not answer. It works only at the address where it was added. Try again, use another way to sign in, or ask an administrator to reset your second factors.`;
 
-const OVERVIEW = '/supply';
+const OVERVIEW = '/';
 
 /** The answers after which the server may have ended the pending session. */
 const MAY_END_THE_PENDING_SESSION = [401, 429];

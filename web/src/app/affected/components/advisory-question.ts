@@ -36,7 +36,7 @@ export class AdvisoryQuestion {
     event.preventDefault();
     const id = this.id().trim();
     if (id) {
-      void this.router.navigate(['/supply/affected', id]);
+      void this.router.navigate(['/affected', id]);
     }
   }
 }

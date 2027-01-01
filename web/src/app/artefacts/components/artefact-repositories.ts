@@ -94,7 +94,7 @@ export interface Holding {
                       <bdi>{{ signature.issuer }}</bdi>, that signed the index
                       <a
                         class="font-mono text-xs underline underline-offset-4"
-                        [routerLink]="['/supply/artefacts', index]"
+                        [routerLink]="['/artefacts', index]"
                         [title]="index"
                         >{{ short(index) }}</a
                       >
@@ -106,7 +106,7 @@ export interface Holding {
                       {{ signature.keyFingerprint }} that signed the index
                       <a
                         class="font-mono text-xs underline underline-offset-4"
-                        [routerLink]="['/supply/artefacts', index]"
+                        [routerLink]="['/artefacts', index]"
                         [title]="index"
                         >{{ short(index) }}</a
                       >
@@ -139,7 +139,7 @@ export interface Holding {
                     It holds only signatures or attestations about the image
                     <a
                       class="font-mono text-xs underline underline-offset-4"
-                      [routerLink]="['/supply/artefacts', image]"
+                      [routerLink]="['/artefacts', image]"
                       [title]="image"
                       >{{ short(image) }}</a>, and is served with it.
                   </p>
@@ -148,7 +148,7 @@ export interface Holding {
                     As of
                     <a
                       class="underline"
-                      [routerLink]="['/supply/advisories', verdict.asOf.advisorySet]"
+                      [routerLink]="['/advisories', verdict.asOf.advisorySet]"
                       [attr.aria-label]="
                         judgedAgainst(verdict.asOf.advisorySet, holding.placement.repository)
                       "

@@ -45,7 +45,7 @@ describe('NoSuchPage', () => {
       .flush(session, { status, statusText: status === 200 ? 'OK' : 'Unauthorized' });
     await loading;
     const harness = await RouterTestingHarness.create();
-    await harness.navigateByUrl('/supply/no-such-screen?view=old');
+    await harness.navigateByUrl('/no-such-screen?view=old');
     return harness.routeNativeElement as HTMLElement;
   }
 
@@ -57,9 +57,9 @@ describe('NoSuchPage', () => {
     const page = await opened(SIGNED_IN);
 
     expect(page.querySelector('h1')?.textContent?.trim()).toBe('No such page');
-    expect(page.querySelector('code')?.textContent).toBe('/supply/no-such-screen?view=old');
+    expect(page.querySelector('code')?.textContent).toBe('/no-such-screen?view=old');
     expect(page.textContent?.replace(/\s+/g, ' ')).toContain(
-      'Nothing is at /supply/no-such-screen?view=old.',
+      'Nothing is at /no-such-screen?view=old.',
     );
   });
 
@@ -67,7 +67,7 @@ describe('NoSuchPage', () => {
     const page = await opened(SIGNED_IN);
 
     expect(link(page).textContent?.trim()).toBe('Overview');
-    expect(link(page).getAttribute('href')).toBe('/supply');
+    expect(link(page).getAttribute('href')).toBe('/');
   });
 
   it('leads a signed-out visitor to sign in', async () => {

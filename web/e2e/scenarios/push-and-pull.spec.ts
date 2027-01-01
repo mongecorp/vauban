@@ -10,7 +10,7 @@ test('an operator follows Get started from a fresh install to an image pushed an
   const tag = `${Date.now()}`;
   await page.goto('/login');
   await signInAsOperator(page);
-  await expect(page).toHaveURL(/\/supply\/start$/);
+  await expect(page).toHaveURL(/\/start$/);
   await expect(page.getByRole('main').getByText('0 of 5')).toBeVisible();
 
   await page.getByRole('button', { name: 'Copy the repository declaration' }).click();
@@ -42,7 +42,7 @@ test('an operator follows Get started from a fresh install to an image pushed an
     void question.accept();
   });
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: /^Get started/ })
     .click();
   expect(questions).toEqual([
@@ -53,7 +53,7 @@ test('an operator follows Get started from a fresh install to an image pushed an
   );
   await expectAccessible(page, 'Get started, an artefact pushed');
 
-  await page.goto('/supply/repositories/released');
+  await page.goto('/repositories/released');
   await expect(page.getByRole('button', { name: 'Enforce policy…' })).toBeVisible();
 });
 

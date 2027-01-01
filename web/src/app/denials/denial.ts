@@ -54,7 +54,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
         <vb-refusal [problem]="refusal" />
         <p class="text-sm" i18n>
           Look the artefact up in
-          <a class="underline" routerLink="/supply/artefacts">Artefacts</a> to see its verdict now.
+          <a class="underline" routerLink="/artefacts">Artefacts</a> to see its verdict now.
         </p>
       }
       @if (page.denial(); as denial) {
@@ -64,7 +64,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
               @if (denial.standing?.state === 'superseded' && denial.standing.current; as current) {
                 <p class="font-medium" i18n>
                   Superseded: against
-                  <a class="underline" [routerLink]="['/supply/advisories', current.advisorySet]"
+                  <a class="underline" [routerLink]="['/advisories', current.advisorySet]"
                     >advisory set {{ current.advisorySet }}</a
                   >
                   the artefact is now
@@ -86,7 +86,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                     It now stands against
                     <a
                       class="underline"
-                      [routerLink]="['/supply/advisories', denial.standing.current.advisorySet]"
+                      [routerLink]="['/advisories', denial.standing.current.advisorySet]"
                       >advisory set {{ denial.standing.current.advisorySet }}</a
                     >.
                   </span>
@@ -110,7 +110,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                   by rule {{ inForce.rule }}.
                 </p>
                 <p>
-                  <a class="underline" [routerLink]="['/supply/denials', inForce.reference]" i18n
+                  <a class="underline" [routerLink]="['/denials', inForce.reference]" i18n
                     >See the refusal now in force</a
                   >
                 </p>
@@ -266,10 +266,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                   }
                   @if (denial.artefact) {
                     <p>
-                      <a
-                        class="underline"
-                        [routerLink]="['/supply/artefacts', denial.artefact]"
-                        i18n
+                      <a class="underline" [routerLink]="['/artefacts', denial.artefact]" i18n
                         >What could not be read</a
                       >
                     </p>
@@ -384,7 +381,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                 <p>
                   <a
                     class="underline"
-                    [routerLink]="'/supply/repositories/' + trusting"
+                    [routerLink]="'/repositories/' + trusting"
                     [fragment]="'trusted-signers'"
                     i18n
                     >What {{ trusting }} trusts</a
@@ -450,7 +447,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                 <a
                   class="font-mono underline"
                   [title]="denial.artefact"
-                  [routerLink]="['/supply/artefacts', denial.artefact]"
+                  [routerLink]="['/artefacts', denial.artefact]"
                   >{{ short(denial.artefact) }}</a
                 >
               </dd>
@@ -482,7 +479,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             @if (denial.advisorySet !== null && denial.advisorySet !== undefined) {
               <dt class="text-muted-foreground" i18n>Judged against</dt>
               <dd>
-                <a class="underline" [routerLink]="['/supply/advisories', denial.advisorySet]" i18n
+                <a class="underline" [routerLink]="['/advisories', denial.advisorySet]" i18n
                   >advisory set {{ denial.advisorySet }}</a
                 >
               </dd>

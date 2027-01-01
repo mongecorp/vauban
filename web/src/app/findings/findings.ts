@@ -50,7 +50,7 @@ import { Page } from '@shared/page';
             @if (register.refreshedAt(); as refreshedAt) {
               <ng-container i18n
                 >As of
-                <a class="underline" [routerLink]="['/supply/advisories', advisorySet]"
+                <a class="underline" [routerLink]="['/advisories', advisorySet]"
                   >advisory set {{ advisorySet }}</a
                 >
                 · every feed as of {{ utc(refreshedAt) }} or later</ng-container
@@ -58,7 +58,7 @@ import { Page } from '@shared/page';
             } @else {
               <ng-container i18n
                 >As of
-                <a class="underline" [routerLink]="['/supply/advisories', advisorySet]"
+                <a class="underline" [routerLink]="['/advisories', advisorySet]"
                   >advisory set {{ advisorySet }}</a
                 >
                 · no feed keeps the advisories up to date</ng-container
@@ -84,7 +84,7 @@ import { Page } from '@shared/page';
         } @else if (advisories.length === 0) {
           <p i18n>
             No findings across the repositories you can read, as of
-            <a class="underline" [routerLink]="['/supply/advisories', register.advisorySet()]"
+            <a class="underline" [routerLink]="['/advisories', register.advisorySet()]"
               >advisory set {{ register.advisorySet() }}</a
             >.
           </p>

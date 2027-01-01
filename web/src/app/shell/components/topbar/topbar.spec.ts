@@ -49,14 +49,14 @@ describe('Topbar', () => {
     const home = (fixture.nativeElement as HTMLElement).querySelector('a');
 
     expect(home?.textContent?.trim()).toBe('Vauban');
-    expect(home?.getAttribute('href')).toBe('/supply');
+    expect(home?.getAttribute('href')).toBe('/');
   });
 
   it('offers no application to switch to', async () => {
     const fixture = await opened();
     const buttons = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
 
-    expect(buttons.map((button) => button.textContent?.trim())).not.toContain('Supply');
+    expect(buttons.map((button) => button.textContent?.trim())).not.toContain('Vauban');
   });
 
   it('leaves the page heading to the screen', async () => {
@@ -96,7 +96,7 @@ describe('Topbar', () => {
       (item) => item.textContent?.trim() === 'Your second factors',
     );
 
-    expect(entry?.getAttribute('href')).toBe('/supply/settings/second-factors');
+    expect(entry?.getAttribute('href')).toBe('/settings/second-factors');
   });
 
   it('leads to getting set up, as the session offers its tokens', async () => {
@@ -110,7 +110,7 @@ describe('Topbar', () => {
       (item) => item.textContent?.trim() === 'Get set up',
     );
 
-    expect(entry?.getAttribute('href')).toBe('/supply/settings/tokens');
+    expect(entry?.getAttribute('href')).toBe('/settings/tokens');
   });
 
   it('signs out through the sign-out the server offered, then goes to sign in', async () => {

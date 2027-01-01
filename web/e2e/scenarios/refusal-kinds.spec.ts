@@ -165,7 +165,7 @@ async function openedDenialOf(page: Page, repository: string, digest: string): P
 /** Opens the Provenance tab of the artefact `digest` until `seen` is in it, as work catches up. */
 async function provenanceShown(page: Page, digest: string, seen: string): Promise<void> {
   await expect(async () => {
-    await page.goto(`/supply/artefacts/${digest}`);
+    await page.goto(`/artefacts/${digest}`);
     const provenance = page.getByRole('tab', { name: 'Provenance' });
     await provenance.click({ timeout: 3_000 });
     await expect(provenance).toHaveAttribute('aria-selected', 'true');

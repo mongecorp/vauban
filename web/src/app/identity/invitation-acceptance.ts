@@ -23,7 +23,7 @@ const UNAVAILABLE: JoinRefusal = {
   isSpent: false,
 };
 
-const OVERVIEW = '/supply';
+const OVERVIEW = '/';
 const SIGN_IN = '/login';
 
 /** Joining the install by the invitation a link carries, as the home offers it. */

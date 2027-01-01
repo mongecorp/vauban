@@ -228,7 +228,7 @@ describe('GetStarted', () => {
 
     const fixture = await opened();
 
-    expect(link(fixture, 'Get set up')).toBe('/supply/settings/tokens');
+    expect(link(fixture, 'Get set up')).toBe('/settings/tokens');
   });
 
   it('offers no token to get when the session offers none', async () => {
@@ -244,7 +244,7 @@ describe('GetStarted', () => {
 
     const fixture = await opened();
 
-    expect(link(fixture, 'Artefacts')).toBe('/supply/artefacts');
+    expect(link(fixture, 'Artefacts')).toBe('/artefacts');
   });
 
   it('leads to the policies, to preview what a rule would block before it is saved', async () => {
@@ -253,7 +253,7 @@ describe('GetStarted', () => {
     const fixture = await opened();
 
     expect(step(fixture, 'Preview what policy blocks')).toContain('before you save it');
-    expect(link(fixture, 'Policies')).toBe('/supply/policies');
+    expect(link(fixture, 'Policies')).toBe('/policies');
   });
 
   it('says the rules a fresh install starts with refuse no artefact for its vulnerabilities', async () => {
@@ -272,7 +272,7 @@ describe('GetStarted', () => {
     const fixture = await opened();
 
     expect(step(fixture, 'Turn on enforcement')).toContain('the enforce rule');
-    expect(link(fixture, 'Repositories')).toBe('/supply/repositories');
+    expect(link(fixture, 'Repositories')).toBe('/repositories');
   });
 
   it("shows a refused read in the server's words, with its problem type to copy", async () => {

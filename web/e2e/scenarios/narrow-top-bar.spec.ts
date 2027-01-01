@@ -16,7 +16,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await signInAsOperator(page);
     await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
     const digest = await pushedImage(page.request, OPERATOR, LONG, 'latest', []);
-    await page.goto(`/supply/artefacts/${digest}`);
+    await page.goto(`/artefacts/${digest}`);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
     const controls = await page

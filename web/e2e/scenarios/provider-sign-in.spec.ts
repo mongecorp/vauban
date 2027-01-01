@@ -14,6 +14,6 @@ test('a person signs in through the identity provider, under the policy the buil
   // The identity provider's own form, in its own words.
   await page.getByRole('button', { name: 'Login' }).click();
 
-  await expect(page).toHaveURL(/\/supply$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('button', { name: `Signed in as ${PERSON.name}` })).toBeVisible();
 });

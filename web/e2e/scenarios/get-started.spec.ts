@@ -16,7 +16,7 @@ test('copying a command to get started is announced', async ({ page }) => {
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-  await page.goto('/supply/start');
+  await page.goto('/start');
   const copy = page
     .getByRole('main')
     .getByRole('button', { name: /^Copy / })
@@ -36,8 +36,8 @@ test('landing on the overview while Get started is incomplete leaves focus at th
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-  await page.goto('/supply');
-  await expect(page).toHaveURL(/\/supply\/start$/);
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/start$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get started');
   await page.waitForLoadState('networkidle');
 
@@ -53,7 +53,7 @@ test('signing in while Get started is incomplete names Get started, by focusing 
 
   await signInAsOperator(page);
 
-  await expect(page).toHaveURL(/\/supply\/start$/);
+  await expect(page).toHaveURL(/\/start$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Get started' })).toBeFocused();
 });
 
@@ -64,11 +64,11 @@ test('the progress to get started is said as a count of five, on the page and in
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
 
-  await page.goto('/supply/start');
+  await page.goto('/start');
 
   await expect(page.getByRole('main')).toContainText(/\d of 5/);
   await expect(
-    page.getByRole('navigation', { name: 'Supply' }).getByRole('link', { name: /Get started/ }),
+    page.getByRole('navigation', { name: 'Vauban' }).getByRole('link', { name: /Get started/ }),
   ).toHaveAccessibleName(/Get started.*\d of 5/);
 });
 
@@ -79,7 +79,7 @@ test('an operator signed in more than five minutes ago creates a token from Get 
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-  await page.goto('/supply/start');
+  await page.goto('/start');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get started');
   await expectAccessible(page, 'Get started');
   letFiveMinutesPass(OPERATOR);

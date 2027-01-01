@@ -26,8 +26,8 @@ test('a principal enrols a code, keeps its recovery codes once, and lands where 
   baseURL,
 }) => {
   const principal = await invitedPrincipal(playwright, baseURL!);
-  await page.goto('/supply/audit');
-  await expect(page).toHaveURL(/\/login\?return=%2Fsupply%2Faudit$/);
+  await page.goto('/audit');
+  await expect(page).toHaveURL(/\/login\?return=%2Faudit$/);
 
   await signInAs(page, principal);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up a second factor');
@@ -47,7 +47,7 @@ test('a principal enrols a code, keeps its recovery codes once, and lands where 
   await expect(page.getByRole('status')).toHaveText('Copied the 10 recovery codes.');
   await page.getByRole('button', { name: 'Continue' }).click();
 
-  await expect(page).toHaveURL(/\/supply\/audit$/);
+  await expect(page).toHaveURL(/\/audit$/);
   await expect(page.getByRole('button', { name: `Signed in as ${principal.name}` })).toBeVisible();
   await page.goBack();
   await expect(page.getByText(firstCode)).toHaveCount(0);
@@ -77,7 +77,7 @@ test('a principal enrols a passkey, then signs in with it', async ({
   await page.getByRole('button', { name: 'Use a passkey' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Save your recovery codes');
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page).toHaveURL(/\/supply$/);
+  await expect(page).toHaveURL(/\/$/);
   await page.getByRole('button', { name: `Signed in as ${principal.name}` }).click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login$/);
@@ -86,6 +86,6 @@ test('a principal enrols a passkey, then signs in with it', async ({
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Finish signing in');
   await page.getByRole('button', { name: 'Use a passkey' }).click();
 
-  await expect(page).toHaveURL(/\/supply$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('button', { name: `Signed in as ${principal.name}` })).toBeVisible();
 });

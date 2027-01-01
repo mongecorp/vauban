@@ -1,10 +1,10 @@
 # Manual accessibility pass — Find affected
 
-> The screens Robin's journey walks: `/supply/affected`, `/supply/affected/{id}`, and the
+> The screens Robin's journey walks: `/affected`, `/affected/{id}`, and the
 > artefact it leads to. Copy to `find-affected-YYYY-MM-DD.md`, fill it in, commit it, as
 > `TEMPLATE.md` says; the checks below add what these screens ask beyond it.
 
-- **Screens:** `/supply/affected`, `/supply/affected/CVE-…`, `/supply/artefacts/sha256:…`
+- **Screens:** `/affected`, `/affected/CVE-…`, `/artefacts/sha256:…`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail
@@ -17,7 +17,7 @@ does yet.
 | State                              | What the screen shows                                                                                                            | Reached by                                                                                               |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Read by a reader of one repository | only what that repository holds                                                                                                  | `scenarios/administer-nothing.spec.ts` › "…finds what an advisory affects in the repositories they read" |
-| An id no feed knows                | "No feed knows {id}."                                                                                                            | `a11y/routes.spec.ts` › /supply/affected/CVE-2026-0000 (opened, state not asserted)                      |
+| An id no feed knows                | "No feed knows {id}."                                                                                                            | `a11y/routes.spec.ts` › /affected/CVE-2026-0000 (opened, state not asserted)                             |
 | Refused                            | the server's words, or "What the advisory affects cannot be read for now…"                                                       | `scenarios/affected-states.spec.ts` › "what an advisory affects that cannot be read…"                    |
 | A record withdrawn by its feed     | "withdrawn by its feed"                                                                                                          | `scenarios/affected-states.spec.ts` › "a record its feed withdrew…"                                      |
 | A record its feed no longer lists  | "no longer listed by its feed"                                                                                                   | `scenarios/affected-states.spec.ts` › "a record its feed no longer lists…"                               |

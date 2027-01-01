@@ -28,7 +28,7 @@ const UNKNOWN_REFUSAL = $localize`Signing in did not complete. Sign in again.`;
 
 const UNAVAILABLE = REFUSALS['urn:vauban:problem:identity-unavailable'];
 
-const OVERVIEW = '/supply';
+const OVERVIEW = '/';
 
 @Injectable()
 export class SignIn {

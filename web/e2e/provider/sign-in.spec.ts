@@ -14,7 +14,7 @@ test('a person signs in through the identity provider and lands signed in', asyn
   // The identity provider's own form, in its own words.
   await page.getByRole('button', { name: 'Login' }).click();
 
-  await expect(page).toHaveURL(/\/supply$/);
+  await expect(page).toHaveURL(/\/$/);
   const session = await page.request.get('/api/session');
   expect(session.status()).toBe(200);
   expect((await session.json()).principal.name).toBe(NAME);

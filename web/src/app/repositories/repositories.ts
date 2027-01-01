@@ -135,7 +135,7 @@ import { Page } from '@shared/page';
                     <td vbCell>
                       <a
                         class="underline-offset-4 hover:underline"
-                        [routerLink]="'/supply/repositories/' + repository.name"
+                        [routerLink]="'/repositories/' + repository.name"
                       >
                         {{ repository.name }}
                       </a>

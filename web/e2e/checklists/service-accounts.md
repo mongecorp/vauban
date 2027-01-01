@@ -4,7 +4,7 @@
 > `service-accounts-YYYY-MM-DD.md`, fill it in, commit it, as `TEMPLATE.md` says; the checks below
 > add what this screen asks beyond it.
 
-- **Screen:** `/supply/settings/service-accounts`
+- **Screen:** `/settings/service-accounts`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail

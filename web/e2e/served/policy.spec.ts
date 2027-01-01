@@ -90,9 +90,9 @@ test('a signed-in screen renders without breaching the content security policy',
   const violations = await violationsOf(page);
   await signedIn(page);
 
-  await page.goto('/supply');
+  await page.goto('/');
 
-  await expect(page.getByRole('navigation', { name: 'Supply' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Vauban' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Signed in as alex' })).toBeVisible();
   expect(violations).toEqual([]);
 });
@@ -150,7 +150,7 @@ async function servedStylePolicy(
 test('the shell is served with a policy that holds styles to the nonce it names', async ({
   page,
 }) => {
-  const served = await servedStylePolicy(page, '/supply');
+  const served = await servedStylePolicy(page, '/');
 
   expect(served.styleSrc).not.toContain("'unsafe-inline'");
   expect(served.named).not.toBeNull();
@@ -158,8 +158,8 @@ test('the shell is served with a policy that holds styles to the nonce it names'
 });
 
 test('each request for the shell is served a nonce of its own', async ({ page }) => {
-  const first = await servedStylePolicy(page, '/supply');
-  const second = await servedStylePolicy(page, '/supply');
+  const first = await servedStylePolicy(page, '/');
+  const second = await servedStylePolicy(page, '/');
 
   expect(first.named).not.toBeNull();
   expect(second.named).not.toBe(first.named);

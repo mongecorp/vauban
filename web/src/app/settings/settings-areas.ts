@@ -36,28 +36,28 @@ export class SettingsAreas {
     ) {
       areas.push({
         name: $localize`Principals`,
-        path: '/supply/settings/principals',
+        path: '/settings/principals',
         purpose: $localize`Who joins the install, and how everyone signs in.`,
       });
     }
     if (offered.serviceAccounts) {
       areas.push({
         name: $localize`Service accounts`,
-        path: '/supply/settings/service-accounts',
+        path: '/settings/service-accounts',
         purpose: $localize`Principals that hold grants and tokens for automation, and never sign in.`,
       });
     }
     if (offered.advisoryFeeds || offered.outboundDestinations) {
       areas.push({
         name: $localize`Feeds`,
-        path: '/supply/settings/feeds',
+        path: '/settings/feeds',
         purpose: $localize`Where advisories come from, and every destination Vauban connects to.`,
       });
     }
     if (offered.cacheSignals) {
       areas.push({
         name: $localize`Storage and cache`,
-        path: '/supply/settings/storage',
+        path: '/settings/storage',
         purpose: $localize`What the read cache did for the pulls it served.`,
       });
     }

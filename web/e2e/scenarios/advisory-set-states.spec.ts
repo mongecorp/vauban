@@ -40,7 +40,7 @@ async function signedIn(page: Page): Promise<void> {
 
 test('an advisory set never committed is said not to exist', async ({ page }) => {
   await signedIn(page);
-  await page.goto('/supply/advisories/99999');
+  await page.goto('/advisories/99999');
 
   await expect(page.getByRole('alert')).toContainText(
     'No advisory set was committed under this version.',
@@ -50,7 +50,7 @@ test('an advisory set never committed is said not to exist', async ({ page }) =>
 
 test('the first set says no released artefact became non-compliant under it', async ({ page }) => {
   await signedIn(page);
-  await page.goto('/supply/advisories/1');
+  await page.goto('/advisories/1');
 
   await expect(page.getByText('The first advisory set this install committed.')).toBeVisible();
   await expect(page.getByText('No released artefact became non-compliant under it.')).toBeVisible();
@@ -64,7 +64,7 @@ test('a set whose only advisory changed again in a later set says it changed no 
   for (const held of HELD) {
     syncAdvisory({ ...held, modified: new Date().toISOString() });
   }
-  await page.goto('/supply/advisories/1');
+  await page.goto('/advisories/1');
 
   await expect(page.getByText('It changed no advisory.')).toBeVisible();
   await expectAccessible(page, 'Advisory set, no advisory changed');
@@ -80,7 +80,7 @@ test('an advisory set that cannot be read is said to be unavailable for now', as
   await expect
     .poll(
       async () => {
-        await page.goto(`/supply/artefacts/${digest}`);
+        await page.goto(`/artefacts/${digest}`);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
         const findings = page.getByRole('tab', { name: /^Findings/ });
         await findings.click();

@@ -5,7 +5,7 @@ export async function landingOf(page: Page, land: () => Promise<unknown>): Promi
   const frame = page.waitForResponse((answer) => new URL(answer.url()).pathname === '/api/frame');
   await land();
   const view = (await (await frame).json()) as { gettingStarted?: unknown };
-  return view.gettingStarted ? '/supply/start' : '/supply';
+  return view.gettingStarted ? '/start' : '/';
 }
 
 /** Signs in through `land` and waits until the page it lands on is shown, its heading focused. */

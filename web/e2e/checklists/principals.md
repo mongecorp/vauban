@@ -4,7 +4,7 @@
 > `principals-YYYY-MM-DD.md`, fill it in, commit it, as `TEMPLATE.md` says; the checks below add
 > what this screen asks beyond it.
 
-- **Screen:** `/supply/settings/principals`
+- **Screen:** `/settings/principals`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail

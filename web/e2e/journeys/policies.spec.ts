@@ -7,10 +7,10 @@ test('the policy in force opens from the rail as rules and as text, through the 
   const read = page.waitForResponse(
     (response) => new URL(response.url()).pathname === '/api/policy',
   );
-  await page.goto('/supply');
+  await page.goto('/');
 
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: 'Policies' })
     .click();
 
@@ -23,7 +23,7 @@ test('the policy in force opens from the rail as rules and as text, through the 
 test('a draft that cannot be read is refused under its text, which stays as typed', async ({
   page,
 }) => {
-  await page.goto('/supply/policies');
+  await page.goto('/policies');
   const text = page.getByRole('textbox', { name: 'Policy as text' });
   await expect(text).toHaveValue(/\[\[rules\]\]/);
 

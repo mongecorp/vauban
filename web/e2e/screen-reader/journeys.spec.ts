@@ -66,10 +66,10 @@ test('Robin is told what a named CVE affects, and why an artefact is affected', 
   test.setTimeout(150_000);
   const tag = `robin-${Date.now()}`;
   const digest = await pushedAndMatched(page, 'journeys/robin', tag);
-  await page.goto('/supply/affected');
+  await page.goto('/affected');
   await page.getByLabel('Advisory id').fill(CVE.toLowerCase());
   await page.getByRole('button', { name: 'Find' }).click();
-  const affectedArtefact = page.locator(`a[href="/supply/artefacts/${digest}"]`);
+  const affectedArtefact = page.locator(`a[href="/artefacts/${digest}"]`);
   await expect(affectedArtefact).toBeVisible();
   await heardAsRecorded(page, 'robin-1-what-it-affects');
 
@@ -84,18 +84,18 @@ test('Robin is told what a named CVE affects, and why an artefact is affected', 
 test('Alex is told, step by step, what turning enforcement on would refuse', async ({ page }) => {
   test.setTimeout(180_000);
   const repository = 'journeys/alex';
-  await page.goto('/supply/start');
+  await page.goto('/start');
   await expect(page.getByRole('heading', { level: 1, name: 'Get started' })).toBeVisible();
   await heardAsRecorded(page, 'alex-1-get-started');
 
   const digest = await pushedAndMatched(page, repository, `alex-${Date.now()}`);
-  await page.goto(`/supply/artefacts/${digest}`);
+  await page.goto(`/artefacts/${digest}`);
   await untilJudged(page);
   await page.getByRole('tab', { name: /^Findings/ }).click();
   await expect(page.getByRole('tabpanel').getByText('JOURNEYS-ROBIN-1').first()).toBeVisible();
   await heardAsRecorded(page, 'alex-2-artefact-findings');
 
-  await page.goto(`/supply/repositories/${repository}`);
+  await page.goto(`/repositories/${repository}`);
   await page.getByRole('button', { name: 'Enforce policy…' }).click();
   const preview = page.getByRole('dialog');
   await expect(preview).toContainText(/would refuse [1-9]\d* of the \d+ artefacts/);

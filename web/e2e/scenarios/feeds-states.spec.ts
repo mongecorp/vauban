@@ -20,7 +20,7 @@ async function signedIn(page: Page): Promise<void> {
 
 test('feeds that cannot be read are said to be unavailable for now', async ({ page }) => {
   await signedIn(page);
-  await page.goto('/supply/settings');
+  await page.goto('/settings');
   await whileServeIsStopped(async () => {
     await page.getByRole('main').getByRole('link', { name: 'Feeds' }).click();
     await expect(page.getByRole('alert').first()).toContainText('unavailable for now');
@@ -33,7 +33,7 @@ test('an install that syncs no feed says none keeps the advisories up to date', 
 }) => {
   await signedIn(page);
   await whileNoFeedHasSynced(async () => {
-    await page.goto('/supply/settings/feeds');
+    await page.goto('/settings/feeds');
     await expect(page.getByText('No feed keeps the advisories up to date.')).toBeVisible();
     await expectAccessible(page, 'Feeds, none synced');
   });
@@ -41,7 +41,7 @@ test('an install that syncs no feed says none keeps the advisories up to date', 
 
 test('a destination this server was not told about reads as not set', async ({ page }) => {
   await signedIn(page);
-  await page.goto('/supply/settings/feeds');
+  await page.goto('/settings/feeds');
 
   await expect(
     page.getByRole('row').filter({ hasText: 'OTEL_EXPORTER_OTLP_ENDPOINT' }),

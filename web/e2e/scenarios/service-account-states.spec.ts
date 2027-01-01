@@ -20,7 +20,7 @@ async function opened(page: Page): Promise<void> {
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-  await page.goto('/supply/settings');
+  await page.goto('/settings');
   await page.getByRole('main').getByRole('link', { name: 'Service accounts' }).click();
   await expect(page.getByRole('button', { name: 'Create service account' })).toBeVisible();
 }

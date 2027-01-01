@@ -82,7 +82,7 @@ export type PromotionRefusal = Problem &
                 @if (refusal.reference; as reference) {
                   <a
                     class="underline underline-offset-4"
-                    [routerLink]="'/supply/denials/' + reference"
+                    [routerLink]="'/denials/' + reference"
                     i18n
                     >See the refusal</a
                   >

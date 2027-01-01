@@ -281,12 +281,12 @@ describe('Overview', () => {
       '✓ 847 artefacts ingested See them',
       '? 31 ingested with composition undetermined Why?',
     ]);
-    expect(link(fixture, 'Review')).toBe('/supply/waivers');
-    expect(link(fixture, 'See them')).toBe('/supply/artefacts');
-    expect(link(fixture, 'See which')).toBe('/supply/advisories/42');
-    expect(link(fixture, 'See promotions')).toBe('/supply/audit?action=promote');
-    expect(link(fixture, 'See findings')).toBe('/supply/findings');
-    expect(link(fixture, 'Why?')).toBe('/supply/artefacts?composition=undetermined');
+    expect(link(fixture, 'Review')).toBe('/waivers');
+    expect(link(fixture, 'See them')).toBe('/artefacts');
+    expect(link(fixture, 'See which')).toBe('/advisories/42');
+    expect(link(fixture, 'See promotions')).toBe('/audit?action=promote');
+    expect(link(fixture, 'See findings')).toBe('/findings');
+    expect(link(fixture, 'Why?')).toBe('/artefacts?composition=undetermined');
   });
 
   it('says one advisory new in the advisory set in the singular', async () => {
@@ -315,7 +315,7 @@ describe('Overview', () => {
 
     expect(changes(fixture)).toEqual([]);
     expect(text(fixture)).toContain('Nothing changed since yesterday.');
-    expect(link(fixture, 'Get started')).toBe('/supply/start');
+    expect(link(fixture, 'Get started')).toBe('/start');
   });
 
   it('says nothing changed since yesterday without Get started once it is done', async () => {
@@ -337,7 +337,7 @@ describe('Overview', () => {
       },
     });
 
-    expect(link(fixture, 'Check the feeds')).toBe('/supply/settings/feeds');
+    expect(link(fixture, 'Check the feeds')).toBe('/settings/feeds');
   });
 
   it('offers no resolution while there is nothing behind it', async () => {
@@ -359,7 +359,7 @@ describe('Overview', () => {
       },
     });
 
-    expect(link(fixture, 'See not evaluated')).toBe('/supply/artefacts?verdict=unevaluable');
+    expect(link(fixture, 'See not evaluated')).toBe('/artefacts?verdict=unevaluable');
   });
 
   it('leads the artefacts that became non-compliant to the non-compliant ones when no advisory set is named', async () => {
@@ -370,7 +370,7 @@ describe('Overview', () => {
       sinceYesterday: { ...ADMINISTERING.sinceYesterday, becameNonCompliantUnder: undefined },
     });
 
-    expect(link(fixture, 'See which')).toBe('/supply/artefacts?verdict=non-compliant');
+    expect(link(fixture, 'See which')).toBe('/artefacts?verdict=non-compliant');
   });
 
   it('leads the pulls served without a verdict to the artefacts not evaluated', async () => {
@@ -383,7 +383,7 @@ describe('Overview', () => {
       },
     });
 
-    expect(link(fixture, 'See not evaluated')).toBe('/supply/artefacts?verdict=unevaluable');
+    expect(link(fixture, 'See not evaluated')).toBe('/artefacts?verdict=unevaluable');
   });
 
   it('shows no change feed to someone who is not shown one', async () => {

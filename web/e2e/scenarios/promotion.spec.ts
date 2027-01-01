@@ -174,7 +174,7 @@ async function digestOf(page: Page, repository: string, tag: string): Promise<st
 /** Promotes `digest` from `from` into the release repository through its page, as `tag`. */
 async function promoted(page: Page, digest: string, from: string, tag: string): Promise<void> {
   await untilWorkHasCaughtUp();
-  await page.goto(`/supply/artefacts/${digest}`);
+  await page.goto(`/artefacts/${digest}`);
   const source = page
     .locator('div')
     .filter({ has: page.getByText(`From ${from}`, { exact: true }) })
@@ -346,7 +346,7 @@ test.describe('refused by policy', () => {
 
     await whileCriticalIsRefused(page, async () => {
       await untilWorkHasCaughtUp();
-      await page.goto(`/supply/artefacts/${digest}`);
+      await page.goto(`/artefacts/${digest}`);
       await page.getByRole('button', { name: `Promote into ${RELEASE}` }).click();
       const dialog = page.getByRole('dialog', { name: `Promote from ${STAGING} into ${RELEASE}?` });
       await dialog.getByLabel(`Tag in ${RELEASE}`).fill(tag);

@@ -201,9 +201,7 @@ describe('Artefact', () => {
     ]);
     const link = document.querySelector('[aria-labelledby="images"] a');
     expect(link?.getAttribute('title')).toBe(LISTED);
-    expect(decodeURIComponent(link?.getAttribute('href') ?? '')).toBe(
-      `/supply/artefacts/${LISTED}`,
-    );
+    expect(decodeURIComponent(link?.getAttribute('href') ?? '')).toBe(`/artefacts/${LISTED}`);
   });
 
   it('says which repository lacks an image, and whether pulling it downloads it', async () => {
@@ -582,7 +580,7 @@ describe('Artefact', () => {
       '[aria-labelledby="held-in"] a',
     );
     expect(link?.textContent?.trim()).toBe('advisory set 42');
-    expect(link?.getAttribute('href')).toBe('/supply/advisories/42');
+    expect(link?.getAttribute('href')).toBe('/advisories/42');
   });
 
   it("names each verdict's link to the advisory set by the repository the verdict is for", async () => {
@@ -655,7 +653,7 @@ describe('Artefact', () => {
       'team/app trusts the signer ci@acme.example, identity issued by https://token.actions.githubusercontent.com, that signed the index sha256:7d1c2a3b4e5f listing it.',
     );
     expect(
-      (fixture.nativeElement as HTMLElement).querySelector(`a[href="/supply/artefacts/${INDEX}"]`),
+      (fixture.nativeElement as HTMLElement).querySelector(`a[href="/artefacts/${INDEX}"]`),
     ).not.toBeNull();
   });
 
@@ -840,10 +838,7 @@ describe('Artefact', () => {
     const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
       '[aria-labelledby="held-in"] a',
     );
-    expect([link?.getAttribute('href'), link?.title]).toEqual([
-      `/supply/artefacts/${image}`,
-      image,
-    ]);
+    expect([link?.getAttribute('href'), link?.title]).toEqual([`/artefacts/${image}`, image]);
   });
 
   const COMPOSITION = { method: 'GET', href: `${READ}/composition` };
@@ -918,7 +913,7 @@ describe('Artefact', () => {
     const fixture = await suppliedIn(['team/app'], supplied());
 
     const link = (fixture.nativeElement as HTMLElement).querySelector(
-      `a[href="/supply/artefacts/${SBOM}"]`,
+      `a[href="/artefacts/${SBOM}"]`,
     );
     expect(link?.textContent?.trim()).toBe('See the SBOM');
   });
@@ -1152,7 +1147,7 @@ describe('Artefact', () => {
     const link = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a')).find(
       (a) => a.textContent?.trim() === 'CVE-2023-42363',
     );
-    expect(link?.getAttribute('href')).toBe('/supply/affected/CVE-2023-42363');
+    expect(link?.getAttribute('href')).toBe('/affected/CVE-2023-42363');
   });
 
   it('says the CVSS base score of each finding, or that its advisory states none', async () => {
@@ -2143,7 +2138,7 @@ describe('Artefact', () => {
     const text = (document.body.textContent ?? '').replace(/\s+/g, ' ');
     expect(text).toContain('Policy refuses this artefact for the target repository.');
     const denial = Array.from(document.querySelectorAll('a')).find((link) =>
-      link.getAttribute('href')?.endsWith('/supply/denials/dn_0190'),
+      link.getAttribute('href')?.endsWith('/denials/dn_0190'),
     );
     expect(denial).toBeDefined();
   });
@@ -2376,7 +2371,7 @@ describe('Artefact, inside the frame', () => {
     fixture.detectChanges();
 
     const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
-      'a[href="/supply/advisories/42"]',
+      'a[href="/advisories/42"]',
     );
     expect(link?.getAttribute('aria-label')).toBe(
       'advisory set 42, which the findings were read against',

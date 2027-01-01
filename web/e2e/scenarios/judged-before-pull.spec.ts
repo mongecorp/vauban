@@ -67,7 +67,7 @@ test('an artefact pushed with no finding into an enforcing repository is judged 
     CLEAN,
   ]);
 
-  await openedUntilShown(page, `/supply/artefacts/${digest}`, holding, 'Compliant');
+  await openedUntilShown(page, `/artefacts/${digest}`, holding, 'Compliant');
   await expect(holding(page)).toContainText(/As of advisory set \d+, policy version \d+/);
   await expectAccessible(page, 'an artefact judged compliant');
   expect((await pulledManifest(page.request, OPERATOR, ENFORCED, digest)).status).toBe(200);
@@ -90,7 +90,7 @@ test('an artefact of unknown composition is judged and refused under the rule th
       timeout: 60_000,
     })
     .toBe(403);
-  await page.goto(`/supply/artefacts/${digest}`);
+  await page.goto(`/artefacts/${digest}`);
   await expect(holding(page)).toContainText(/As of advisory set \d+, policy version \d+/);
   await expectAccessible(page, 'an artefact of unknown composition, refused');
 });
@@ -108,7 +108,7 @@ test('an artefact composed but not matched yet reads as pending, and its pull wa
     ]);
     await openedUntilShown(
       page,
-      `/supply/artefacts/${digest}`,
+      `/artefacts/${digest}`,
       holding,
       'Pending: it is not matched against the advisories yet.',
     );
@@ -116,6 +116,6 @@ test('an artefact composed but not matched yet reads as pending, and its pull wa
     expect((await pulledManifest(page.request, OPERATOR, ENFORCED, digest)).status).toBe(503);
   });
 
-  await openedUntilShown(page, `/supply/artefacts/${digest}`, holding, 'Compliant');
+  await openedUntilShown(page, `/artefacts/${digest}`, holding, 'Compliant');
   expect((await pulledManifest(page.request, OPERATOR, ENFORCED, digest)).status).toBe(200);
 });

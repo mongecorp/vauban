@@ -34,7 +34,7 @@ type SuppliedCompositionView = components['schemas']['SuppliedCompositionView'];
         }</span
       >&ngsp;<a
         class="underline underline-offset-4"
-        [routerLink]="['/supply/artefacts', supplied().sbom]"
+        [routerLink]="['/artefacts', supplied().sbom]"
         [title]="supplied().sbom"
         i18n
         >See the SBOM</a

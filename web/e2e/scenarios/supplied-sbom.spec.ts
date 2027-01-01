@@ -176,21 +176,21 @@ test('an image Vauban could not read, judged on the SBOM its publisher signed wi
     .toMatch(`Its source states no severity, and ${REPOSITORY}'s policy counts it as critical.`);
   expect(refusal).toContain('refused by policy');
 
-  await page.goto(`/supply/artefacts/${image}`);
+  await page.goto(`/artefacts/${image}`);
   const main = page.getByRole('main');
   await expect(main).toContainText(
     /Vauban could not read its composition; it was supplied as an SBOM, signed with a key, \S+\./,
   );
   await expect(page.getByRole('link', { name: 'See the SBOM' })).toHaveAttribute(
     'href',
-    `/supply/artefacts/${sbom}`,
+    `/artefacts/${sbom}`,
   );
   await expect(main).toContainText(
     `Judged on the supplied SBOM, signed with a key ${REPOSITORY} trusts.`,
   );
   await expectAccessible(page, 'an artefact judged on a supplied SBOM');
 
-  const address = /https?:\/\/\S+\/supply\/denials\/[\w-]+/.exec(refusal)?.[0];
+  const address = /https?:\/\/\S+\/denials\/[\w-]+/.exec(refusal)?.[0];
   expect(address, 'the refusal names the page that explains it').toBeDefined();
   await page.goto(new URL(address!).pathname);
   await expect(page.getByRole('main')).toContainText(

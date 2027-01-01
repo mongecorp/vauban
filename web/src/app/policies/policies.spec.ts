@@ -201,9 +201,7 @@ describe('Policies', () => {
 
     const back = (fixture.nativeElement as HTMLElement).querySelector('a');
     expect(back?.textContent?.trim()).toBe('Back to the enforcement preview of released/app');
-    expect(back?.getAttribute('href')).toBe(
-      '/supply/repositories/released/app?preview=enforcement',
-    );
+    expect(back?.getAttribute('href')).toBe('/repositories/released/app?preview=enforcement');
   });
 
   it('leads back to no preview when reached from none', async () => {

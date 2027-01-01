@@ -40,7 +40,7 @@ test('the page of a multi-arch image lists its images, and the one a remote has 
     expect(pulled.status).toBe(200);
   }
 
-  await page.goto(`/supply/artefacts/${index}`);
+  await page.goto(`/artefacts/${index}`);
 
   const listed = page.getByRole('region', { name: 'Lists 2 images' });
   const [amd64, arm64] = [

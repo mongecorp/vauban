@@ -33,7 +33,7 @@ async function signedIn(page: Page): Promise<void> {
 /** A person invited by the operator on `administrator`, who joined in a browser of their own. */
 async function joined(browser: Browser, administrator: Page): Promise<string> {
   const name = `jesse-${Date.now()}`;
-  await administrator.goto('/supply/settings/principals');
+  await administrator.goto('/settings/principals');
   await administrator.getByLabel('Name of the person to invite').fill(name);
   await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
   const link = await administrator.getByText(/\/join#/).textContent();
@@ -52,7 +52,7 @@ function seeded(statement: string): void {
 
 test('principals that cannot be read are refused in words', async ({ page }) => {
   await signedIn(page);
-  await page.goto('/supply/settings');
+  await page.goto('/settings');
   await whileServeIsStopped(async () => {
     await page.getByRole('link', { name: /Principals/ }).click();
     await expect(page.getByRole('alert')).not.toBeEmpty();
@@ -63,7 +63,7 @@ test('principals that cannot be read are refused in words', async ({ page }) => 
 test('with no invitation pending and no request waiting, each list says so', async ({ page }) => {
   seeded('DELETE FROM invitation; DELETE FROM sign_up_request');
   await signedIn(page);
-  await page.goto('/supply/settings/principals');
+  await page.goto('/settings/principals');
 
   await expect(page.getByText('No invitation is pending.')).toBeVisible();
   await expect(page.getByText('No request is waiting.')).toBeVisible();
@@ -74,7 +74,7 @@ test('a wrong password asked as proof is refused in the dialog, and nothing chan
   page,
 }) => {
   await signedIn(page);
-  await page.goto('/supply/settings/principals');
+  await page.goto('/settings/principals');
   letFiveMinutesPass(OPERATOR);
   await page.getByRole('button', { name: 'Require of everyone' }).click();
   const proof = page.getByRole('dialog', { name: 'Prove it is you' });
@@ -93,7 +93,7 @@ test('resetting a person’s second factors asks first, then says it is done', a
 }) => {
   await signedIn(page);
   const name = await joined(browser, page);
-  await page.goto('/supply/settings/principals');
+  await page.goto('/settings/principals');
   await page.getByRole('button', { name: `Reset second factors of ${name}…` }).click();
   await expectAccessible(page, 'Principals, asked before resetting second factors');
   await page.getByRole('button', { name: 'Reset second factors', exact: true }).click();
@@ -106,7 +106,7 @@ test('a switch the server cannot answer is refused over the page, and stays as i
   page,
 }) => {
   await signedIn(page);
-  await page.goto('/supply/settings/principals');
+  await page.goto('/settings/principals');
   await expect(page.getByText('Left to each.', { exact: true })).toBeVisible();
   await whileServeIsStopped(async () => {
     await page.getByRole('button', { name: 'Require of everyone' }).click();

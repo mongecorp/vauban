@@ -20,7 +20,7 @@ import { vaubanMark } from '@shared/mark';
     >
       <div class="flex flex-col gap-8 px-6 py-8 md:px-12 md:py-10">
         <a
-          routerLink="/supply"
+          routerLink="/"
           class="flex w-fit items-center gap-3 text-2xl font-bold tracking-tight [font-stretch:88%]"
         >
           <ng-icon name="vaubanMark" class="text-3xl" aria-hidden="true" />

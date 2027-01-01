@@ -1,6 +1,6 @@
 - main:
   - link "Vauban":
-    - /url: /supply
+    - /url: /
   - heading "Password reset" [level=1]
   - alert: This link holds no password reset.
   - link "Sign in":

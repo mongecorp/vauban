@@ -63,7 +63,7 @@ async function untilRowSays(
 ): Promise<void> {
   const cells = page.getByRole('row').filter({ hasText: advisory }).getByRole('cell');
   await expect(async () => {
-    await page.goto('/supply/findings');
+    await page.goto('/findings');
     await expect(cells).toHaveText(
       [
         'No severity stated No CVSS base score stated',

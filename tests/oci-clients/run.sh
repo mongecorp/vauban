@@ -157,7 +157,7 @@ for _ in $(seq 60); do
   ! grep -q "refused by policy" "${WORK}/refused" || break
   sleep 1
 done
-for told in "rule \`${RULE}\`" "It is unsigned" "${VAUBAN_PUBLIC_URL}/supply/denials/dn_"; do
+for told in "rule \`${RULE}\`" "It is unsigned" "${VAUBAN_PUBLIC_URL}/denials/dn_"; do
   grep -qF "${told}" "${WORK}/refused" ||
     { cat "${WORK}/refused" >&2; tail -n 20 "${WORK}/work.log" >&2; fail "podman did not print: ${told}"; }
 done
@@ -172,7 +172,7 @@ for _ in $(seq 60); do
   ! grep -q "refused by policy" "${WORK}/refused" || break
   sleep 1
 done
-for told in "rule \`${RULE}\`" "It is unsigned" "${VAUBAN_PUBLIC_URL}/supply/denials/dn_"; do
+for told in "rule \`${RULE}\`" "It is unsigned" "${VAUBAN_PUBLIC_URL}/denials/dn_"; do
   grep -qF "${told}" "${WORK}/refused" ||
     { cat "${WORK}/refused" >&2; tail -n 20 "${WORK}/work.log" >&2; fail "Helm did not print: ${told}"; }
 done

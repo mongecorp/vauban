@@ -36,7 +36,7 @@ describe('Rail', () => {
     const rail = shown(ADMINISTERING);
 
     expect(links(rail)[0]).toBe('Get started 3 of 5 steps done');
-    expect(rail.querySelector('a')?.getAttribute('href')).toBe('/supply/start');
+    expect(rail.querySelector('a')?.getAttribute('href')).toBe('/start');
   });
 
   it('no longer leads to Get started once it is complete', () => {

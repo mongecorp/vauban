@@ -138,7 +138,7 @@ import { Page } from '@shared/page';
                     <a
                       class="font-mono text-xs underline underline-offset-4"
                       [title]="artefact.digest"
-                      [routerLink]="'/supply/artefacts/' + artefact.digest"
+                      [routerLink]="'/artefacts/' + artefact.digest"
                       >{{ short(artefact.digest) }}</a
                     >
                     <span class="text-muted-foreground">
@@ -177,7 +177,7 @@ import { Page } from '@shared/page';
                     <a
                       class="font-mono text-xs underline underline-offset-4"
                       [title]="artefact.digest"
-                      [routerLink]="'/supply/artefacts/' + artefact.digest"
+                      [routerLink]="'/artefacts/' + artefact.digest"
                       >{{ short(artefact.digest) }}</a
                     >
                     <span class="text-muted-foreground">{{ cause(artefact.cause) }}</span>

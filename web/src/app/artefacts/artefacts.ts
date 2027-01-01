@@ -118,8 +118,8 @@ import { Page } from '@shared/page';
                 <p class="font-semibold" i18n>Nothing you may read has been pushed yet.</p>
                 @if (available.isGetSetUpOffered()) {
                   <p i18n>
-                    <a routerLink="/supply/settings/tokens" class="underline">Get set up</a> shows
-                    how to point Docker, npm and Maven at Vauban.
+                    <a routerLink="/settings/tokens" class="underline">Get set up</a> shows how to
+                    point Docker, npm and Maven at Vauban.
                   </p>
                 }
               }

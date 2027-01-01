@@ -200,7 +200,7 @@ export async function whileTheFeedsAreADayOld(act: () => Promise<void>): Promise
 
 /** Has `administrator` invite a person as `name`, who joins by the link and is signed in on `page`. */
 export async function joined(administrator: Page, page: Page, name: string): Promise<void> {
-  await administrator.goto('/supply/settings/principals');
+  await administrator.goto('/settings/principals');
   await administrator.getByLabel('Name of the person to invite').fill(name);
   await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
   const link = await administrator.getByText(/\/join#/).textContent();
@@ -212,7 +212,7 @@ export async function joined(administrator: Page, page: Page, name: string): Pro
 
 /** Leaves sign-up open or closed, whatever an earlier scenario left, as an administrator does. */
 export async function signUpLeft(page: Page, state: 'open' | 'closed'): Promise<void> {
-  await page.goto('/supply/settings/principals');
+  await page.goto('/settings/principals');
   await expect(page.getByText(/^Sign-up is (open|closed)\.$/)).toBeVisible();
   const toggle = page.getByRole('button', {
     name: state === 'open' ? 'Open sign-up' : 'Close sign-up',

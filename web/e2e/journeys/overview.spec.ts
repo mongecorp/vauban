@@ -4,9 +4,9 @@ import { accessibilityViolations } from '../a11y/axe';
 test('an administrator sees how the platform is working and what changed since yesterday', async ({
   page,
 }) => {
-  await page.goto('/supply/start');
+  await page.goto('/start');
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: 'Overview' })
     .click();
 
