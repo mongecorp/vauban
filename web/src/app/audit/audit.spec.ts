@@ -219,9 +219,8 @@ describe('Audit', () => {
   it('lays the record out in the table look every list shares', async () => {
     await opened();
 
-    expect(document.querySelector('thead')?.classList).toContain('text-muted-foreground');
     expect(Array.from(document.querySelectorAll('th'), (cell) => cell.className)).toEqual(
-      Array(5).fill(expect.stringContaining('column-title')),
+      Array(5).fill(expect.stringContaining('column-name')),
     );
     expect(document.querySelector('td')?.classList).toContain('border-b');
   });

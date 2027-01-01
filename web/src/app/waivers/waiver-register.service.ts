@@ -27,7 +27,15 @@ export class WaiverRegister {
   private readonly server = inject(WaiversService);
   private readonly home = inject(ApiHome);
 
+  /** The register's first page, with what it counts and offers. */
   readonly register = signal<WaiversView | undefined>(undefined);
+  /** The waivers in force read so far, the next to expire first. */
+  readonly inForce = signal<readonly WaiverView[]>([]);
+  readonly moreInForce = signal<Affordance | undefined>(undefined);
+  /** The ended waivers read so far, the last to end first; undefined until asked for. */
+  readonly ended = signal<readonly WaiverView[] | undefined>(undefined);
+  readonly moreEnded = signal<Affordance | undefined>(undefined);
+  readonly isReadingMore = signal(false);
   readonly refusal = signal<Problem | undefined>(undefined);
   /** What the waiver being asked for would suppress, once the server has counted it. */
   readonly consequence = signal<Consequence | undefined>(undefined);
@@ -37,18 +45,10 @@ export class WaiverRegister {
 
   readonly isKept = computed(() => !!this.home.affordances().waivers || this.home.isUnreadable());
   /** No waiver was ever granted here. */
-  readonly isEmpty = computed(() => this.register()?.waivers.length === 0);
-  /** Those in force, the next to expire first. */
-  readonly current = computed(() =>
-    (this.register()?.waivers ?? [])
-      .filter((waiver) => ['expiring', 'in-force'].includes(waiver.standing))
-      .sort((one, other) => one.expiresAt.localeCompare(other.expiresAt)),
-  );
-  readonly ended = computed(() =>
-    (this.register()?.waivers ?? []).filter(
-      (waiver) => !['expiring', 'in-force'].includes(waiver.standing),
-    ),
-  );
+  readonly isEmpty = computed(() => {
+    const register = this.register();
+    return !!register && register.inForceCount + register.endedCount === 0;
+  });
 
   /** Reads the register through the link the API home offers. */
   async load(): Promise<void> {
@@ -65,6 +65,37 @@ export class WaiverRegister {
       return;
     }
     this.register.set(read.answer);
+    this.inForce.set(read.answer.waivers);
+    this.moreInForce.set(read.answer.next ?? undefined);
+  }
+
+  /** Reads the ended waivers from the last to end. */
+  async readEnded(): Promise<void> {
+    const offered = this.register()?.affordances.ended;
+    if (!offered) {
+      return;
+    }
+    const page = await this.readPage(offered);
+    if (page) {
+      this.ended.set(page.waivers);
+      this.moreEnded.set(page.next ?? undefined);
+    }
+  }
+
+  async showMoreInForce(): Promise<void> {
+    const page = await this.readMore(this.moreInForce());
+    if (page) {
+      this.inForce.update((shown) => [...shown, ...page.waivers]);
+      this.moreInForce.set(page.next ?? undefined);
+    }
+  }
+
+  async showMoreEnded(): Promise<void> {
+    const page = await this.readMore(this.moreEnded());
+    if (page) {
+      this.ended.update((shown) => [...(shown ?? []), ...page.waivers]);
+      this.moreEnded.set(page.next ?? undefined);
+    }
   }
 
   /** Asks what the waiver would suppress, before anything is granted. */
@@ -113,9 +144,33 @@ export class WaiverRegister {
     }
     const sent = await this.send<null>(offered);
     if ('answer' in sent) {
-      await this.load();
+      this.inForce.update((shown) => shown.filter(({ id }) => id !== waiver.id));
+      this.register.update(
+        (register) =>
+          register && {
+            ...register,
+            inForceCount: register.inForceCount - 1,
+            endedCount: register.endedCount + 1,
+          },
+      );
     }
     return sent;
+  }
+
+  private async readMore(next: Affordance | undefined): Promise<WaiversView | undefined> {
+    if (!next || this.isReadingMore()) {
+      return undefined;
+    }
+    this.isReadingMore.set(true);
+    const page = await this.readPage(next);
+    this.isReadingMore.set(false);
+    return page;
+  }
+
+  private async readPage(offered: Affordance): Promise<WaiversView | undefined> {
+    const read = await this.send<WaiversView>(offered);
+    this.refusal.set('problem' in read ? read.problem : undefined);
+    return 'answer' in read ? read.answer : undefined;
   }
 
   private async send<T>(offered: Affordance, body?: object): Promise<Sent<T>> {

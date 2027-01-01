@@ -11,6 +11,10 @@ import {
   viewChild,
   viewChildren,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { signPlus } from '@shared/signs';
+import { HlmTooltip } from '@spartan-ng/helm/tooltip';
 import { components } from '@contract';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
@@ -50,9 +54,12 @@ type TokenView = components['schemas']['TokenView'];
     AccountToken,
     FitsTheWindow,
     HlmDialogImports,
+    HlmTooltip,
+    NgIcon,
+    NgTemplateOutlet,
     TableImports,
   ],
-  providers: [FreshProof, InstallServiceAccounts],
+  providers: [FreshProof, InstallServiceAccounts, provideIcons({ signPlus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section vbPage class="gap-6">
@@ -94,98 +101,87 @@ type TokenView = components['schemas']['TokenView'];
             <table vbTable class="min-w-208">
               <thead vbTableHead>
                 <tr>
-                  <th vbHeaderCell scope="col" class="w-64 pl-9" i18n>Token</th>
+                  <th vbHeaderCell scope="col" class="w-64" i18n>Account</th>
+                  <th vbHeaderCell scope="col" class="w-44" i18n>Token</th>
                   <th vbHeaderCell scope="col" i18n>Reaches</th>
-                  <th vbHeaderCell scope="col" class="w-52" i18n>Expires</th>
-                  <th vbHeaderCell scope="col" class="w-36">
+                  <th vbHeaderCell scope="col" class="w-44" i18n>Expires</th>
+                  <th vbHeaderCell scope="col" class="w-10 pr-0!">
                     <span class="sr-only" i18n>Actions</span>
                   </th>
                 </tr>
               </thead>
               @for (account of accounts.serviceAccounts; track account.name) {
-                <tbody vbTableBody>
-                  <tr class="bg-secondary">
-                    <th scope="rowgroup" colspan="3" class="border-b py-2.5 pr-4 pl-3 font-normal">
-                      <span class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                        <span class="text-base font-semibold break-all">{{ account.name }}</span>
-                        @if (account.isDeclared) {
-                          <span class="item-tag" i18n>In the access declaration</span>
-                        }
-                        @if (install.tokens()[account.name]; as held) {
-                          <span class="text-muted-foreground" i18n>
-                            {held.tokens.length, plural,
-                              =0 {no token yet}
-                              =1 {1 token}
-                              other {{{ held.tokens.length }} tokens}
-                            }
-                          </span>
-                        }
-                      </span>
-                    </th>
-                    <td class="border-b py-2.5 pr-3 text-right">
-                      <button
-                        #issueButton
-                        hlmBtn
-                        variant="outline"
-                        size="sm"
-                        type="button"
-                        [attr.aria-label]="issueTokenSaid(account.name)"
-                        (click)="issuingTo.set(account.name)"
-                        i18n
-                      >
-                        Issue a token
-                      </button>
-                    </td>
-                  </tr>
-                  @if (install.issued(); as issued) {
-                    @if (issued.account === account.name) {
-                      <tr>
-                        <td colspan="4" class="border-b py-3 pl-9">
-                          <div
-                            class="flex flex-col gap-2 shown-once p-4"
-                            [vbKeepsSecret]="leavingQuestion()"
-                          >
-                            <p #issuedStatement tabindex="-1" class="font-medium break-all" i18n>
-                              {{ account.name }} / {{ issued.minted.token.name }} — shown once,
-                              here, now
-                            </p>
-                            <vb-snippet
-                              [text]="issued.minted.secret"
-                              [names]="tokenSaid(issued.minted.token.name)"
-                            />
-                            <p class="text-muted-foreground text-sm" i18n>
-                              Expires {{ day(issued.minted.token.expiresAt) }}. Leaving this page
-                              loses it, and the page asks before you leave.
-                            </p>
-                          </div>
-                        </td>
-                      </tr>
-                    }
+                @let held = install.tokens()[account.name];
+                @let issued = issuedTo(account.name);
+                <tbody vbTableBody class="[&>tr:last-child>*]:border-input">
+                  @if (issued) {
+                    <tr>
+                      <ng-container
+                        *ngTemplateOutlet="
+                          accountCell;
+                          context: { $implicit: account, rows: (held?.tokens?.length ?? 0) + 1 }
+                        "
+                      />
+                      <td colspan="4" class="border-b py-3">
+                        <div
+                          class="flex flex-col gap-2 shown-once p-4"
+                          [vbKeepsSecret]="leavingQuestion()"
+                        >
+                          <p #issuedStatement tabindex="-1" class="font-medium break-all" i18n>
+                            {{ account.name }} / {{ issued.token.name }} — shown once, here, now
+                          </p>
+                          <vb-snippet
+                            [text]="issued.secret"
+                            [names]="tokenSaid(issued.token.name)"
+                          />
+                          <p class="text-muted-foreground text-sm" i18n>
+                            Expires {{ day(issued.token.expiresAt) }}. Leaving this page loses it,
+                            and the page asks before you leave.
+                          </p>
+                        </div>
+                      </td>
+                    </tr>
                   }
-                  @for (token of install.tokens()[account.name]?.tokens; track token.id) {
+                  @for (token of held?.tokens; track token.id) {
                     <tr
                       vbAccountToken
                       [token]="token"
                       [unnarrowed]="everythingGrantedTo(account.name)"
                       [revoking]="revoke"
-                    ></tr>
+                    >
+                      @if ($first && !issued) {
+                        <ng-container
+                          *ngTemplateOutlet="
+                            accountCell;
+                            context: { $implicit: account, rows: held?.tokens?.length }
+                          "
+                        />
+                      }
+                    </tr>
+                  } @empty {
+                    @if (!issued) {
+                      <tr>
+                        <ng-container
+                          *ngTemplateOutlet="accountCell; context: { $implicit: account, rows: 1 }"
+                        />
+                        <td vbItemCell colspan="4" class="text-muted-foreground">
+                          @if (held) {
+                            <ng-container i18n>No token yet.</ng-container>
+                          }
+                        </td>
+                      </tr>
+                    }
                   }
                 </tbody>
               }
               @for (name of accounts.outOfUse; track name) {
                 <tbody vbTableBody>
-                  <tr class="bg-secondary">
-                    <th scope="rowgroup" colspan="4" class="border-b py-2.5 pr-4 pl-3 font-normal">
-                      <span class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                        <span class="text-muted-foreground text-base font-semibold break-all">{{
-                          name
-                        }}</span>
-                        <span class="item-tag" i18n>Out of use</span>
-                      </span>
-                    </th>
-                  </tr>
                   <tr>
-                    <td colspan="4" class="text-muted-foreground border-b py-3 pr-4 pl-9" i18n>
+                    <th vbItemCell scope="rowgroup" class="border-input text-muted-foreground">
+                      <span class="line-clamp-1 text-base font-semibold break-all">{{ name }}</span>
+                      <span class="block text-xs" i18n>out of use</span>
+                    </th>
+                    <td vbItemCell colspan="4" class="border-input text-muted-foreground" i18n>
                       The access declaration no longer lists it, and its tokens are refused. Listed
                       again, it needs new ones.
                     </td>
@@ -193,6 +189,39 @@ type TokenView = components['schemas']['TokenView'];
                 </tbody>
               }
             </table>
+            <ng-template #accountCell let-account let-rows="rows">
+              <th
+                scope="rowgroup"
+                [attr.rowspan]="rows"
+                class="border-input border-b pr-4 align-top font-normal"
+              >
+                <div class="flex h-16 items-center justify-between gap-2">
+                  <span class="min-w-0">
+                    <span class="line-clamp-1 text-base font-semibold break-all">{{
+                      account.name
+                    }}</span>
+                    @if (account.isDeclared) {
+                      <span class="text-muted-foreground block text-xs" i18n
+                        >in the access declaration</span
+                      >
+                    }
+                  </span>
+                  <button
+                    #issueButton
+                    hlmBtn
+                    variant="ghost"
+                    size="icon"
+                    type="button"
+                    hlmTooltip="Issue a token"
+                    i18n-hlmTooltip
+                    [attr.aria-label]="issueTokenSaid(account.name)"
+                    (click)="issuingTo.set(account.name)"
+                  >
+                    <ng-icon name="signPlus" aria-hidden="true" />
+                  </button>
+                </div>
+              </th>
+            </ng-template>
           </div>
         }
         <hlm-dialog [state]="isCreating() ? 'open' : 'closed'" (closed)="isCreating.set(false)">
@@ -207,7 +236,7 @@ type TokenView = components['schemas']['TokenView'];
         </hlm-dialog>
         @for (account of accounts.serviceAccounts; track account.name) {
           @if (issuingTo() === account.name && install.tokens()[account.name]; as held) {
-            <hlm-dialog state="open" (closed)="cancelIssuing(account.name)">
+            <hlm-dialog [state]="'open'" (closed)="cancelIssuing(account.name)">
               <ng-template hlmDialogPortal>
                 <hlm-dialog-content [showCloseButton]="false" vbFitsTheWindow>
                   <hlm-dialog-header>
@@ -254,6 +283,12 @@ export class ServiceAccounts implements OnInit, ShowsASecret {
   protected readonly everythingGrantedTo = everythingGrantedTo;
   protected readonly issueTokenSaid = issueTokenSaid;
   protected readonly tokenSaid = tokenSaid;
+
+  /** The token just issued to `account`, while its secret is on screen. */
+  protected issuedTo(account: string) {
+    const issued = this.install.issued();
+    return issued?.account === account ? issued.minted : undefined;
+  }
 
   /** What leaving asks while a token's secret is on screen. */
   readonly leavingQuestion = computed(() => {

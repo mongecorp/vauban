@@ -90,11 +90,8 @@ describe('Feeds', () => {
     const fixture = await opened();
 
     const element = fixture.nativeElement as HTMLElement;
-    expect(Array.from(element.querySelectorAll('thead'), (head) => head.className)).toEqual(
-      Array(2).fill(expect.stringContaining('text-muted-foreground')),
-    );
     expect(Array.from(element.querySelectorAll('th'), (cell) => cell.className)).toEqual(
-      Array(4).fill(expect.stringContaining('column-title')),
+      Array(4).fill(expect.stringContaining('column-name')),
     );
   });
 

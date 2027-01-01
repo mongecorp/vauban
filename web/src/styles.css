@@ -176,21 +176,6 @@
   font-weight: 600;
 }
 
-/* what a list's item is or is in, said beside its name */
-@utility item-tag {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  border-width: 1px;
-  border-color: var(--input);
-  border-radius: var(--radius);
-  padding-inline: calc(var(--spacing) * 1.5);
-  font-size: 0.75rem;
-  line-height: 1.125rem;
-  font-weight: 400;
-  white-space: nowrap;
-}
-
 /* a thick rule and a thin one, over a list or a table */
 @utility ruled {
   padding-top: 6px;

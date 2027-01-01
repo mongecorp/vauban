@@ -13,6 +13,7 @@ import { Toasts } from '@core/toasts/toasts';
 import { Drawing } from '@shared/drawing';
 import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
+import { Sending } from '@shared/sending';
 import { FitsTheWindow } from '@shared/dialog-fit';
 import { TableImports } from '@shared/table';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -34,6 +35,7 @@ type WaiverView = components['schemas']['WaiverView'];
     Drawing,
     GrantForm,
     Refusal,
+    Sending,
     WaiverRow,
     FitsTheWindow,
     HlmButtonImports,
@@ -67,78 +69,106 @@ type WaiverView = components['schemas']['WaiverView'];
         @if (!kept.affordances.grant) {
           <p class="text-muted-foreground text-sm" i18n>You may grant a waiver in no repository.</p>
         }
-        <hlm-tabs [tab]="'current'" class="gap-4">
+        <hlm-tabs [tab]="'in-force'" (tabActivated)="activated($event)" class="gap-4">
           <hlm-tabs-list aria-label="Waivers by standing" i18n-aria-label>
-            <button [hlmTabsTrigger]="'current'" i18n>
-              In force ({{ register.current().length }})
-            </button>
-            <button [hlmTabsTrigger]="'ended'" i18n>Ended ({{ register.ended().length }})</button>
+            <button [hlmTabsTrigger]="'in-force'" i18n>In force ({{ kept.inForceCount }})</button>
+            <button [hlmTabsTrigger]="'ended'" i18n>Ended ({{ kept.endedCount }})</button>
           </hlm-tabs-list>
-          <div [hlmTabsContent]="'current'">
+          <div [hlmTabsContent]="'in-force'">
             <div
               class="relative overflow-x-auto"
               role="region"
-              [attr.aria-label]="'Waivers in force'"
+              aria-label="Waivers in force"
+              i18n-aria-label
               tabindex="0"
             >
               <table vbTable class="min-w-208">
                 <thead vbTableHead>
                   <tr>
-                    <th vbHeaderCell scope="col" class="w-44" i18n>Advisory</th>
-                    <th vbHeaderCell scope="col" i18n>What it waives, and why</th>
-                    <th vbHeaderCell scope="col" class="w-36" i18n>Repository</th>
+                    <th vbHeaderCell scope="col" class="w-52" i18n>Advisory</th>
+                    <th vbHeaderCell scope="col" i18n>What it waives</th>
+                    <th vbHeaderCell scope="col" i18n>Why</th>
                     <th vbHeaderCell scope="col" class="w-32" i18n>Expires</th>
-                    <th vbHeaderCell scope="col" class="w-28">
+                    <th vbHeaderCell scope="col" class="w-10 pr-0!">
                       <span class="sr-only" i18n>Actions</span>
                     </th>
                   </tr>
                 </thead>
-                <tbody vbTableBody>
-                  @for (waiver of register.current(); track waiver.id) {
-                    <tr vbWaiverRow [waiver]="waiver" [revoking]="revoke"></tr>
-                  } @empty {
+                @for (waiver of register.inForce(); track waiver.id) {
+                  <tbody vbTableBody vbWaiverRow [waiver]="waiver" [revoking]="revoke"></tbody>
+                } @empty {
+                  <tbody vbTableBody>
                     <tr>
-                      <td vbCell colspan="5" class="text-muted-foreground" i18n>
+                      <td vbItemCell colspan="5" class="text-muted-foreground" i18n>
                         No waiver is in force.
                       </td>
                     </tr>
-                  }
-                </tbody>
+                  </tbody>
+                }
               </table>
             </div>
+            @if (register.moreInForce()) {
+              <button
+                hlmBtn
+                variant="outline"
+                type="button"
+                class="mt-4"
+                [vbSending]="register.isReadingMore()"
+                (click)="register.showMoreInForce()"
+                i18n
+              >
+                Show more
+              </button>
+            }
           </div>
           <div [hlmTabsContent]="'ended'">
             <div
               class="relative overflow-x-auto"
               role="region"
-              [attr.aria-label]="'Waivers ended'"
+              aria-label="Waivers ended"
+              i18n-aria-label
               tabindex="0"
             >
               <table vbTable class="min-w-208">
                 <thead vbTableHead>
                   <tr>
-                    <th vbHeaderCell scope="col" class="w-44" i18n>Advisory</th>
-                    <th vbHeaderCell scope="col" i18n>What it waives, and why</th>
-                    <th vbHeaderCell scope="col" class="w-36" i18n>Repository</th>
+                    <th vbHeaderCell scope="col" class="w-52" i18n>Advisory</th>
+                    <th vbHeaderCell scope="col" i18n>What it waives</th>
+                    <th vbHeaderCell scope="col" i18n>Why</th>
                     <th vbHeaderCell scope="col" class="w-32" i18n>Ended</th>
-                    <th vbHeaderCell scope="col" class="w-28">
+                    <th vbHeaderCell scope="col" class="w-10 pr-0!">
                       <span class="sr-only" i18n>Actions</span>
                     </th>
                   </tr>
                 </thead>
-                <tbody vbTableBody>
-                  @for (waiver of register.ended(); track waiver.id) {
-                    <tr vbWaiverRow [waiver]="waiver" [revoking]="revoke"></tr>
-                  } @empty {
-                    <tr>
-                      <td vbCell colspan="5" class="text-muted-foreground" i18n>
-                        No waiver has ended.
-                      </td>
-                    </tr>
+                @for (waiver of register.ended(); track waiver.id) {
+                  <tbody vbTableBody vbWaiverRow [waiver]="waiver" [revoking]="revoke"></tbody>
+                } @empty {
+                  @if (register.ended()) {
+                    <tbody vbTableBody>
+                      <tr>
+                        <td vbItemCell colspan="5" class="text-muted-foreground" i18n>
+                          No waiver has ended.
+                        </td>
+                      </tr>
+                    </tbody>
                   }
-                </tbody>
+                }
               </table>
             </div>
+            @if (register.moreEnded()) {
+              <button
+                hlmBtn
+                variant="outline"
+                type="button"
+                class="mt-4"
+                [vbSending]="register.isReadingMore()"
+                (click)="register.showMoreEnded()"
+                i18n
+              >
+                Show more
+              </button>
+            }
           </div>
         </hlm-tabs>
         @if (kept.affordances.grant && kept.affordances.consequence) {
@@ -184,6 +214,12 @@ export class Waivers implements OnInit {
     return this.register.load();
   }
 
+  protected activated(tab: string): void {
+    if (tab === 'ended') {
+      void this.register.readEnded();
+    }
+  }
+
   /** Closes the form, and forgets what it was reviewing. */
   protected leave(): void {
     this.isAsking.set(false);
@@ -202,7 +238,7 @@ export class Waivers implements OnInit {
 
   /** Revokes `waiver`, moves focus to the next one's Revoke in its section, then says so. */
   protected readonly revoke = async (waiver: WaiverView): Promise<void> => {
-    const place = this.register.current().indexOf(waiver);
+    const place = this.register.inForce().indexOf(waiver);
     const { advisory } = waiver;
     this.toasts.settle(
       await this.register.revoke(waiver),
@@ -211,7 +247,7 @@ export class Waivers implements OnInit {
         refused: $localize`:@@waiver.not-revoked:Could not revoke the waiver of ${advisory}:advisory:.`,
       },
       () => {
-        const next = this.register.current().at(place);
+        const next = this.register.inForce().at(place);
         const row = this.rows().find((row) => row.waiver() === next && next?.revoke);
         (row ?? this.heading()?.nativeElement)?.focus();
       },

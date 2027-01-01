@@ -7,6 +7,9 @@ import {
   viewChild,
 } from '@angular/core';
 import { components } from '@contract';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { signRevoke } from '@shared/signs';
+import { HlmTooltip } from '@spartan-ng/helm/tooltip';
 import { Confirmation } from '@shared/confirmation';
 import { Sign } from '@shared/sign';
 import { TableImports } from '@shared/table';
@@ -17,67 +20,84 @@ type WaiverView = components['schemas']['WaiverView'];
 
 /** One registered waiver: what it covers, why, until when, and its revocation where offered. */
 @Component({
-  selector: 'tr[vbWaiverRow]',
-  imports: [Confirmation, HlmButtonImports, Sign, TableImports],
+  selector: 'tbody[vbWaiverRow]',
+  imports: [Confirmation, HlmButtonImports, HlmTooltip, NgIcon, Sign, TableImports],
+  providers: [provideIcons({ signRevoke })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <th scope="row" class="border-b py-3 pr-4 align-top font-normal">
-      <span class="font-semibold">{{ waiver().advisory }}</span>
-      @if (waiver().standing === 'expiring') {
-        <span class="item-tag mt-1 flex gap-1" i18n
-          ><vb-sign name="signAttention" class="text-xs!" />Expires within 7 days</span
-        >
-      }
-    </th>
-    <td vbCell>
-      <span class="wrap-anywhere" [title]="covers(waiver().scope)">{{
-        covers(waiver().scope, true)
-      }}</span>
-      <span class="text-muted-foreground mt-0.5 block">“{{ waiver().justification }}”</span>
-      @if (waiver().coversUpstream && isInForce()) {
-        <span
-          class="text-muted-foreground mt-0.5 block text-xs break-words"
-          i18n="@@waiver.rowCoversUpstream"
-          >Also covers any advisory that comes from
-          <code class="font-mono">{{ waiver().advisory }}</code> alone, even one published since it
-          was granted.</span
-        >
-      }
-    </td>
-    <td vbCell class="break-words">
-      @if (waiver().repository; as repository) {
-        {{ repository }}
-      } @else {
-        <span class="text-muted-foreground" i18n>no longer declared</span>
-      }
-    </td>
-    <td vbCell class="tabular-nums">{{ standing() }}</td>
-    <td class="border-b py-2 text-right align-top">
-      @if (waiver().revoke) {
+    <tr [class.[&>*]:border-b-0]="isExpanded()">
+      <th vbItemCell scope="row">
         <button
-          #revokeButton
-          hlmBtn
-          variant="outline"
-          size="sm"
           type="button"
-          [attr.aria-label]="revokeLabel()"
-          (click)="isAskingToRevoke.set(true)"
-          i18n
+          class="block text-left underline-offset-4 hover:underline"
+          [attr.aria-expanded]="isExpanded()"
+          (click)="isExpanded.set(!isExpanded())"
         >
-          Revoke…
+          <span class="line-clamp-1 font-semibold break-all">{{ waiver().advisory }}</span>
         </button>
-        <vb-confirmation
-          [question]="revokeQuestion()"
-          consequence="What it covers is judged again without it, and may then be refused. A revoked waiver is not put back: you would grant another."
-          i18n-consequence
-          action="Revoke waiver"
-          i18n-action
-          [isAsking]="isAskingToRevoke()"
-          (confirmed)="revoke()"
-          (cancelled)="isAskingToRevoke.set(false)"
-        />
-      }
-    </td>
+        <span class="text-muted-foreground line-clamp-1 text-xs break-all">{{
+          waiver().repository ?? noLongerDeclared
+        }}</span>
+      </th>
+      <td vbItemCell>
+        <span class="line-clamp-2 wrap-anywhere">{{ covers(waiver().scope, true) }}</span>
+      </td>
+      <td vbItemCell>
+        <span class="line-clamp-2 wrap-anywhere">{{ waiver().justification }}</span>
+      </td>
+      <td vbItemCell class="tabular-nums">
+        {{ standing() }}
+        @if (waiver().standing === 'expiring') {
+          <span class="flex items-center gap-1 text-xs"
+            ><vb-sign name="signAttention" class="text-xs!" /><ng-container i18n
+              >within 7 days</ng-container
+            ></span
+          >
+        }
+      </td>
+      <td vbItemCell class="pr-0! text-right">
+        @if (waiver().revoke) {
+          <button
+            #revokeButton
+            hlmBtn
+            variant="ghost"
+            size="icon"
+            type="button"
+            hlmTooltip="Revoke…"
+            i18n-hlmTooltip
+            [attr.aria-label]="revokeLabel()"
+            (click)="isAskingToRevoke.set(true)"
+          >
+            <ng-icon name="signRevoke" aria-hidden="true" />
+          </button>
+          <vb-confirmation
+            [question]="revokeQuestion()"
+            consequence="What it covers is judged again without it, and may then be refused. A revoked waiver is not put back: you would grant another."
+            i18n-consequence
+            action="Revoke waiver"
+            i18n-action
+            [isAsking]="isAskingToRevoke()"
+            (confirmed)="revoke()"
+            (cancelled)="isAskingToRevoke.set(false)"
+          />
+        }
+      </td>
+    </tr>
+    @if (isExpanded()) {
+      <tr>
+        <td colspan="5" class="border-b pb-4">
+          <p class="wrap-anywhere">{{ covers(waiver().scope) }}</p>
+          <p class="mt-1 wrap-anywhere">“{{ waiver().justification }}”</p>
+          @if (waiver().coversUpstream && isInForce()) {
+            <p class="text-muted-foreground mt-1 break-words" i18n="@@waiver.rowCoversUpstream">
+              Also covers any advisory that comes from
+              <code class="font-mono">{{ waiver().advisory }}</code> alone, even one published since
+              it was granted.
+            </p>
+          }
+        </td>
+      </tr>
+    }
   `,
 })
 export class WaiverRow {
@@ -87,6 +107,9 @@ export class WaiverRow {
   private readonly revokeButton = viewChild<ElementRef<HTMLElement>>('revokeButton');
 
   protected readonly isAskingToRevoke = signal(false);
+  /** Whether all it covers, and why, is shown in full under it. */
+  protected readonly isExpanded = signal(false);
+  protected readonly noLongerDeclared = $localize`no longer declared`;
 
   protected covers(scope: ScopeView, isShort = false): string {
     const named = (digest: string) => (isShort ? shortDigest(digest) : digest);
