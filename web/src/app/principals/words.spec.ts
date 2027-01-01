@@ -101,7 +101,7 @@ describe('the principals vocabulary', () => {
       'Withdraw the invitation for sam',
       'Approve robin',
       'Decline robin',
-      'Reset second factors of jordan',
+      'Reset second factors of jordan…',
       'the invitation link for alex',
     ]);
   });
