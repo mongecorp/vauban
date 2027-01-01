@@ -369,7 +369,7 @@ describe('SecondStepForm', () => {
     expect(TestBed.inject(Router).url).toBe('/supply');
   });
 
-  it('says the passkey did not answer when the browser refused, and stays pending', async () => {
+  it('says where a passkey works when it did not answer, and stays pending', async () => {
     const fixture = await openedWith({ usePasskey: USE_PASSKEY });
     passkeys.get.mockRejectedValue(new DOMException('cancelled', 'NotAllowedError'));
 
@@ -381,7 +381,7 @@ describe('SecondStepForm', () => {
     await settled(fixture);
 
     expect(element(fixture).querySelector('[role="alert"]')?.textContent).toContain(
-      'The passkey did not answer.',
+      'The passkey did not answer. It works only at the address where it was added.',
     );
     expect(TestBed.inject(Session).state().status).toBe('pending');
   });

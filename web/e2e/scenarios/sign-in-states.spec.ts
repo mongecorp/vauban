@@ -175,7 +175,7 @@ test.describe('at the second step', () => {
     await page.getByRole('button', { name: 'Use a passkey' }).click();
 
     await expect(page.getByRole('alert')).toHaveText(
-      'The passkey did not answer. Try again, or use another way to sign in.',
+      'The passkey did not answer. It works only at the address where it was added. Try again, use another way to sign in, or ask an administrator to reset your second factors.',
       { timeout: 90_000 },
     );
     await expect(page.getByLabel('Recovery code (required)')).toBeVisible();
