@@ -190,14 +190,7 @@
 
 /* items each as tall as two lines of text, and centred in it */
 @utility item-list {
-  & > li {
-    min-height: 4rem;
-    padding-block: 0.5rem;
-    align-content: center;
-  }
-  & > li.flex-col {
-    justify-content: center;
-  }
+  @apply *:min-h-16 *:content-center *:py-2 [&>.flex-col]:justify-center;
 }
 
 /* beside what was refused */
