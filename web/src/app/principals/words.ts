@@ -60,7 +60,12 @@ export function declinedSaid(name: string): string {
 }
 
 export function resetFactorsSaid(name: string): string {
-  return $localize`:@@principal.reset-factors:Reset second factors of ${name}:name:`;
+  return $localize`:@@principal.reset-factors:Reset second factors of ${name}:name:…`;
+}
+
+/** What is asked before a person's second factors are reset. */
+export function resetFactorsQuestion(name: string): string {
+  return $localize`:@@principal.reset-factors-question:Reset ${name}:name:’s second factors?`;
 }
 
 export function invitationLinkSaid(name: string): string {

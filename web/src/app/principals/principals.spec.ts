@@ -651,16 +651,107 @@ describe('Principals', () => {
     expect(text(fixture)).toContain('Required of everyone.');
   });
 
-  it('resets a person’s second factors, and offers no reset for a service account', async () => {
+  const RESET_FACTORS = { method: 'DELETE', url: JORDAN.affordances.resetFactors.href };
+
+  /** Asks to reset jordan's second factors, and confirms it. */
+  async function factorsReset(fixture: ComponentFixture<Principals>) {
+    control('Reset second factors of jordan…')!.click();
+    await settled(fixture);
+    control('Reset second factors')!.click();
+    await settled(fixture);
+  }
+
+  function row(name: string) {
+    return Array.from(document.querySelectorAll('[aria-labelledby="everyone"] li')).find((item) =>
+      item.textContent?.trim().startsWith(name),
+    );
+  }
+
+  it('asks before resetting a person’s second factors, saying what stops', async () => {
     await served();
     const fixture = await opened();
 
-    control('Reset second factors of jordan')!.click();
-    answer({ method: 'DELETE', url: JORDAN.affordances.resetFactors.href }, null, NO_CONTENT);
+    control('Reset second factors of jordan…')!.click();
     await settled(fixture);
 
-    expect(control('Reset second factors of ci')).toBeUndefined();
-    expect(text(fixture)).toContain('The second factors of jordan are reset.');
+    const asked = document.querySelector('[role=dialog]')!.textContent!.replace(/\s+/g, ' ');
+    expect(asked).toContain('Reset jordan’s second factors?');
+    expect(asked).toContain(
+      'Their passkeys, authenticator apps and recovery codes stop working, and their sessions end now. Make sure it is really them who asked.',
+    );
+  });
+
+  it('resets nothing when the question is cancelled', async () => {
+    await served();
+    const fixture = await opened();
+    control('Reset second factors of jordan…')!.click();
+    await settled(fixture);
+
+    control('Cancel')!.click();
+    await settled(fixture);
+
+    expect(document.querySelector('[role=dialog]')).toBeNull();
+    server.expectNone(RESET_FACTORS);
+  });
+
+  it('says beside a person that their second factors are reset', async () => {
+    await served();
+    const fixture = await opened();
+
+    await factorsReset(fixture);
+    answer(RESET_FACTORS, null, NO_CONTENT);
+    await settled(fixture);
+
+    expect(row('jordan')?.querySelector('[role="status"]')?.textContent?.trim()).toBe(
+      'The second factors of jordan are reset.',
+    );
+  });
+
+  it('says beside a person why their second factors could not be reset, and no longer that they are', async () => {
+    await served();
+    const fixture = await opened();
+    await factorsReset(fixture);
+    answer(RESET_FACTORS, null, NO_CONTENT);
+    await settled(fixture);
+
+    await factorsReset(fixture);
+    answer(RESET_FACTORS, null, { status: 503, statusText: 'Service Unavailable' });
+    await settled(fixture);
+
+    expect(row('jordan')?.querySelector('[role="alert"]')?.textContent).toContain(
+      'This is unavailable for now. Try again in a moment.',
+    );
+    expect(text(fixture)).not.toContain('The second factors of jordan are reset.');
+  });
+
+  it('offers no reset of second factors for a service account', async () => {
+    await served();
+    await opened();
+
+    expect(control('Reset second factors of ci…')).toBeUndefined();
+  });
+
+  it('moves focus to copying a reset link once it is issued', async () => {
+    await served();
+    const fixture = await opened();
+
+    await resetIssued(fixture);
+
+    expect(document.activeElement).toBe(control('Copy the reset link for jordan'));
+  });
+
+  it('says beside a person why no reset link could be issued', async () => {
+    await served();
+    const fixture = await opened();
+
+    control('Issue a password reset link for jordan')!.click();
+    await settled(fixture);
+    answer(ISSUE_RESET, null, { status: 503, statusText: 'Service Unavailable' });
+    await settled(fixture);
+
+    expect(row('jordan')?.querySelector('[role="alert"]')?.textContent).toContain(
+      'This is unavailable for now. Try again in a moment.',
+    );
   });
 
   it('reads the next page of principals as offered', async () => {
@@ -895,7 +986,7 @@ describe('Principals', () => {
     expect(document.activeElement).toBe(control('End access for jordan…'));
   });
 
-  it('says why an access could not be ended, beside the principals', async () => {
+  it('says beside a person why their access could not be ended', async () => {
     await served();
     const fixture = await opened({ principals: { principals: [CAN_END] } });
     await considered(fixture, 'End access for jordan…');
@@ -909,7 +1000,9 @@ describe('Principals', () => {
     );
     await settled(fixture);
 
-    expect(text(fixture)).toContain('This person’s access has already ended.');
+    expect(row('jordan')?.querySelector('[role="alert"]')?.textContent).toContain(
+      'This person’s access has already ended.',
+    );
   });
 
   it('asks to prove it is you before ending an access, naming the change', async () => {

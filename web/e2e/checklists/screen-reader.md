@@ -127,7 +127,7 @@ names, by the way it gives, or by hand on the candidate. Then record four things
    grants something.
 4. Under "Everyone", press "End access for <name>…" and confirm, then restore it. Listen for
    "<name>'s access has ended." and "<name>'s access is restored.", each said once.
-5. Press "Reset second factors of <name>", and listen for "The second factors of <name> are reset."
+5. Press "Reset second factors of <name>…" and confirm, and listen for "The second factors of <name> are reset."
 
 ## After
 

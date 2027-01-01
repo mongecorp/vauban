@@ -20,6 +20,8 @@ const UNAVAILABLE = $localize`Signing in is unavailable for now. Try again in a 
 
 export const PASSKEY_SILENT = $localize`The passkey did not answer. Try again, or use another way to sign in.`;
 
+const PASSKEY_UNPROVEN = $localize`The passkey did not answer. It works only at the address where it was added. Try again, use another way to sign in, or ask an administrator to reset your second factors.`;
+
 const OVERVIEW = '/supply';
 
 /** The answers after which the server may have ended the pending session. */
@@ -82,7 +84,7 @@ export class SecondStep {
     try {
       assertion = await this.passkeys.get(challenge.answer.options);
     } catch {
-      return PASSKEY_SILENT;
+      return PASSKEY_UNPROVEN;
     }
     return this.prove(challenge.answer.verify, assertion, returnTo);
   }

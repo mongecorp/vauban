@@ -85,4 +85,4 @@
       - listitem:
         - text: operator person
         - button "Issue a password reset link for operator": Issue a password reset link
-        - button "Reset second factors of operator": Reset second factors
+        - button "Reset second factors of operator…": Reset second factors…

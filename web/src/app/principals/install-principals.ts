@@ -59,6 +59,8 @@ export class InstallPrincipals {
   readonly policy = signal<SecondFactorPolicyView | undefined>(undefined);
   readonly principals = signal<PrincipalView[] | undefined>(undefined);
   readonly nextPrincipals = signal<Affordance | undefined>(undefined);
+  /** The principal whose second factors are about to be reset. */
+  readonly factorsAtStake = signal<PrincipalView | undefined>(undefined);
   /** The principal whose second factors were just reset. */
   readonly reset = signal<string | undefined>(undefined);
   readonly accessAtStake = signal<AccessAtStake | undefined>(undefined);
@@ -174,9 +176,13 @@ export class InstallPrincipals {
     );
   }
 
-  async resetFactors(principal: PrincipalView): Promise<Problem | undefined> {
-    const offered = principal.affordances.resetFactors;
-    if (!offered) {
+  /** Resets the second factors being considered, as the server offered. */
+  async resetFactors(): Promise<Problem | undefined> {
+    const principal = this.factorsAtStake();
+    this.factorsAtStake.set(undefined);
+    this.reset.set(undefined);
+    const offered = principal?.affordances.resetFactors;
+    if (!principal || !offered) {
       return undefined;
     }
     const reset = await this.change(offered, `To reset the second factors of ${principal.name}.`);
