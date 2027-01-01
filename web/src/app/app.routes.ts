@@ -85,10 +85,21 @@ export const routes: Routes = [
         data: { trail: $localize`Policies` },
       },
       {
-        path: 'advisories/:version',
-        title: $localize`Advisory set`,
-        loadComponent: () => import('./advisory-set/advisory-set').then((m) => m.AdvisorySet),
-        data: { trail: $localize`Advisory set` },
+        path: 'advisories',
+        data: { trail: $localize`Advisories` },
+        children: [
+          {
+            path: '',
+            title: $localize`Advisories`,
+            loadComponent: () => import('./advisories/advisories').then((m) => m.Advisories),
+          },
+          {
+            path: ':version',
+            title: $localize`Advisory set`,
+            loadComponent: () => import('./advisory-set/advisory-set').then((m) => m.AdvisorySet),
+            data: { trail: $localize`Advisory set` },
+          },
+        ],
       },
       {
         path: 'denials/:reference',

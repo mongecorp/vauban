@@ -1,0 +1,125 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT advisory.feed, advisory.id, modified, severity, is_scored, score,\n                  coalesce(document->>'summary', left(document->>'details', 400)) AS summary,\n                  document->>'withdrawn' IS NOT NULL AS \"is_withdrawn!\",\n                  unlisted_in_set IS NOT NULL AS \"is_no_longer_listed!\",\n                  aliases || CASE jsonb_typeof(document->'upstream')\n                               WHEN 'array' THEN array(\n                                 SELECT jsonb_array_elements_text(document->'upstream'))\n                               ELSE '{}' END AS \"names!\",\n                  coalesce(\n                    CASE WHEN $3::uuid[] IS NULL\n                      THEN (SELECT affected FROM advisory_exposure_total AS total\n                             WHERE total.feed = advisory.feed AND total.advisory_id = advisory.id)\n                      ELSE (SELECT sum(affected)::bigint FROM advisory_exposure AS exposure\n                             WHERE exposure.authority = ANY($3)\n                               AND exposure.feed = advisory.feed\n                               AND exposure.advisory_id = advisory.id)\n                    END, 0) AS \"affected!\"\n             FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS page (feed, id, position)\n             JOIN advisory ON advisory.feed = page.feed AND advisory.id = page.id\n            ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "feed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "feed"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "modified",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "modified"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "is_scored",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "is_scored"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "score",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "score"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "summary",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "is_withdrawn!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "is_no_longer_listed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "names!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "affected!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "1dfb11dae07ec65e5e751e439d6324add4e64b37ba9926404e80e0189ae2407d"
+}

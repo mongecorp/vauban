@@ -91,7 +91,13 @@ describe('AdvisorySet', () => {
     const fixture = await opened();
 
     expect(text(fixture)).toContain('Advisory set 42');
-    expect(text(fixture)).toContain('What changed since advisory set 41.');
+    expect(text(fixture)).toContain('What changed across every feed since advisory set 41.');
+  });
+
+  it('leads back to the list of every advisory', async () => {
+    const fixture = await opened();
+
+    expect(link(fixture, 'See every advisory')?.getAttribute('href')).toBe('/advisories');
   });
 
   it('says the first advisory set changed everything before it', async () => {
