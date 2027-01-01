@@ -1479,7 +1479,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The waivers the caller may read, and where it may grant one. */
+        /** A page of the waivers the caller may read, and where it may grant one. */
         get: operations["register"];
         put?: never;
         /** Grants a waiver, audited; justification and expiry are required. */
@@ -4099,13 +4099,31 @@ export interface components {
         };
         WaiversAffordances: {
             consequence?: components["schemas"]["Affordance"] | null;
+            /** @description The waivers that have ended, from their first page. */
+            ended: components["schemas"]["Affordance"];
             grant?: components["schemas"]["GrantAffordance"] | null;
         };
-        /** @description The waivers the caller may read, newest first, and where it may grant one. */
+        /**
+         * @description A page of the waivers the caller may read, those in force by expiry or those ended from the
+         *     last, and where it may grant one.
+         */
         WaiversView: {
             affordances: components["schemas"]["WaiversAffordances"];
+            /**
+             * Format: int64
+             * @description How many have ended, across every page.
+             * @example 3
+             */
+            endedCount: number;
             /** @description The repositories the caller may waive in. */
             grantable: string[];
+            /**
+             * Format: int64
+             * @description How many are in force, across every page.
+             * @example 12
+             */
+            inForceCount: number;
+            next?: components["schemas"]["Affordance"] | null;
             waivers: components["schemas"]["WaiverView"][];
         };
         /** @description A chosen password refused: the rule it failed, and what the estimator suggests. */
@@ -10608,20 +10626,34 @@ export interface operations {
     };
     register: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The waivers that have ended, when `true`, rather than those in force. */
+                ended?: boolean;
+                /** @description The page to answer, as a previous answer's `next` names it. */
+                after?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The register as the caller may read it */
+            /** @description A page of the register as the caller may read it */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["WaiversView"];
+                };
+            };
+            /** @description Not a page this answered */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No live session */

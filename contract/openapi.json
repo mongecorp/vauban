@@ -8037,15 +8037,45 @@
         "tags": [
           "waivers"
         ],
-        "summary": "The waivers the caller may read, and where it may grant one.",
+        "summary": "A page of the waivers the caller may read, and where it may grant one.",
         "operationId": "register",
+        "parameters": [
+          {
+            "name": "ended",
+            "in": "query",
+            "description": "The waivers that have ended, when `true`, rather than those in force.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to answer, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "The register as the caller may read it",
+            "description": "A page of the register as the caller may read it",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WaiversView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a page this answered",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -15314,6 +15344,9 @@
       },
       "WaiversAffordances": {
         "type": "object",
+        "required": [
+          "ended"
+        ],
         "properties": {
           "consequence": {
             "oneOf": [
@@ -15325,6 +15358,10 @@
                 "type": "null"
               }
             ]
+          },
+          "ended": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "The waivers that have ended, from their first page."
           },
           "grant": {
             "oneOf": [
@@ -15341,9 +15378,11 @@
       },
       "WaiversView": {
         "type": "object",
-        "description": "The waivers the caller may read, newest first, and where it may grant one.",
+        "description": "A page of the waivers the caller may read, those in force by expiry or those ended from the\nlast, and where it may grant one.",
         "required": [
           "waivers",
+          "inForceCount",
+          "endedCount",
           "grantable",
           "affordances"
         ],
@@ -15351,12 +15390,35 @@
           "affordances": {
             "$ref": "#/components/schemas/WaiversAffordances"
           },
+          "endedCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many have ended, across every page.",
+            "example": 3
+          },
           "grantable": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "description": "The repositories the caller may waive in."
+          },
+          "inForceCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many are in force, across every page.",
+            "example": 12
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Absent on the last page."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "waivers": {
             "type": "array",

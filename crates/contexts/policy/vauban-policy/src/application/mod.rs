@@ -94,8 +94,8 @@ pub use verdict_by_reference::{
 pub use verdict_keys::CurrentVerdictKeys;
 pub use verdicts_wanted::judge_what_is_wanted;
 pub use waiver_register::{
-    Consequence, RegisterError, VisibleWaiver, authority_named, readable_waiver, readable_waivers,
-    suppressed_findings, waivable_repositories,
+    Consequence, RegisterError, VisibleWaiver, WAIVERS_PAGE, WaiverPage, authority_named,
+    readable_waiver, readable_waivers, suppressed_findings, waivable_repositories,
 };
 pub use waivers::{
     WaiverError, WaiverLapsing, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver,
