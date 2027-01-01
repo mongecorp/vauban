@@ -91,7 +91,7 @@ screen-reader *args:
 scenarios web_image backend_image *args:
     ./tests/scenarios/run.sh "{{ web_image }}" "{{ backend_image }}" {{ args }}
 
-# deploy/try/compose.yaml from the images given: it starts, is signed in to, and takes a push and a pull.
+# deploy/try/compose.yaml from the images given: it starts, is signed in to, and takes a push, a promotion and a pull.
 try-check web_image backend_image:
     ./tests/try/run.sh "{{ web_image }}" "{{ backend_image }}"
 
@@ -124,6 +124,7 @@ chart-check:
     ./tests/chart/forwarded-paths.sh
     ./tests/chart/alerts.sh
     ./tests/chart/dashboard.sh
+    ./tests/chart/networkpolicy.sh
 
 # The commits in `range` scanned for a secret, every branch's by default; .gitleaks.toml names the fixtures that look like one.
 secret-check range="--all":

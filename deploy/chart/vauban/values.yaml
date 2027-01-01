@@ -361,9 +361,15 @@ networkPolicy:
   edge: []
   # The peers allowed to scrape serve's and work's /metrics on 8080 — your monitoring. Empty: none.
   scraper: []
-  # The peers Vauban's pods may reach, besides cluster DNS. Empty: every destination is allowed,
-  # because the database, store, collector, proxy and upstreams are named by hostname, which a
-  # NetworkPolicy cannot match. Set it to the CIDRs and ports your CNI needs to confine egress.
+  # The egress rules Vauban's pods may take, besides cluster DNS — each a NetworkPolicy egress rule,
+  # with `to` (peers) and optional `ports`. Empty: every destination is allowed, because the database,
+  # store, collector, proxy and upstreams are named by hostname, which a NetworkPolicy cannot match.
+  # Set it to the rules your CNI needs to confine egress, for example:
+  #   egress:
+  #     - to:
+  #         - ipBlock: { cidr: 10.0.0.0/8 }
+  #       ports:
+  #         - { protocol: TCP, port: 5432 }
   egress: []
   # The cluster DNS egress is always allowed to. Empty selectors: any pod answers DNS; narrow them
   # to your kube-dns when egress is confined.

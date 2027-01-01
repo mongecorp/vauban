@@ -1,1 +1,26 @@
-{"repositories": {"released": {"read": ["operator"], "write": ["operator"], "set-policy": ["operator"]}}}
+{
+  "repositories": {
+    "staging": {
+      "read": ["operator"],
+      "write": ["operator"],
+      "promote": ["operator"],
+      "waive": ["operator"],
+      "set-policy": ["operator"]
+    },
+    "released": {
+      "read": ["operator"],
+      "write": ["operator"],
+      "promote": ["operator"],
+      "waive": ["operator"],
+      "set-policy": ["operator"]
+    },
+    "packages": {
+      "read": ["operator"],
+      "write": ["operator"],
+      "waive": ["operator"],
+      "set-policy": ["operator"]
+    },
+    "npmjs": { "read": ["operator"] },
+    "npm": { "read": ["operator"] }
+  }
+}
