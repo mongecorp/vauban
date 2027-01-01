@@ -13,6 +13,7 @@ export const ROUTES = [
   '/findings',
   '/policies',
   '/denials/dn_unknown',
+  '/advisories',
   '/advisories/1',
   '/waivers',
   '/repositories',

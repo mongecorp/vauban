@@ -8,7 +8,10 @@ use vauban_composition::contract::COMPONENTS_EXTRACTED;
 use vauban_outbox::Settlement;
 
 use super::findings_rebuilds::csv;
-use super::{PostgresAdvisoryResolution, is_scored, scoring_kept};
+use super::{
+    PostgresAdvisoryResolution, authorities_of, findings_unavailable, is_scored,
+    planned_for_its_parameters, scoring_kept,
+};
 use crate::application::port::{
     AdvisoryReference, AffectedArtefacts, AffectedComponent, AffectedVersion, ArtefactFound,
     Findings, FindingsByAdvisory, FindingsRegister, FoundAdvisory, MatchingError, RegisterCursor,
@@ -753,10 +756,6 @@ impl AdvisoryRecords for PostgresFindings {
     }
 }
 
-fn findings_unavailable(error: sqlx::Error) -> FindingsUnavailable {
-    FindingsUnavailable(Box::new(error))
-}
-
 /// The holdings an advisory reaches, those released, its severity and those a fix is published for.
 struct Reached {
     feed: String,
@@ -924,31 +923,6 @@ async fn reached_under(
     .fetch_all(connection)
     .await
     .map_err(findings_unavailable)
-}
-
-/// The authorities a scope is confined to; none when it is the install.
-fn authorities_of(scope: &RegisterScope) -> Option<&[uuid::Uuid]> {
-    match scope {
-        RegisterScope::Install => None,
-        RegisterScope::Authorities(authorities) => Some(authorities),
-    }
-}
-
-/// A transaction whose every statement is planned for the parameters it is given, and run without
-/// compiling it, which takes longer than reading a page.
-async fn planned_for_its_parameters(
-    pool: &PgPool,
-) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, FindingsUnavailable> {
-    let mut transaction = pool.begin().await.map_err(findings_unavailable)?;
-    sqlx::query!("SET LOCAL plan_cache_mode = force_custom_plan")
-        .execute(&mut *transaction)
-        .await
-        .map_err(findings_unavailable)?;
-    sqlx::query!("SET LOCAL jit = off")
-        .execute(&mut *transaction)
-        .await
-        .map_err(findings_unavailable)?;
-    Ok(transaction)
 }
 
 /// The advisories passing `filter`, and the holdings any of them reaches, each once. Every advisory

@@ -669,6 +669,72 @@ impl From<&FoundAdvisory> for RegisterCursor {
     }
 }
 
+/// Every advisory kept, found in an artefact or not: what the feeds have published so far.
+pub trait KnownAdvisories: Send + Sync {
+    /// Up to `limit` advisories passing `filter` after `after`, the last its feed modified first,
+    /// each with the holdings in `scope` it reaches.
+    fn page(
+        &self,
+        scope: &RegisterScope,
+        filter: &KnownFilter,
+        after: Option<&KnownCursor>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<KnownAdvisory>, FindingsUnavailable>> + Send;
+
+    /// How many advisories pass `filter`, across every page.
+    fn total(
+        &self,
+        filter: &KnownFilter,
+    ) -> impl Future<Output = Result<u64, FindingsUnavailable>> + Send;
+
+    /// Each feed an advisory is kept from, by name.
+    fn feeds(&self) -> impl Future<Output = Result<Vec<String>, FindingsUnavailable>> + Send;
+}
+
+/// Which of the advisories kept are read; the default reads every one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KnownFilter {
+    /// Only those this names in full: their id, one they alias or come from, or a package they
+    /// affect.
+    pub named: Option<String>,
+    /// Only those this feed publishes.
+    pub feed: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownAdvisory {
+    pub advisory: AdvisoryReference,
+    /// The one CVE it aliases or comes from; none when it names several or none.
+    pub cve: Option<String>,
+    /// Its summary, else how its details start.
+    pub summary: Option<String>,
+    /// As the feed states it; none when it states none.
+    pub severity: Option<String>,
+    pub scoring: Scoring,
+    /// When its feed last modified it.
+    pub modified: OffsetDateTime,
+    pub is_withdrawn: bool,
+    pub is_no_longer_listed: bool,
+    /// The holdings in scope of an artefact it is found in.
+    pub affected: u64,
+}
+
+/// Where a reading of the advisories kept left off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownCursor {
+    pub modified: OffsetDateTime,
+    pub advisory: AdvisoryReference,
+}
+
+impl From<&KnownAdvisory> for KnownCursor {
+    fn from(known: &KnownAdvisory) -> Self {
+        Self {
+            modified: known.modified,
+            advisory: known.advisory.clone(),
+        }
+    }
+}
+
 /// A component an advisory affects in one artefact.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AffectedComponent {

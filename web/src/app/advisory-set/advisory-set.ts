@@ -18,12 +18,17 @@ import { Page } from '@shared/page';
         @if (page.changes(); as changes) {
           <p class="text-muted-foreground text-sm" i18n>
             @if (changes.previous > 0) {
-              What changed since advisory set {{ changes.previous }}.
+              What changed across every feed since advisory set {{ changes.previous }}.
             } @else {
               The first advisory set this install committed.
             }
           </p>
         }
+        <p class="text-sm">
+          <a class="underline underline-offset-4" routerLink="/advisories" i18n
+            >See every advisory</a
+          >
+        </p>
       </header>
       @if (page.refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />

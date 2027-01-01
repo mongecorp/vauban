@@ -19,6 +19,7 @@ reaches yet says so, and is reached by hand until one does.
 | `/findings`                  | `findings.md`                                   |
 | `/policies`                  | `policies.md`                                   |
 | `/denials/{reference}`       | `denial.md`                                     |
+| `/advisories`                | `advisories.md`                                 |
 | `/advisories/{version}`      | `advisory-set.md`                               |
 | `/waivers`                   | `waivers.md`                                    |
 | `/repositories`              | `repositories.md`                               |

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE kept AS (\n                 SELECT min(feed) AS feed FROM advisory\n                 UNION ALL\n                 SELECT (SELECT min(next.feed) FROM advisory AS next WHERE next.feed > kept.feed)\n                   FROM kept WHERE kept.feed IS NOT NULL)\n               SELECT feed AS \"feed!\" FROM kept WHERE feed IS NOT NULL ORDER BY feed",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "feed!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e782a4127489d3510df00e1623fea44d4f07bb957c202c178b4761550fd0a3e9"
+}
