@@ -131,7 +131,8 @@ pub struct Finding {
     pub component: String,
     pub path: String,
     pub severity: Severity,
-    /// Whether its source states a severity; one it does not is counted as critical.
+    /// Whether its source states a severity, in a word or by a score; one it does not is counted as
+    /// critical.
     pub is_severity_stated: bool,
     /// Whether its component's version could be compared with the advisory's range; where it could
     /// not, the advisory may affect it.

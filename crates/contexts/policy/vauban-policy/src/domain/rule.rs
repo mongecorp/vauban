@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use vauban_intel::contract::BaseScore;
 
 /// One member of the closed policy vocabulary: a tagged union, never an expression.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -113,6 +114,16 @@ impl Severity {
             Some("LOW") => Self::Low,
             Some("MODERATE" | "MEDIUM") => Self::Medium,
             Some("HIGH") => Self::High,
+            _ => Self::Critical,
+        }
+    }
+
+    /// The severity CVSS rates a base score.
+    pub fn rated(score: BaseScore) -> Self {
+        match score.value() {
+            ..4.0 => Self::Low,
+            ..7.0 => Self::Medium,
+            ..9.0 => Self::High,
             _ => Self::Critical,
         }
     }
