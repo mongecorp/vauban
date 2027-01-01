@@ -124,6 +124,7 @@ chart-check:
     ./tests/chart/forwarded-paths.sh
     ./tests/chart/alerts.sh
     ./tests/chart/dashboard.sh
+    ./tests/chart/networkpolicy.sh
 
 # The commits in `range` scanned for a secret, every branch's by default; .gitleaks.toml names the fixtures that look like one.
 secret-check range="--all":
