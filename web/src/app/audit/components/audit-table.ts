@@ -78,7 +78,7 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
                     <a
                       class="font-mono text-xs underline"
                       [title]="artefact"
-                      [routerLink]="['/supply/artefacts', artefact]"
+                      [routerLink]="['/artefacts', artefact]"
                       >{{ short(artefact) }}</a
                     >
                   </div>
@@ -102,7 +102,7 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
                   <div>
                     <a
                       class="text-muted-foreground font-mono text-xs break-all underline"
-                      [routerLink]="['/supply/denials', reference]"
+                      [routerLink]="['/denials', reference]"
                       >{{ reference }}</a
                     >
                   </div>

@@ -41,7 +41,7 @@ type IndexedImageView = components['schemas']['IndexedImageView'];
                 @if (image.links.self) {
                   <a
                     class="font-mono text-xs underline underline-offset-4"
-                    [routerLink]="['/supply/artefacts', image.digest]"
+                    [routerLink]="['/artefacts', image.digest]"
                     [title]="image.digest"
                     >{{ shortDigest(image) }}</a
                   >

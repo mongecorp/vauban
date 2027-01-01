@@ -13,7 +13,7 @@ import { ReEnrolmentBanner } from './components/re-enrolment-banner/re-enrolment
 import { Topbar } from './components/topbar/topbar';
 import { FrameState } from './frame-state';
 
-/** The authenticated frame under /supply, mounted once: top bar, rail, and the screen.
+/** The authenticated frame, mounted once: top bar, rail, and the screen.
  * the rail collapses to icons below 1024 px and becomes a sheet below 640 px. */
 @Component({
   selector: 'vb-frame',
@@ -40,7 +40,7 @@ import { FrameState } from './frame-state';
           collapsible="icon"
           srOnlySheetTitle="Navigation"
           i18n-srOnlySheetTitle
-          srOnlySheetDescription="The screens of Supply."
+          srOnlySheetDescription="The screens of Vauban."
           i18n-srOnlySheetDescription
           sidebarContainerClass="top-(--header-height) h-[calc(100svh-var(--header-height))]"
         >

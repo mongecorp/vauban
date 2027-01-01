@@ -4,7 +4,7 @@
 > fill it in, commit it, as `TEMPLATE.md` says; the checks below add what this screen asks beyond
 > it.
 
-- **Screen:** `/supply/settings/feeds`
+- **Screen:** `/settings/feeds`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail

@@ -2,13 +2,18 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Location } from '@angular/common';
 import { provideRouter, Router } from '@angular/router';
-import { admitsTheAuthenticated, showsTheUnknownInTheFrame } from './authenticated.guard';
+import { admitsTheAuthenticated, isSignedIn } from './authenticated.guard';
 import { Session } from './session';
 
 @Component({ template: '' })
 class Screen {}
+
+@Component({ selector: 'vb-unknown-in-the-frame', template: '' })
+class UnknownInTheFrame {}
+
+@Component({ selector: 'vb-unknown-beside-sign-in', template: '' })
+class UnknownBesideSignIn {}
 
 const UNAUTHORIZED = { status: 401, statusText: 'Unauthorized' };
 
@@ -24,15 +29,15 @@ describe('admitsTheAuthenticated', () => {
         provideRouter([
           { path: 'login', component: Screen },
           {
-            path: 'supply',
+            path: '',
             canActivate: [admitsTheAuthenticated],
             children: [
               { path: '', component: Screen },
               { path: 'artefacts', component: Screen },
-              { path: '**', component: Screen },
+              { path: '**', canMatch: [isSignedIn], component: UnknownInTheFrame },
             ],
           },
-          { path: '**', canActivate: [showsTheUnknownInTheFrame], component: Screen },
+          { path: '**', component: UnknownBesideSignIn },
         ]),
       ],
     });
@@ -41,6 +46,14 @@ describe('admitsTheAuthenticated', () => {
   });
 
   afterEach(() => server.verify());
+
+  function shown() {
+    let page = router.routerState.snapshot.root;
+    while (page.firstChild) {
+      page = page.firstChild;
+    }
+    return page.component;
+  }
 
   async function sessionAnswered(body: object, options?: { status: number; statusText: string }) {
     const loading = TestBed.inject(Session).load();
@@ -58,9 +71,9 @@ describe('admitsTheAuthenticated', () => {
       },
     });
 
-    await router.navigateByUrl('/supply/artefacts');
+    await router.navigateByUrl('/artefacts');
 
-    expect(router.url).toBe('/supply/artefacts');
+    expect(router.url).toBe('/artefacts');
   });
 
   it('sends a signed-out visitor to sign in, carrying the URL it asked for', async () => {
@@ -74,9 +87,9 @@ describe('admitsTheAuthenticated', () => {
       UNAUTHORIZED,
     );
 
-    await router.navigateByUrl('/supply/artefacts?repository=team-a');
+    await router.navigateByUrl('/artefacts?repository=team-a');
 
-    expect(router.url).toBe('/login?return=%2Fsupply%2Fartefacts%3Frepository%3Dteam-a');
+    expect(router.url).toBe('/login?return=%2Fartefacts%3Frepository%3Dteam-a');
   });
 
   it('keeps a signed-out visitor at an address the frame does not answer', async () => {
@@ -90,10 +103,10 @@ describe('admitsTheAuthenticated', () => {
       UNAUTHORIZED,
     );
 
-    await router.navigateByUrl('/supply/no-such-screen');
+    await router.navigateByUrl('/no-such-screen');
 
-    expect(router.url).toBe('/no-such-page');
-    expect(TestBed.inject(Location).path()).toBe('/supply/no-such-screen');
+    expect(router.url).toBe('/no-such-screen');
+    expect(shown()).toBe(UnknownBesideSignIn);
   });
 
   it('shows a signed-in person an address nothing answers inside the frame', async () => {
@@ -108,8 +121,8 @@ describe('admitsTheAuthenticated', () => {
 
     await router.navigateByUrl('/no-such-screen');
 
-    expect(router.url).toBe('/supply/no-such-page');
-    expect(TestBed.inject(Location).path()).toBe('/no-such-screen');
+    expect(router.url).toBe('/no-such-screen');
+    expect(shown()).toBe(UnknownInTheFrame);
   });
 
   it('keeps a session pending its second factor out', async () => {
@@ -126,15 +139,15 @@ describe('admitsTheAuthenticated', () => {
       UNAUTHORIZED,
     );
 
-    await router.navigateByUrl('/supply');
+    await router.navigateByUrl('/');
 
-    expect(router.url).toBe('/login?return=%2Fsupply');
+    expect(router.url).toBe('/login?return=%2F');
   });
 
   it('keeps out while the session is unknown, without asking the server', async () => {
-    await router.navigateByUrl('/supply');
+    await router.navigateByUrl('/');
 
-    expect(router.url).toBe('/login?return=%2Fsupply');
+    expect(router.url).toBe('/login?return=%2F');
     server.expectNone('/api/session');
   });
 });

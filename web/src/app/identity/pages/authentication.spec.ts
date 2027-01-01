@@ -20,7 +20,7 @@ describe('AuthenticationPage', () => {
       link.textContent?.includes('Vauban'),
     );
 
-    expect(brand?.getAttribute('href')).toBe('/supply');
+    expect(brand?.getAttribute('href')).toBe('/');
   });
 
   async function met(url: string): Promise<HTMLImageElement | null> {

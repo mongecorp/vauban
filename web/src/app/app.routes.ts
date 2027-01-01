@@ -1,10 +1,7 @@
-import { ResolveFn, Routes, UrlMatchResult, UrlSegment } from '@angular/router';
+import { CanMatchFn, ResolveFn, Routes, UrlMatchResult, UrlSegment } from '@angular/router';
 import { asksBeforeLosingASecret } from '@shared/leave-guard';
 import { landsOnGetStartedWhileIncomplete } from './shell/lands-on-get-started.guard';
-import {
-  admitsTheAuthenticated,
-  showsTheUnknownInTheFrame,
-} from '@core/session/authenticated.guard';
+import { admitsTheAuthenticated, isSignedIn } from '@core/session/authenticated.guard';
 
 /** A repository's name, path-like, as the rest of the path: `released/team-a`. */
 export function repositoryName(segments: UrlSegment[]): UrlMatchResult | null {
@@ -18,21 +15,24 @@ export function repositoryName(segments: UrlSegment[]): UrlMatchResult | null {
 /** A repository's page is titled with the repository's name. */
 export const repositoryTitle: ResolveFn<string> = (route) => route.paramMap.get('name') ?? '';
 
+/** The root is the overview's: the screens before signing in each have a name. */
+const namesAScreen: CanMatchFn = (_, segments) => segments.length > 0;
+
 const noSuchPage = () => import('./no-such-page/no-such-page').then((m) => m.NoSuchPage);
 
 const unbuilt = () =>
   import('./shell/components/unbuilt-screen/unbuilt-screen').then((m) => m.UnbuiltScreen);
 
 export const routes: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: 'supply' },
+  { path: 'supply', redirectTo: '' },
   {
     path: '',
+    canMatch: [namesAScreen],
     loadChildren: () => import('./identity/identity.routes').then((m) => m.ROUTES),
   },
   {
-    path: 'supply',
+    path: '',
     canActivate: [admitsTheAuthenticated],
-    data: { trail: $localize`Supply` },
     loadComponent: () => import('./shell/frame').then((m) => m.Frame),
     children: [
       {
@@ -180,6 +180,7 @@ export const routes: Routes = [
       },
       {
         path: '**',
+        canMatch: [isSignedIn],
         title: $localize`No such page`,
         loadComponent: noSuchPage,
         data: { trail: $localize`No such page` },
@@ -188,7 +189,6 @@ export const routes: Routes = [
   },
   {
     path: '**',
-    canActivate: [showsTheUnknownInTheFrame],
     loadComponent: () =>
       import('./identity/pages/authentication').then((m) => m.AuthenticationPage),
     children: [{ path: '**', title: $localize`No such page`, loadComponent: noSuchPage }],

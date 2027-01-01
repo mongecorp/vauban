@@ -39,7 +39,7 @@ async function administratorSignedIn(browser: Browser): Promise<Page> {
 
 /** The link the administrator invites `name` by. */
 async function invitedBy(administrator: Page, name: string): Promise<string> {
-  await administrator.goto('/supply/settings/principals');
+  await administrator.goto('/settings/principals');
   await administrator.getByLabel('Name of the person to invite').fill(name);
   await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
   await expect(
@@ -63,7 +63,7 @@ async function atTheSecondStep(browser: Browser, page: Page): Promise<{ name: st
   await page.getByLabel('Choose a password (required)').fill(person.password);
   await page.getByRole('button', { name: 'Join' }).click();
   await expect(page.getByRole('button', { name: `Signed in as ${person.name}` })).toBeVisible();
-  await page.goto('/supply/settings/second-factors');
+  await page.goto('/settings/second-factors');
   await page.getByRole('button', { name: 'Add a passkey' }).click();
   await page.getByLabel('Name of the passkey (required)').fill('Work laptop');
   await page.getByRole('button', { name: 'Create the passkey' }).click();
@@ -135,7 +135,7 @@ test.describe('signed in', () => {
     await landed(page, () => signInAsOperator(page));
     endTheSessionsOf(OPERATOR);
     await page
-      .getByRole('navigation', { name: 'Supply' })
+      .getByRole('navigation', { name: 'Vauban' })
       .getByRole('link', { name: 'Artefacts' })
       .click();
 
@@ -206,7 +206,7 @@ test.describe('enrolling', () => {
     browser,
   }) => {
     const administrator = await administratorSignedIn(browser);
-    await administrator.goto('/supply/settings/principals');
+    await administrator.goto('/settings/principals');
     await administrator.getByRole('button', { name: 'Require of everyone' }).click();
     await expect(administrator.getByText('Required of everyone.', { exact: true })).toBeVisible();
     try {

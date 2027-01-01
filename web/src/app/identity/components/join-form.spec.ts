@@ -133,7 +133,7 @@ describe('JoinForm', () => {
     await settled(harness);
 
     expect(accepted.request.body).toEqual({ secret: 'Xk2q-secret', password: PASSWORD });
-    expect(TestBed.inject(Router).url).toBe('/supply');
+    expect(TestBed.inject(Router).url).toBe('/');
   });
 
   it('offers what the home offers the person once joined', async () => {

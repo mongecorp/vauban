@@ -251,7 +251,7 @@ describe('SecondStepForm', () => {
   });
 
   it('verifies the code where the server offered, and returns to the URL it was on', async () => {
-    const fixture = await openedWith({ verifyTotp: VERIFY_TOTP }, '/supply/findings?severity=high');
+    const fixture = await openedWith({ verifyTotp: VERIFY_TOTP }, '/findings?severity=high');
 
     await submitted(fixture, 'code', '123456');
     const request = server.expectOne(VERIFY_TOTP.href);
@@ -262,7 +262,7 @@ describe('SecondStepForm', () => {
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toEqual({ code: '123456' });
     expect(TestBed.inject(Session).state()).toEqual({ status: 'authenticated', view: SIGNED_IN });
-    expect(TestBed.inject(Router).url).toBe('/supply/findings?severity=high');
+    expect(TestBed.inject(Router).url).toBe('/findings?severity=high');
   });
 
   it('offers what the home offers the person once the second step signed them in', async () => {
@@ -280,14 +280,14 @@ describe('SecondStepForm', () => {
   });
 
   it('goes to the overview when the URL to return to names another origin', async () => {
-    const fixture = await openedWith({ verifyTotp: VERIFY_TOTP }, '//evil.example/supply');
+    const fixture = await openedWith({ verifyTotp: VERIFY_TOTP }, '//evil.example/');
 
     await submitted(fixture, 'code', '123456');
     server.expectOne(VERIFY_TOTP.href).flush(SIGNED_IN, CREATED);
     await settled(fixture);
     await homeAnswered(fixture);
 
-    expect(TestBed.inject(Router).url).toBe('/supply');
+    expect(TestBed.inject(Router).url).toBe('/');
   });
 
   it('signs in with a recovery code where the server offered', async () => {
@@ -300,7 +300,7 @@ describe('SecondStepForm', () => {
     await homeAnswered(fixture);
 
     expect(request.request.body).toEqual({ code: 'abcd-efgh-ijkm-npqr' });
-    expect(TestBed.inject(Router).url).toBe('/supply');
+    expect(TestBed.inject(Router).url).toBe('/');
   });
 
   it('says beside the field why a code was refused, and stays pending', async () => {
@@ -366,7 +366,7 @@ describe('SecondStepForm', () => {
 
     expect(passkeys.get).toHaveBeenCalledWith(options);
     expect(answer.request.body).toEqual(assertion);
-    expect(TestBed.inject(Router).url).toBe('/supply');
+    expect(TestBed.inject(Router).url).toBe('/');
   });
 
   it('says where a passkey works when it did not answer, and stays pending', async () => {

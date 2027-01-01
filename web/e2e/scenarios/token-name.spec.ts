@@ -11,7 +11,7 @@ test('a token named as a person names their laptop is refused by its name field,
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-  await page.goto('/supply/settings/tokens');
+  await page.goto('/settings/tokens');
   const name = page.getByLabel('Name (required)');
   await expect(name).toHaveAccessibleDescription(/lowercase/i);
 
@@ -33,7 +33,7 @@ test('a token’s name already taken is refused by its field, which is left once
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-  await page.goto('/supply/settings/tokens');
+  await page.goto('/settings/tokens');
   const name = page.getByLabel('Name (required)');
   await name.fill(taken);
   await page.getByRole('button', { name: 'Create token' }).click();

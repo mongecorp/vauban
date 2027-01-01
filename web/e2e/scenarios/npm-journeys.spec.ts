@@ -381,7 +381,7 @@ test('the audit record names the package and the tag a dist-tag change moved', a
   expect(npm(['publish'], written(name, '1.0.0')).status).toBe(0);
   expect(npm(['dist-tag', 'add', `${name}@1.0.0`, 'next'], tmpdir()).status).toBe(0);
 
-  await page.goto('/supply/audit');
+  await page.goto('/audit');
 
   await expect(
     page
@@ -468,7 +468,7 @@ test('npm signs in with the .npmrc lines Get set up gives, the token in VAUBAN_T
 }) => {
   await signedIn(page);
   const token = await vaubanToken(page);
-  await page.goto('/supply/settings/tokens');
+  await page.goto('/settings/tokens');
   await expect(
     page.getByText(
       `npm, pnpm and Yarn read through ${VIRTUAL}, the one virtual npm repository this token reaches.`,
@@ -495,7 +495,7 @@ test('npm signs in with the .npmrc lines Get set up gives, the token in VAUBAN_T
 test('npm publishes to a local repository with the lines Get set up gives', async ({ page }) => {
   await signedIn(page);
   const token = await vaubanToken(page);
-  await page.goto('/supply/settings/tokens');
+  await page.goto('/settings/tokens');
   await page.getByLabel('npm repository to publish to').selectOption(REPOSITORY);
   const npmrc = join(mkdtempSync(join(tmpdir(), 'scenarios-npmrc-')), '.npmrc');
   const read = (await page.getByText(/^registry=/).textContent()) ?? '';
@@ -572,7 +572,7 @@ test('a version an advisory affects is refused by npm install with npm’s 403 a
     const refused = await refusedInstall(npm, `${name}@1.0.0`);
 
     expect(refused.out).toContain('E403');
-    expect(refused.out).toMatch(/\/supply\/denials\/\S+/);
+    expect(refused.out).toMatch(/\/denials\/\S+/);
   });
 });
 
@@ -590,7 +590,7 @@ test('a scoped version an advisory affects is refused by npm install with npm’
     const refused = await refusedInstall(npm, `${name}@1.0.0`);
 
     expect(refused.out).toContain('E403');
-    expect(refused.out).toMatch(/\/supply\/denials\/\S+/);
+    expect(refused.out).toMatch(/\/denials\/\S+/);
   });
 });
 
@@ -609,7 +609,7 @@ test('a version bundling a dependency an advisory affects is refused by npm inst
     const refused = await refusedInstall(npm, `${name}@1.0.0`);
 
     expect(refused.out).toContain('E403');
-    expect(refused.out).toMatch(/\/supply\/denials\/\S+/);
+    expect(refused.out).toMatch(/\/denials\/\S+/);
   });
 });
 
@@ -641,7 +641,7 @@ test('the denial an npm install is refused with opens, and the tarball’s verdi
     const verdict = await page.request.get(
       `/api/verdict?repository=${encodeURIComponent(ENFORCED)}&reference=${encodeURIComponent(digest)}`,
     );
-    await page.goto(refused.out.match(/\/supply\/denials\/[\w-]+/)?.[0] ?? '');
+    await page.goto(refused.out.match(/\/denials\/[\w-]+/)?.[0] ?? '');
 
     expect(verdict.status(), await verdict.text()).toBe(200);
     const judged = (await verdict.json()) as components['schemas']['RepositoryVerdictView'];
@@ -709,7 +709,7 @@ test('a published version is listed and titled by its package and version, with 
   const name = `@scenarios/${newPackageName()}`;
   expect(npm(['publish', '--access', 'public'], written(name, '1.0.0')).status).toBe(0);
 
-  await page.goto(`/supply/artefacts?q=${encodeURIComponent(name)}`);
+  await page.goto(`/artefacts?q=${encodeURIComponent(name)}`);
 
   const listed = page.getByRole('row').filter({ hasText: `${name}@1.0.0` });
   await expect(listed).toContainText(`npm package tarball · in ${REPOSITORY}`);
@@ -731,13 +731,13 @@ test('a person narrows the artefacts to npm, and finds them so when they come ba
   const npm = await developersNpm(page);
   const name = `@scenarios/${newPackageName()}`;
   expect(npm(['publish', '--access', 'public'], written(name, '1.0.0')).status).toBe(0);
-  await page.goto('/supply/artefacts');
+  await page.goto('/artefacts');
 
   await page.getByLabel('Ecosystem', { exact: true }).selectOption('npm');
   await page.getByRole('button', { name: 'Filter' }).click();
 
   await expect(page.getByText('Showing artefacts from npm, newest push first.')).toBeVisible();
-  await expect(page).toHaveURL(/\/supply\/artefacts\?ecosystem=npm$/);
+  await expect(page).toHaveURL(/\/artefacts\?ecosystem=npm$/);
 
   await page.reload();
 
@@ -750,7 +750,7 @@ test('a published version says Vauban does not read provenance for its kind', as
   const npm = await developersNpm(page);
   const name = `@scenarios/${newPackageName()}`;
   expect(npm(['publish', '--access', 'public'], written(name, '1.0.0')).status).toBe(0);
-  await page.goto(`/supply/artefacts?q=${encodeURIComponent(name)}`);
+  await page.goto(`/artefacts?q=${encodeURIComponent(name)}`);
   await page.getByRole('link', { name: `${name}@1.0.0` }).click();
 
   await page.getByRole('tab', { name: 'Provenance' }).click();
@@ -766,7 +766,7 @@ test('a published version says Vauban does not read signatures for its kind', as
   const npm = await developersNpm(page);
   const name = `@scenarios/${newPackageName()}`;
   expect(npm(['publish', '--access', 'public'], written(name, '1.0.0')).status).toBe(0);
-  await page.goto(`/supply/artefacts?q=${encodeURIComponent(name)}`);
+  await page.goto(`/artefacts?q=${encodeURIComponent(name)}`);
   await page.getByRole('link', { name: `${name}@1.0.0` }).click();
 
   await page.getByRole('tab', { name: 'Provenance' }).click();

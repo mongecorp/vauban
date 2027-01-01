@@ -40,14 +40,14 @@ test('a person waives a finding of an artefact once shown what it suppresses, th
     )
     .toContain(digest);
 
-  await page.goto(`/supply/artefacts/${digest}`);
+  await page.goto(`/artefacts/${digest}`);
   await page.getByRole('tab', { name: /^Findings/ }).click();
   await expect(page.getByRole('tabpanel').getByText(RECORD, { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Waivers' }).click();
   await expect(page.getByRole('tabpanel').getByText('No waiver covers it.')).toBeVisible();
 
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: /^Waivers/ })
     .click();
   await page.getByLabel('Repository (required)').selectOption(REPOSITORY);
@@ -63,13 +63,13 @@ test('a person waives a finding of an artefact once shown what it suppresses, th
   const inForce = page.locator('[aria-labelledby="in-force"]');
   await expect(inForce).toContainText(RECORD);
   await expectAccessible(page, 'Waivers, one in force');
-  await page.goto(`/supply/artefacts/${digest}`);
+  await page.goto(`/artefacts/${digest}`);
   await page.getByRole('tab', { name: 'Waivers' }).click();
   await expect(page.getByRole('tabpanel').getByText(RECORD)).toBeVisible();
   await expect(page.getByRole('tabpanel').getByText('No waiver covers it.')).toBeHidden();
 
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: /^Waivers/ })
     .click();
   await page.getByRole('button', { name: `Revoke the waiver of ${RECORD}` }).click();
@@ -82,7 +82,7 @@ test('a person waives a finding of an artefact once shown what it suppresses, th
   await expect(ended).toContainText(RECORD);
   await expect(ended.getByText(/revoked .* · kept for audit/).first()).toBeVisible();
   await expectAccessible(page, 'Waivers, one revoked');
-  await page.goto(`/supply/artefacts/${digest}`);
+  await page.goto(`/artefacts/${digest}`);
   await page.getByRole('tab', { name: 'Waivers' }).click();
   await expect(page.getByRole('tabpanel').getByText('No waiver covers it.')).toBeVisible();
 });
@@ -94,7 +94,7 @@ test('a person grants a waiver from the keyboard alone, told what changes and ne
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
   applyDeclaration(`${REPOSITORY};read=${OPERATOR};write=${OPERATOR};waive=${OPERATOR}`);
-  await page.goto('/supply/waivers');
+  await page.goto('/waivers');
   await page.getByLabel('Repository (required)').selectOption(REPOSITORY);
   await page.getByLabel('Advisory (required)').fill(RECORD);
   await page.getByLabel('Artefact digest (required)').fill(`sha256:${'0'.repeat(51)}${Date.now()}`);

@@ -37,9 +37,8 @@ import { GET_STARTED, QUESTIONS, RailEntry, WORKING_SURFACES } from '../../navig
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <nav aria-label="Supply" i18n-aria-label>
+    <nav aria-label="Vauban" i18n-aria-label="the product's name, not translated">
       <div hlmSidebarGroup class="px-2 pt-3 pb-0">
-        <div hlmSidebarGroupLabel class="column-title text-base" i18n>Supply</div>
         @if (frame.view()?.gettingStarted; as progress) {
           <ul hlmSidebarMenu class="gap-0.5">
             <ng-container

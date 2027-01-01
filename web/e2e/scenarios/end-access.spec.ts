@@ -4,7 +4,7 @@ import { expect, expectAccessible, test } from './scenario';
 import { toasts } from '../toasts';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
-const PRINCIPALS = '/supply/settings/principals';
+const PRINCIPALS = '/settings/principals';
 const FIRST_PASSWORD = 'violet tractor mumbles quietly';
 const NEXT_PASSWORD = 'amber lantern hums softly tonight';
 

@@ -23,7 +23,7 @@ import { Drawing } from '@shared/drawing';
       @if (isSignedIn) {
         <p class="text-sm" i18n>
           Check the address, or go to the overview:
-          <a routerLink="/supply" class="underline underline-offset-4">Overview</a>
+          <a routerLink="/" class="underline underline-offset-4">Overview</a>
         </p>
       } @else {
         <p class="text-sm" i18n>

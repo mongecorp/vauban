@@ -7,10 +7,10 @@ test('the artefacts list opens from the rail, through the link the API home offe
   const list = page.waitForResponse(
     (response) => new URL(response.url()).pathname === '/api/artefacts',
   );
-  await page.goto('/supply/waivers');
+  await page.goto('/waivers');
 
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: 'Artefacts' })
     .click();
 
@@ -24,7 +24,7 @@ test('the artefacts list opens from the rail, through the link the API home offe
 test('a person narrows the list to the artefacts not yet judged, and the list says so', async ({
   page,
 }) => {
-  await page.goto('/supply/artefacts');
+  await page.goto('/artefacts');
   await page.getByLabel('Verdict', { exact: true }).selectOption('pending');
   const narrowed = page.waitForResponse(
     (response) => new URL(response.url()).searchParams.get('verdict') === 'pending',
@@ -36,7 +36,7 @@ test('a person narrows the list to the artefacts not yet judged, and the list sa
 });
 
 test('a person whose filters match nothing clears one of them on its own', async ({ page }) => {
-  await page.goto('/supply/artefacts?q=nothing-is-named-like-this&verdict=pending');
+  await page.goto('/artefacts?q=nothing-is-named-like-this&verdict=pending');
 
   await expect(page.getByText('No artefact matches these filters.')).toBeVisible();
   expect(await accessibilityViolations(page), 'AXE violations on no match').toEqual([]);
@@ -47,7 +47,7 @@ test('a person whose filters match nothing clears one of them on its own', async
 });
 
 test('pressing / puts the cursor in the search', async ({ page }) => {
-  await page.goto('/supply/artefacts');
+  await page.goto('/artefacts');
   await expect(page.getByText('newest push first.', { exact: false }).first()).toBeVisible();
 
   await page.keyboard.press('/');

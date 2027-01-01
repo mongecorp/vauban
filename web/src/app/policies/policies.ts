@@ -48,7 +48,7 @@ rule = { kind = "severity_threshold", minimum = "critical" }`;
         @if (for(); as repository) {
           <a
             class="text-sm underline"
-            [routerLink]="'/supply/repositories/' + repository"
+            [routerLink]="'/repositories/' + repository"
             [queryParams]="{ preview: 'enforcement' }"
             i18n
             >Back to the enforcement preview of {{ repository }}</a

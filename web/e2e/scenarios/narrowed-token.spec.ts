@@ -21,7 +21,7 @@ test('a token narrowed to one repository pushes there and is refused anywhere el
     `${IN_REACH};read=${OPERATOR};write=${OPERATOR},${OUT_OF_REACH};read=${OPERATOR};write=${OPERATOR}`,
   );
 
-  await page.goto('/supply/settings/tokens');
+  await page.goto('/settings/tokens');
   await page.getByLabel('Name (required)').fill(name);
   await page.getByLabel(`read on ${IN_REACH}`).check();
   await page.getByLabel(`write on ${IN_REACH}`).check();

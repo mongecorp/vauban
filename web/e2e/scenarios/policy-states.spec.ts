@@ -61,7 +61,7 @@ async function saved(page: Page, text: string): Promise<void> {
 
 /** Opens Policies and asks to save the policy in force with `addition`, as a draft. */
 async function drafted(page: Page, addition: string) {
-  await page.goto('/supply/policies');
+  await page.goto('/policies');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Policies');
   const text = page.getByRole('textbox', { name: 'Policy as text' });
   await text.fill((await text.inputValue()) + addition);
@@ -82,7 +82,7 @@ async function joined(browser: Browser, page: Page): Promise<void> {
   const name = `parker-${Date.now()}`;
   const administrator = await (await browser.newContext()).newPage();
   await signedIn(administrator);
-  await administrator.goto('/supply/settings/principals');
+  await administrator.goto('/settings/principals');
   await administrator.getByLabel('Name of the person to invite').fill(name);
   await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
   const link = await administrator.getByText(/\/join#/).textContent();
@@ -95,10 +95,10 @@ async function joined(browser: Browser, page: Page): Promise<void> {
 
 test('a policy that cannot be read is said to be unavailable for now', async ({ page }) => {
   await signedIn(page);
-  await page.goto('/supply/waivers');
+  await page.goto('/waivers');
   await whileServeIsStopped(async () => {
     await page
-      .getByRole('navigation', { name: 'Supply' })
+      .getByRole('navigation', { name: 'Vauban' })
       .getByRole('link', { name: 'Policies' })
       .click();
     await expect(
@@ -113,7 +113,7 @@ test('a person who may not set policy reads it, and is told why it is read-only'
   browser,
 }) => {
   await joined(browser, page);
-  await page.goto('/supply/policies');
+  await page.goto('/policies');
 
   await expect(
     page.getByText('Read-only: only the install’s administrator can change the policy.'),
@@ -126,7 +126,7 @@ test('a policy with no rule says every artefact is served', async ({ page }) => 
   const kept = await inForce(page);
   await saved(page, 'rules = []\n');
   try {
-    await page.goto('/supply/policies');
+    await page.goto('/policies');
     await expect(page.getByText('No rule: every artefact is served.')).toBeVisible();
     await expectAccessible(page, 'Policies, no rule');
   } finally {

@@ -11,10 +11,10 @@ test('the waiver register opens from the rail, through the link the API home off
   const register = page.waitForResponse(
     (response) => new URL(response.url()).pathname === '/api/waivers',
   );
-  await page.goto('/supply');
+  await page.goto('/');
 
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: 'Waivers' })
     .click();
 
@@ -32,7 +32,7 @@ test('a person grants a waiver once shown what it suppresses, then revokes it, k
 }) => {
   const advisory = WAIVED;
   const artefact = `sha256:${'0'.repeat(51)}${Date.now()}`;
-  await page.goto('/supply/waivers');
+  await page.goto('/waivers');
 
   await page.getByLabel('Advisory (required)').fill(advisory);
   await page.getByLabel('Artefact digest (required)').fill(artefact);

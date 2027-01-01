@@ -35,27 +35,27 @@ describe('Settings', () => {
     });
 
     expect(areas(element)).toEqual([
-      ['Principals', '/supply/settings/principals'],
-      ['Feeds', '/supply/settings/feeds'],
+      ['Principals', '/settings/principals'],
+      ['Feeds', '/settings/feeds'],
     ]);
   });
 
   it('leads to an area through any of the links it reads', async () => {
     const element = await opened({ outboundDestinations: GET('/api/outbound-destinations') });
 
-    expect(areas(element)).toEqual([['Feeds', '/supply/settings/feeds']]);
+    expect(areas(element)).toEqual([['Feeds', '/settings/feeds']]);
   });
 
   it('leads to the storage and cache when the home offers what the read cache did', async () => {
     const element = await opened({ cacheSignals: GET('/api/cache-signals') });
 
-    expect(areas(element)).toEqual([['Storage and cache', '/supply/settings/storage']]);
+    expect(areas(element)).toEqual([['Storage and cache', '/settings/storage']]);
   });
 
   it('leads to the service accounts when the home offers them', async () => {
     const element = await opened({ serviceAccounts: GET('/api/service-accounts') });
 
-    expect(areas(element)).toEqual([['Service accounts', '/supply/settings/service-accounts']]);
+    expect(areas(element)).toEqual([['Service accounts', '/settings/service-accounts']]);
   });
 
   it('says so when the home offers nothing to set', async () => {

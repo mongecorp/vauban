@@ -46,7 +46,7 @@ test('a token past its expiry reads expired, and one within seven days of it say
   await minted(page, expiring, 1);
   letExpire(expired);
 
-  await page.goto('/supply/settings/tokens');
+  await page.goto('/settings/tokens');
 
   await expect(row(page, expired)).toContainText(/expired \d{4}-\d{2}-\d{2}/);
   await expect(row(page, expired)).not.toContainText('within 7 days');
@@ -59,7 +59,7 @@ test('closing the tab while a new token is on screen asks first, and staying kee
 }) => {
   const name = `work-laptop-${Date.now()}`;
   await signedIn(page);
-  await page.goto('/supply/settings/tokens');
+  await page.goto('/settings/tokens');
   await page.getByLabel('Name (required)').fill(name);
   await page.getByRole('button', { name: 'Create token' }).click();
   await expect(page.getByText(`${name} — shown once, here, now`)).toBeVisible();

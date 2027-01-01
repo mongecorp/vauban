@@ -113,8 +113,8 @@ describe('Repositories', () => {
       (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>('tbody a'),
     ).map((link) => [link.textContent?.trim(), link.getAttribute('href')]);
     expect(links).toEqual([
-      ['docker-hub', '/supply/repositories/docker-hub'],
-      ['released/app', '/supply/repositories/released/app'],
+      ['docker-hub', '/repositories/docker-hub'],
+      ['released/app', '/repositories/released/app'],
     ]);
   });
 

@@ -55,7 +55,7 @@ async function recordedPastAPage(page: Page): Promise<void> {
 test('an audit record that cannot be read says so in the server’s words', async ({ page }) => {
   await signedIn(page);
   await whileTheRecordCannotBeRead(async () => {
-    await page.goto('/supply/audit');
+    await page.goto('/audit');
     await expect(page.getByText('The audit record is unavailable for now.')).toBeVisible();
     await expectAccessible(page, 'Audit, unavailable');
   });
@@ -65,7 +65,7 @@ test('an audit record longer than a page offers its older records', async ({ pag
   test.setTimeout(120_000);
   await signedIn(page);
   await recordedPastAPage(page);
-  await page.goto('/supply/audit');
+  await page.goto('/audit');
   const rows = page.getByRole('table').getByRole('row');
   await expect(rows).toHaveCount(AUDIT_PAGE + 1);
 

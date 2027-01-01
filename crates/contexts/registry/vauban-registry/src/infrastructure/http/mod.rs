@@ -181,7 +181,7 @@ impl<R, M, S, T, G, E> Oci<R, M, S, T, G, E> {
     /// The page of the denial under `reference`, where people reach Vauban.
     fn denial_address(&self, reference: &str) -> Option<String> {
         let public_url = self.public_url.as_ref()?;
-        Some(format!("{public_url}/supply/denials/{reference}"))
+        Some(format!("{public_url}/denials/{reference}"))
     }
 }
 

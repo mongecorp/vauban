@@ -18,7 +18,7 @@ tester.run('text-in-template-expressions', textInTemplateExpressions, {
     { name: 'a pipe argument', code: "<p>{{ pushedAt | date: 'short' }}</p>" },
     { name: 'numbers chosen by a condition', code: '<p>{{ isOpen ? 1 : 2 }}</p>' },
     { name: 'a class prefix in a binding', code: `<p [class]="'text-' + tone"></p>` },
-    { name: 'a route in a binding', code: `<a [routerLink]="'/supply/' + path"></a>` },
+    { name: 'a route in a binding', code: `<a [routerLink]="'/' + path"></a>` },
     {
       name: 'classes chosen in a binding',
       code: `<p [class]="isSignedIn ? 'max-w-xl p-6' : 'items-center text-center'"></p>`,

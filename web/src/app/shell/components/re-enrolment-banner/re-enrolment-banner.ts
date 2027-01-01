@@ -35,7 +35,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
           hlmBtn
           variant="outline"
           size="sm"
-          routerLink="/supply/settings/second-factors"
+          routerLink="/settings/second-factors"
           i18n
           >Your second factors</a
         >

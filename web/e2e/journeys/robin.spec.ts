@@ -16,17 +16,17 @@ test('Robin: a named CVE, from question to defensible answer', async ({ page }) 
     tag,
     [VULNERABLE],
   );
-  const affectedArtefact = page.locator(`a[href="/supply/artefacts/${digest}"]`);
+  const affectedArtefact = page.locator(`a[href="/artefacts/${digest}"]`);
 
-  await page.goto('/supply');
+  await page.goto('/');
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: 'Find affected' })
     .click();
   await page.getByLabel('Advisory id').fill(CVE.toLowerCase());
   await page.getByRole('button', { name: 'Find' }).click();
 
-  await expect(page).toHaveURL(`/supply/affected/${CVE.toLowerCase()}`);
+  await expect(page).toHaveURL(`/affected/${CVE.toLowerCase()}`);
   await expect(page.getByRole('heading', { level: 1, name: /affects/ })).toBeVisible();
   await expect(async () => {
     await page.reload();
@@ -42,7 +42,7 @@ test('Robin: a named CVE, from question to defensible answer', async ({ page }) 
 
   await affectedArtefact.click();
 
-  await expect(page).toHaveURL(`/supply/artefacts/${digest}`);
+  await expect(page).toHaveURL(`/artefacts/${digest}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`robin:${tag}`);
   await expect(
     page.getByRole('navigation', { name: 'Breadcrumb' }).getByText(`robin:${tag}`),

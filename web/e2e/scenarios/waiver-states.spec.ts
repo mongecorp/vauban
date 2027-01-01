@@ -67,7 +67,7 @@ async function joined(browser: Browser, page: Page): Promise<void> {
   await expect(
     administrator.getByRole('button', { name: `Signed in as ${OPERATOR}` }),
   ).toBeVisible();
-  await administrator.goto('/supply/settings/principals');
+  await administrator.goto('/settings/principals');
   await administrator.getByLabel('Name of the person to invite').fill(name);
   await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
   const link = await administrator.getByText(/\/join#/).textContent();
@@ -84,10 +84,10 @@ function region(page: Page, name: string) {
 
 test('a register that cannot be read is said to be unavailable for now', async ({ page }) => {
   await signedIn(page);
-  await page.goto('/supply/start');
+  await page.goto('/start');
   await whileServeIsStopped(async () => {
     await page
-      .getByRole('navigation', { name: 'Supply' })
+      .getByRole('navigation', { name: 'Vauban' })
       .getByRole('link', { name: /^Waivers/ })
       .click();
     await expect(page.getByRole('alert').first()).toContainText(
@@ -105,7 +105,7 @@ test('a waiver expiring within seven days is listed as expiring, with its day', 
     page,
     { repository: REPOSITORY, advisory: ADVISORY, days: 3 },
     async () => {
-      await page.goto('/supply/waivers');
+      await page.goto('/waivers');
       await expect(region(page, 'Expiring within 7 days')).toContainText(
         /expires \d{4}-\d{2}-\d{2}/,
       );
@@ -122,7 +122,7 @@ test('a waiver past its expiry reads expired, then lapsed once maintenance has r
   seeded(
     `UPDATE waiver SET granted_at = now() - interval '2 days', expires_at = now() - interval '1 day' WHERE id = '${id}'`,
   );
-  await page.goto('/supply/waivers');
+  await page.goto('/waivers');
   await expect(
     page
       .getByRole('listitem')
@@ -147,7 +147,7 @@ test('a person who may waive nowhere is told so where the grant form would be', 
   browser,
 }) => {
   await joined(browser, page);
-  await page.goto('/supply/waivers');
+  await page.goto('/waivers');
 
   await expect(page.getByText('You may grant a waiver in no repository.')).toBeVisible();
   await expectAccessible(page, 'Waivers, may grant nowhere');
@@ -157,7 +157,7 @@ test('an expiry the server refuses at Grant is said by its field, with no code',
   page,
 }) => {
   await signedIn(page);
-  await page.goto('/supply/waivers');
+  await page.goto('/waivers');
   await page.getByLabel('Repository (required)').selectOption(REPOSITORY);
   await page.getByLabel('Advisory (required)').fill(ADVISORY);
   await page.getByLabel('Artefact digest (required)').fill(`sha256:${'1'.repeat(64)}`);
@@ -179,7 +179,7 @@ test('an expiry the server refuses at Grant is said by its field, with no code',
 test('revoking a waiver another tab already revoked is refused over the page', async ({ page }) => {
   await signedIn(page);
   const id = await granted(page, 30);
-  await page.goto('/supply/waivers');
+  await page.goto('/waivers');
   const row = region(page, 'In force').getByRole('listitem').filter({ hasText: ADVISORY }).first();
   await expect(row.getByRole('button', { name: /^Revoke/ })).toBeVisible();
   await page.request.delete(`/api/waivers/${id}`, { headers: SAME_ORIGIN });

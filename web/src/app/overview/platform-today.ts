@@ -118,7 +118,7 @@ function newIn(advisories: OverviewNewAdvisories | null | undefined): Change[] {
         count === 1
           ? $localize`1 advisory new in advisory set ${advisorySet}:set:`
           : $localize`${count}:count: advisories new in advisory set ${advisorySet}:set:`,
-      resolution: { route: '/supply/findings', label: $localize`See findings` },
+      resolution: { route: '/findings', label: $localize`See findings` },
     },
   ];
 }
@@ -136,18 +136,18 @@ function changesFrom(changes: OverviewChanges): Change[] {
       resolution:
         under === null || under === undefined
           ? {
-              route: '/supply/artefacts',
+              route: '/artefacts',
               query: { verdict: 'non-compliant' },
               label: $localize`See which`,
             }
-          : { route: `/supply/advisories/${under}`, label: $localize`See which` },
+          : { route: `/advisories/${under}`, label: $localize`See which` },
     },
     {
       count: changes.promotionsRefused,
       sign: 'signCross',
       sentence: $localize`${changes.promotionsRefused}:count: promotions refused`,
       resolution: {
-        route: '/supply/audit',
+        route: '/audit',
         query: { action: 'promote' },
         label: $localize`See promotions`,
       },
@@ -157,20 +157,20 @@ function changesFrom(changes: OverviewChanges): Change[] {
       count: changes.waiversExpiring,
       sign: 'signAttention',
       sentence: $localize`${changes.waiversExpiring}:count: waivers expiring soon`,
-      resolution: { route: '/supply/waivers', label: $localize`Review` },
+      resolution: { route: '/waivers', label: $localize`Review` },
     },
     {
       count: changes.ingested,
       sign: 'signCheck',
       sentence: $localize`${changes.ingested}:count: artefacts ingested`,
-      resolution: { route: '/supply/artefacts', label: $localize`See them` },
+      resolution: { route: '/artefacts', label: $localize`See them` },
     },
     {
       count: changes.compositionUndetermined,
       sign: 'signQuestion',
       sentence: $localize`${changes.compositionUndetermined}:count: ingested with composition undetermined`,
       resolution: {
-        route: '/supply/artefacts',
+        route: '/artefacts',
         query: { composition: 'undetermined' },
         label: $localize`Why?`,
       },
@@ -212,7 +212,7 @@ export class PlatformToday {
         sentence: feed(health.feed),
         isBreaching: health.feed.isBreaching,
         resolution: health.feed.isBreaching
-          ? { route: '/supply/settings/feeds', label: $localize`Check the feeds` }
+          ? { route: '/settings/feeds', label: $localize`Check the feeds` }
           : undefined,
       },
       {
@@ -229,7 +229,7 @@ export class PlatformToday {
         resolution:
           health.unevaluatedPulls.count > 0
             ? {
-                route: '/supply/artefacts',
+                route: '/artefacts',
                 query: { verdict: 'unevaluable' },
                 label: $localize`See not evaluated`,
               }

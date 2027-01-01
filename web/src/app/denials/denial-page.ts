@@ -61,7 +61,7 @@ export class DenialPage {
     if (!denial) {
       return '';
     }
-    const page = `${this.document.location.origin}/supply/denials/${denial.reference}`;
+    const page = `${this.document.location.origin}/denials/${denial.reference}`;
     return [
       denial.reference,
       page,

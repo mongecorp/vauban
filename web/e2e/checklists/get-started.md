@@ -4,7 +4,7 @@
 > `get-started-YYYY-MM-DD.md`, fill it in, commit it, as `TEMPLATE.md` says; the checks below add
 > what this screen asks beyond it.
 
-- **Screen:** `/supply/start`
+- **Screen:** `/start`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail

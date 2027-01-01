@@ -17,7 +17,7 @@ for (const route of ROUTES) {
     const tree = steady(await reader.locator('body').ariaSnapshot());
 
     expect(tree).toMatchSnapshot(
-      `${route.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')}.yaml`,
+      `${route.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'overview'}.yaml`,
     );
   });
 }

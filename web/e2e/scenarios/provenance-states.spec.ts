@@ -33,7 +33,7 @@ async function provenanceOf(
 /** Opens the artefact's Provenance tab until `seen` is in it, as work catches up with the push. */
 async function provenanceShown(page: Page, digest: string, seen: string): Promise<void> {
   await expect(async () => {
-    await page.goto(`/supply/artefacts/${digest}`);
+    await page.goto(`/artefacts/${digest}`);
     const provenance = page.getByRole('tab', { name: 'Provenance' });
     await provenance.click({ timeout: 3_000 });
     await expect(provenance).toHaveAttribute('aria-selected', 'true');

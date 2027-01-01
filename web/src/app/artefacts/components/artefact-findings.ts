@@ -30,7 +30,7 @@ type FindingView = components['schemas']['FindingView'];
               @if (finding.cve) {
                 <span class="text-muted-foreground" i18n="@@finding.aboutCve"
                   >about
-                  <a class="underline" [routerLink]="['/supply/affected', finding.cve]">{{
+                  <a class="underline" [routerLink]="['/affected', finding.cve]">{{
                     finding.cve
                   }}</a></span
                 >
@@ -62,7 +62,7 @@ type FindingView = components['schemas']['FindingView'];
           No known advisory affects it, as of
           <a
             class="underline"
-            [routerLink]="['/supply/advisories', advisorySet]"
+            [routerLink]="['/advisories', advisorySet]"
             [attr.aria-label]="readAgainst(advisorySet)"
             >advisory set {{ advisorySet }}</a
           >.

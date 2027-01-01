@@ -71,7 +71,7 @@ async function judgedCompliant(page: Page, packages: (typeof CLEAN)[]): Promise<
     `synced-${Date.now()}`,
     packages,
   );
-  await openedUntilShown(page, `/supply/artefacts/${digest}`, holding, 'Compliant');
+  await openedUntilShown(page, `/artefacts/${digest}`, holding, 'Compliant');
   return digest;
 }
 
@@ -106,7 +106,7 @@ test('a feed sync that adds a finding refuses a pull of an artefact judged compl
       timeout: 60_000,
     })
     .toBe(403);
-  await page.goto(`/supply/artefacts/${digest}`);
+  await page.goto(`/artefacts/${digest}`);
   await expect(holding(page)).toContainText('Non-compliant');
   await expectAccessible(page, 'an artefact refused after a feed sync');
 });
@@ -120,7 +120,7 @@ test('a feed sync that changes no finding of an artefact leaves its verdict in f
 
   syncAdvisory(advisoryOn('SCENARIOS-SYNCED-2', 'scenarios-elsewhere-lib'));
 
-  await page.goto(`/supply/artefacts/${digest}`);
+  await page.goto(`/artefacts/${digest}`);
   await expect(holding(page)).toContainText('Compliant');
   await expect(holding(page)).toContainText(/As of advisory set \d+, policy version \d+/);
   await expectAccessible(page, 'an artefact still compliant after a feed sync');

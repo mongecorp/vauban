@@ -46,7 +46,7 @@ test('minting a token more than five minutes after signing in asks to prove it i
   page,
 }) => {
   await signedIn(page);
-  await page.goto('/supply/settings/tokens');
+  await page.goto('/settings/tokens');
   letFiveMinutesPass(OPERATOR);
   const name = `build-agent-${Date.now()}`;
   await page.getByLabel('Name (required)').fill(name);
@@ -67,7 +67,7 @@ test('an install that names no public address says where registry clients log in
 }) => {
   await signedIn(page);
   await whileServeNamesNoPublicAddress(async () => {
-    await page.goto('/supply/settings/tokens');
+    await page.goto('/settings/tokens');
     await expect(
       page.getByText('The operator has not named where registry clients log in.'),
     ).toBeVisible();
@@ -85,9 +85,9 @@ test('revoking a token already revoked elsewhere is refused over the page, until
     data: { name, expiresInDays: 30 },
   });
   expect(minted.status(), await minted.text()).toBe(201);
-  await page.goto('/supply/settings/tokens');
+  await page.goto('/settings/tokens');
   const elsewhere = await page.context().newPage();
-  await elsewhere.goto('/supply/settings/tokens');
+  await elsewhere.goto('/settings/tokens');
   await elsewhere.getByRole('button', { name: `Revoke ${name}…` }).click();
   await elsewhere.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
   await expect(

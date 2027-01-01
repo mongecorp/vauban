@@ -15,7 +15,7 @@ test('a person gets set up: mints a token shown once, copies the login, and revo
   await landed(page, () => signInAsOperator(page));
   await page.getByRole('button', { name: `Signed in as ${OPERATOR}` }).click();
   await page.getByRole('menuitem', { name: 'Get set up' }).click();
-  await expect(page).toHaveURL(/\/supply\/settings\/tokens$/);
+  await expect(page).toHaveURL(/\/settings\/tokens$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get set up');
   await expect(page.getByText('This token is shown once and never again.')).toBeVisible();
   await expect(page.getByText(`docker login localhost:4200 -u ${OPERATOR}`)).toBeVisible();
@@ -54,14 +54,14 @@ test('leaving while a minted secret is on screen asks first, and staying keeps i
     void dialog.dismiss();
   });
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: 'Overview' })
     .click();
 
   await expect
     .poll(() => asked)
     .toEqual([`Leave? The token ${name} is shown only here, and leaving loses it.`]);
-  await expect(page).toHaveURL(/\/supply\/settings\/tokens$/);
+  await expect(page).toHaveURL(/\/settings\/tokens$/);
   await expect(page.getByText(`${name} — shown once, here, now`)).toBeVisible();
 });
 

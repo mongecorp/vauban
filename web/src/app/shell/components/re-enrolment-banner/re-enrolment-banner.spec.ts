@@ -54,7 +54,7 @@ describe('ReEnrolmentBanner', () => {
     expect(text(fixture)).toContain('You signed in with a recovery code');
     expect(text(fixture)).toContain('7 are left');
     expect(link?.textContent?.trim()).toBe('Your second factors');
-    expect(link?.getAttribute('href')).toBe('/supply/settings/second-factors');
+    expect(link?.getAttribute('href')).toBe('/settings/second-factors');
   });
 
   it('says so when one code is left', async () => {

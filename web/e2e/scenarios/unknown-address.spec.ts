@@ -6,9 +6,9 @@ const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 test('signed out, an address the SPA does not know says so and offers a way on', async ({
   page,
 }) => {
-  await page.goto('/supply/no-such-screen');
+  await page.goto('/no-such-screen');
 
-  await expect(page).toHaveURL(/\/supply\/no-such-screen$/);
+  await expect(page).toHaveURL(/\/no-such-screen$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(page.getByRole('main').getByRole('link')).not.toHaveCount(0);
   await expectAccessible(page, 'an unknown address, signed out');

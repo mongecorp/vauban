@@ -39,13 +39,13 @@ import { Page } from '@shared/page';
                   <a
                     class="font-mono text-xs underline"
                     [title]="became.artefactDigest"
-                    [routerLink]="['/supply/artefacts', became.artefactDigest]"
+                    [routerLink]="['/artefacts', became.artefactDigest]"
                     >{{ became.artefactDigest.slice(0, 'sha256:'.length + 12) }}</a
                   >
                   <span i18n>refused by rule {{ became.rule }}</span>
                   <a
                     class="ml-auto underline underline-offset-4"
-                    [routerLink]="'/supply/denials/' + became.denialReference"
+                    [routerLink]="'/denials/' + became.denialReference"
                     i18n
                     >See the refusal</a
                   >
@@ -62,11 +62,9 @@ import { Page } from '@shared/page';
             <ul class="flex flex-col ruled divide-y border-b">
               @for (advisory of changes.changedAdvisories; track advisory.feed + advisory.id) {
                 <li class="flex flex-wrap gap-2 py-3 text-sm">
-                  <a
-                    class="font-medium underline"
-                    [routerLink]="['/supply/affected', advisory.id]"
-                    >{{ advisory.id }}</a
-                  >
+                  <a class="font-medium underline" [routerLink]="['/affected', advisory.id]">{{
+                    advisory.id
+                  }}</a>
                   <span class="text-muted-foreground">{{ advisory.feed }}</span>
                 </li>
               }

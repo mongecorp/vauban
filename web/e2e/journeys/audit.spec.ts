@@ -33,7 +33,7 @@ async function filterTo(page: Page, waiver: string) {
 test('an administrator finds who granted a waiver, on whose authority, and how it ended', async ({
   page,
 }) => {
-  await page.goto('/supply/audit');
+  await page.goto('/audit');
   const waiver = await grantWaiver(page);
 
   await filterTo(page, waiver);
@@ -51,7 +51,7 @@ test('an administrator finds who granted a waiver, on whose authority, and how i
 });
 
 test('an administrator exports the records the filters select, as CSV', async ({ page }) => {
-  await page.goto('/supply/audit');
+  await page.goto('/audit');
   const waiver = await grantWaiver(page);
   await filterTo(page, waiver);
   await expect(page.locator('tbody tr')).toHaveCount(1);
@@ -68,7 +68,7 @@ test('an administrator exports the records the filters select, as CSV', async ({
 test('a filter that matches nothing says so, and clearing it shows every record', async ({
   page,
 }) => {
-  await page.goto('/supply/audit');
+  await page.goto('/audit');
   await page.getByLabel('Actor').fill(`nobody-${Date.now()}`);
   await page.getByRole('button', { name: 'Filter' }).click();
 
@@ -79,7 +79,7 @@ test('a filter that matches nothing says so, and clearing it shows every record'
 });
 
 test('a person whose filters match no record clears one of them on its own', async ({ page }) => {
-  await page.goto('/supply/audit?actor=nobody-is-named-like-this');
+  await page.goto('/audit?actor=nobody-is-named-like-this');
 
   await expect(page.getByText('No record matches these filters.')).toBeVisible();
   expect(await accessibilityViolations(page), 'AXE violations on no record').toEqual([]);
@@ -92,7 +92,7 @@ test('a person whose filters match no record clears one of them on its own', asy
 test('the date filters are sized by the page, never as iOS sizes its own date fields', async ({
   page,
 }) => {
-  await page.goto('/supply/audit');
+  await page.goto('/audit');
 
   await expect(page.getByLabel('From (UTC)')).toHaveCSS('appearance', 'none');
   await expect(page.getByLabel('Before (UTC)')).toHaveCSS('appearance', 'none');

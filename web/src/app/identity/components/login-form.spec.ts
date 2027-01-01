@@ -273,14 +273,14 @@ describe('LoginForm', () => {
   });
 
   it('signs in with a name and a password, and returns to the URL it was on', async () => {
-    const fixture = await openedAt({ return: '/supply/findings?severity=critical' });
+    const fixture = await openedAt({ return: '/findings?severity=critical' });
 
     await signInAs(fixture, 'alex', 'a long enough passphrase');
     answerSignIn(SIGNED_IN, { status: 201, statusText: 'Created' });
     await settled(fixture);
     await homeAnswered(fixture);
 
-    expect(TestBed.inject(Router).url).toBe('/supply/findings?severity=critical');
+    expect(TestBed.inject(Router).url).toBe('/findings?severity=critical');
   });
 
   it('offers what the home offers the person once signed in', async () => {
@@ -305,18 +305,18 @@ describe('LoginForm', () => {
     await settled(fixture);
     await homeAnswered(fixture);
 
-    expect(TestBed.inject(Router).url).toBe('/supply');
+    expect(TestBed.inject(Router).url).toBe('/');
   });
 
   it('ignores a URL to return to that names another origin', async () => {
-    const fixture = await openedAt({ return: '//evil.example/supply' });
+    const fixture = await openedAt({ return: '//evil.example/' });
 
     await signInAs(fixture, 'alex', 'a long enough passphrase');
     answerSignIn(SIGNED_IN, { status: 201, statusText: 'Created' });
     await settled(fixture);
     await homeAnswered(fixture);
 
-    expect(TestBed.inject(Router).url).toBe('/supply');
+    expect(TestBed.inject(Router).url).toBe('/');
   });
 
   it('says why a sign-in was refused, beside the form, and stays', async () => {

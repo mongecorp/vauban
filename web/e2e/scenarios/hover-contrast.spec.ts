@@ -12,7 +12,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.goto('/login');
     await signInAsOperator(page);
     await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-    await page.goto('/supply/settings/tokens');
+    await page.goto('/settings/tokens');
 
     await page.getByRole('button', { name: 'Create token' }).hover();
 
@@ -26,7 +26,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.goto('/login');
     await signInAsOperator(page);
     await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-    await page.goto('/supply/settings/tokens');
+    await page.goto('/settings/tokens');
 
     await page.getByRole('button', { name: 'Create token' }).focus();
 

@@ -30,7 +30,7 @@ async function joined(browser: Browser, page: Page): Promise<void> {
   const name = `sky-${Date.now()}`;
   const administrator = await (await browser.newContext()).newPage();
   await signedIn(administrator);
-  await administrator.goto('/supply/settings/principals');
+  await administrator.goto('/settings/principals');
   await administrator.getByLabel('Name of the person to invite').fill(name);
   await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
   const link = await administrator.getByText(/\/join#/).textContent();
@@ -50,7 +50,7 @@ test('an address asking for a filter the list does not have says so, and clears 
   page,
 }) => {
   await signedIn(page);
-  await page.goto('/supply/artefacts?ecosystem=npm&verdict=retired');
+  await page.goto('/artefacts?ecosystem=npm&verdict=retired');
 
   await expect(
     page.getByText('This address asks for a filter the list doesn’t have: verdict “retired”.'),
@@ -71,13 +71,13 @@ test('a person who may read nothing is told nothing they may read was pushed, an
   browser,
 }) => {
   await joined(browser, page);
-  await page.goto('/supply/artefacts');
+  await page.goto('/artefacts');
 
   await expect(page.getByText('Nothing you may read has been pushed yet.')).toBeVisible();
   await expect(page.getByRole('main')).not.toContainText('docker');
   await expect(page.getByRole('main').getByRole('link', { name: 'Get set up' })).toHaveAttribute(
     'href',
-    '/supply/settings/tokens',
+    '/settings/tokens',
   );
   await expectAccessible(page, 'Artefacts, nothing pushed yet');
 });
@@ -96,7 +96,7 @@ test('each row says its verdict in words: compliant, non-compliant or pending', 
   await expect
     .poll(
       async () => {
-        await page.goto('/supply/artefacts');
+        await page.goto('/artefacts');
         return [
           await row(page, `clean-${at}`).innerText(),
           await row(page, `unknown-${at}`).innerText(),
@@ -109,7 +109,7 @@ test('each row says its verdict in words: compliant, non-compliant or pending', 
     await pushedImage(page.request, OPERATOR, ENFORCED, `pending-${at}`, [
       { name: 'scenarios-listed-lib', version: '2.0' },
     ]);
-    await page.goto('/supply/artefacts');
+    await page.goto('/artefacts');
     await expect(row(page, `pending-${at}`)).toContainText('Pending');
     await expectAccessible(page, 'Artefacts, a verdict in words on each row');
   });
@@ -125,14 +125,14 @@ test('a referrer judged on its own is listed, saying what it refers to and as wh
     { name: 'scenarios-referred-lib', version: '1.0' },
   ]);
   await pushedReferrerAbout(page.request, OPERATOR, REFERRED, image, RELEASE_NOTES);
-  await page.goto('/supply/artefacts');
+  await page.goto('/artefacts');
 
   const said = page.getByText(`Refers to ${REFERRED}:${tag}, as ${RELEASE_NOTES}`);
   await expect(said).toBeVisible();
   await expectAccessible(page, 'Artefacts, a referrer listed');
   await said.getByRole('link', { name: `${REFERRED}:${tag}` }).click();
 
-  await expect(page).toHaveURL(`/supply/artefacts/${image}`);
+  await expect(page).toHaveURL(`/artefacts/${image}`);
 });
 
 test('each row says what kind of artefact it is: an image an OCI manifest, a multi-arch image an OCI index', async ({
@@ -145,7 +145,7 @@ test('each row says what kind of artefact it is: an image an OCI manifest, a mul
     { name: 'scenarios-referred-lib', version: '1.0' },
   ]);
   await pushedIndex(page.request, OPERATOR, REFERRED, `multi-${at}`, { amd64: image });
-  await page.goto('/supply/artefacts');
+  await page.goto('/artefacts');
 
   await expect(row(page, `amd64-${at}`)).toContainText('OCI manifest');
   await expect(row(page, `multi-${at}`)).toContainText('OCI index');

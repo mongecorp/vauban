@@ -4,7 +4,7 @@
 > `second-factors-YYYY-MM-DD.md`, fill it in, commit it, as `TEMPLATE.md` says; the checks below
 > add what this screen asks beyond it.
 
-- **Screen:** `/supply/settings/second-factors`
+- **Screen:** `/settings/second-factors`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail
@@ -17,7 +17,7 @@ does yet.
 | State                            | What the screen shows                                                          | Reached by                                                                                                       |
 | -------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | Refused                          | the server's words, or "Your second factors are unavailable for now…"          | `scenarios/second-factor-states.spec.ts` › "second factors that cannot be read…"                                 |
-| None enrolled                    | "No authenticator app enrolled." / "No passkey enrolled."                      | `a11y/routes.spec.ts` › /supply/settings/second-factors (opened, state not asserted)                             |
+| None enrolled                    | "No authenticator app enrolled." / "No passkey enrolled."                      | `a11y/routes.spec.ts` › /settings/second-factors (opened, state not asserted)                                    |
 | A passkey added                  | toast: "Passkey “{name}” added."; the passkey listed by its name               | `scenarios/passkey-sign-in.spec.ts`                                                                              |
 | Proof asked                      | "Prove it is you"                                                              | `scenarios/second-factor-states.spec.ts` › "issuing new recovery codes more than five minutes after signing in…" |
 | A wrong first code               | the server's words beside the code field, without an error code                | `scenarios/second-factor-states.spec.ts` › "a wrong first code is refused beside its field…"                     |

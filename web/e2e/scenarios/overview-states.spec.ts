@@ -35,7 +35,7 @@ async function signedIn(page: Page): Promise<void> {
 
 async function openOverview(page: Page): Promise<void> {
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: 'Overview' })
     .click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview');
@@ -48,7 +48,7 @@ function seeded(statement: string): void {
 
 test('an overview that cannot be read says so', async ({ page }) => {
   await signedIn(page);
-  await page.goto('/supply/start');
+  await page.goto('/start');
   await whileServeIsStopped(async () => {
     await openOverview(page);
     await expect(page.getByRole('alert')).toContainText(
@@ -62,7 +62,7 @@ test('a feed a day old is past its threshold, and advisory feeds are said to be 
   page,
 }) => {
   await signedIn(page);
-  await page.goto('/supply/start');
+  await page.goto('/start');
   await whileTheFeedsAreADayOld(async () => {
     await openOverview(page);
     await expect(page.getByRole('list', { name: 'Health' })).toContainText(
@@ -81,7 +81,7 @@ test('delivery behind past its threshold says to check work, and event delivery 
   test.setTimeout(120_000);
   await signedIn(page);
   applyDeclaration(`${REPOSITORY};read=${OPERATOR};write=${OPERATOR};waive=${OPERATOR}`);
-  await page.goto('/supply/start');
+  await page.goto('/start');
   await whileWorkIsStopped(async () => {
     await pushedImage(page.request, OPERATOR, REPOSITORY, `behind-${Date.now()}`, [
       { name: 'scenarios-behind-lib', version: '1.0' },
@@ -104,7 +104,7 @@ test('a delivery given up on is said to be, with how to release it, and event de
   page,
 }) => {
   await signedIn(page);
-  await page.goto('/supply/start');
+  await page.goto('/start');
   await whileADeliveryIsGivenUpOn(async () => {
     await openOverview(page);
     await expect(page.getByRole('list', { name: 'Health' })).toContainText(
@@ -120,7 +120,7 @@ test('a delivery given up on is said to be, with how to release it, and event de
 test('a waiver about to expire is counted among what changed since yesterday', async ({ page }) => {
   await signedIn(page);
   applyDeclaration(`${REPOSITORY};read=${OPERATOR};write=${OPERATOR};waive=${OPERATOR}`);
-  await page.goto('/supply/start');
+  await page.goto('/start');
   await whileAWaiverIsInForce(
     page,
     { repository: REPOSITORY, advisory: ADVISORY, days: 3 },

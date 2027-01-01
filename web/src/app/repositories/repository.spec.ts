@@ -75,7 +75,7 @@ describe('Repository', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideRouter([{ path: 'supply/policies', children: [] }]),
+        provideRouter([{ path: 'policies', children: [] }]),
       ],
     });
     server = TestBed.inject(HttpTestingController);
@@ -456,7 +456,7 @@ describe('Repository', () => {
     button('Adjust policy')?.click();
     await settled(fixture);
 
-    expect(TestBed.inject(Router).url).toBe('/supply/policies?for=released%2Fapp');
+    expect(TestBed.inject(Router).url).toBe('/policies?for=released%2Fapp');
   });
 
   it('previews enforcement again when the policies send the person back to it', async () => {

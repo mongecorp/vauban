@@ -256,7 +256,7 @@ describe('Affected', () => {
     input!.dispatchEvent(new Event('input'));
     element.querySelector('form')!.dispatchEvent(new Event('submit'));
 
-    expect(navigated).toHaveBeenCalledWith(['/supply/affected', 'CVE-2026-9999']);
+    expect(navigated).toHaveBeenCalledWith(['/affected', 'CVE-2026-9999']);
   });
 
   it('names how old the advisory feeds are, before the answer, while they are stale', async () => {
@@ -299,7 +299,7 @@ describe('Affected', () => {
     const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
       '[aria-labelledby="affected"] a',
     );
-    expect(link?.getAttribute('href')).toBe(`/supply/artefacts/${RELEASED}`);
+    expect(link?.getAttribute('href')).toBe(`/artefacts/${RELEASED}`);
   });
 
   it('names an image by each repository holding it and its tags there', async () => {
@@ -448,6 +448,6 @@ describe('FindAffected', () => {
     input!.dispatchEvent(new Event('input'));
     element.querySelector('form')!.dispatchEvent(new Event('submit'));
 
-    expect(navigated).toHaveBeenCalledWith(['/supply/affected', 'cve-2026-1234']);
+    expect(navigated).toHaveBeenCalledWith(['/affected', 'cve-2026-1234']);
   });
 });

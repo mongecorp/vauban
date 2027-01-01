@@ -1,10 +1,10 @@
 # Manual accessibility pass — Denial
 
-> The screen Jordan's journey walks: `/supply/denials/{reference}`, reached from the address a
+> The screen Jordan's journey walks: `/denials/{reference}`, reached from the address a
 > refused pull answers with. Copy to `denial-YYYY-MM-DD.md`, fill it in, commit it, as
 > `TEMPLATE.md` says; the checks below add what this screen asks beyond it.
 
-- **Screen:** `/supply/denials/dn_…`
+- **Screen:** `/denials/dn_…`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail
@@ -16,7 +16,7 @@ does yet.
 
 | State                                 | What the screen shows                                                                                                                                                                              | Reached by                                                                                                                                                               |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Unknown reference                     | the server's words, and "Look the artefact up in Artefacts…"                                                                                                                                       | `a11y/routes.spec.ts` › /supply/denials/dn_unknown (opened, state not asserted)                                                                                          |
+| Unknown reference                     | the server's words, and "Look the artefact up in Artefacts…"                                                                                                                                       | `a11y/routes.spec.ts` › /denials/dn_unknown (opened, state not asserted)                                                                                                 |
 | The refusal stands                    | "This refusal still stands."                                                                                                                                                                       | `journeys/jordan.spec.ts`; `scenarios/denial-states.spec.ts` › "a refusal says that it still stands though nothing was judged again…"                                    |
 | Superseded                            | "Superseded: against advisory set N the artefact is now {verdict}." and "This refusal no longer stands: there is nothing to clear."                                                                | `scenarios/denial-states.spec.ts` › "a refusal the policy no longer makes…"                                                                                              |
 | Composition supplied                  | "Supplied as an SBOM, signed by …" / "…signed with a key, …" under Composition                                                                                                                     | `denial.spec.ts`; `scenarios/supplied-sbom.spec.ts` (with a key)                                                                                                         |

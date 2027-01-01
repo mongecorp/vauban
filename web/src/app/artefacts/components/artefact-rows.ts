@@ -64,7 +64,7 @@ type ReferredSubjectView = components['schemas']['ReferredSubjectView'];
                 <div class="flex flex-wrap items-center gap-2">
                   <a
                     class="font-semibold wrap-anywhere underline-offset-4 hover:underline"
-                    [routerLink]="'/supply/artefacts/' + artefact.digest"
+                    [routerLink]="'/artefacts/' + artefact.digest"
                     [attr.aria-label]="linkName(artefact)"
                     (keydown.arrowdown)="step($event, 1)"
                     (keydown.arrowup)="step($event, -1)"
@@ -88,7 +88,7 @@ type ReferredSubjectView = components['schemas']['ReferredSubjectView'];
                 </div>
                 @if (artefact.referred; as referred) {
                   <!-- prettier-ignore -->
-                  <p class="text-muted-foreground text-xs wrap-anywhere" i18n>Refers to @if (referred.subject.links) {<a class="underline underline-offset-4" [routerLink]="['/supply/artefacts', referred.subject.digest]">{{ subject(artefact.repository, referred.subject) }}</a>} @else {<span>{{ subject(artefact.repository, referred.subject) }}</span>}@if (referred.artifactType; as artifactType) {, as <code>{{ artifactType }}</code>}</p>
+                  <p class="text-muted-foreground text-xs wrap-anywhere" i18n>Refers to @if (referred.subject.links) {<a class="underline underline-offset-4" [routerLink]="['/artefacts', referred.subject.digest]">{{ subject(artefact.repository, referred.subject) }}</a>} @else {<span>{{ subject(artefact.repository, referred.subject) }}</span>}@if (referred.artifactType; as artifactType) {, as <code>{{ artifactType }}</code>}</p>
                 }
                 <div class="flex flex-col gap-1 sm:hidden">
                   <span class="font-mono text-xs" i18n>Pushed {{ moment(artefact.pushedAt) }}</span>

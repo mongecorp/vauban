@@ -3,7 +3,7 @@ import { accessibilityViolations } from './axe';
 
 /** Leaves the frame's main region holding only read-only text taller than the viewport. */
 async function longReadOnlyPage(page: import('@playwright/test').Page) {
-  await page.goto('/supply');
+  await page.goto('/');
   await expect(page.locator('main')).toBeVisible();
   await page.locator('main').evaluate((main) => {
     const lines = Array.from({ length: 200 }, (_, at) => {

@@ -4,7 +4,7 @@
 > `findings-YYYY-MM-DD.md`, fill it in, commit it, as `TEMPLATE.md` says; the checks below add what
 > this screen asks beyond it.
 
-- **Screen:** `/supply/findings`
+- **Screen:** `/findings`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail
@@ -17,7 +17,7 @@ does yet.
 | State                              | What the screen shows                                                                                                                                                   | Reached by                                                                                                  |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Loading                            | Placeholder rows, hidden from assistive technology                                                                                                                      | `scenarios/findings-states.spec.ts` › "until the findings are read, their place is held…"                   |
-| Healthy                            | One row per advisory; severity and fix in words; "{n} waived of {m} released"                                                                                           | `a11y/routes.spec.ts` › /supply/findings (opened, state not asserted)                                       |
+| Healthy                            | One row per advisory; severity and fix in words; "{n} waived of {m} released"                                                                                           | `a11y/routes.spec.ts` › /findings (opened, state not asserted)                                              |
 | CVSS base score                    | "CVSS base score 7.5" under the severity, "No CVSS base score stated", or nothing until it is read                                                                      | `findings.spec.ts`                                                                                          |
 | New in the advisory set            | "New in advisory set N" outlined under the advisory, or "First found in advisory set N"; "First found in an advisory set not recorded" when found before Vauban kept it | By hand, with an image pushed after a sync                                                                  |
 | Filtered                           | "Showing advisories of high severity, with a fix published, released, the most released first."                                                                         | By hand, choosing each filter and pressing Filter                                                           |

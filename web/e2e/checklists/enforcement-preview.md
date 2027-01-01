@@ -4,7 +4,7 @@
 > policy…" opens. Copy to `enforcement-preview-YYYY-MM-DD.md`, fill it in, commit it, as
 > `TEMPLATE.md` says; the checks below add what this screen asks beyond it.
 
-- **Screens:** `/supply/repositories/{name}`, and its enforcement preview
+- **Screens:** `/repositories/{name}`, and its enforcement preview
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail

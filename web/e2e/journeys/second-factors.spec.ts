@@ -19,7 +19,7 @@ test('after a recovery-code sign-in, a principal names a new factor, and the inv
   const invitation = page.getByRole('region', { name: 'You signed in with a recovery code' });
   await expect(invitation).toContainText('9 are left.');
   await invitation.getByRole('link', { name: 'Your second factors' }).click();
-  await expect(page).toHaveURL(/\/supply\/settings\/second-factors$/);
+  await expect(page).toHaveURL(/\/settings\/second-factors$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your second factors');
   expect(await accessibilityViolations(page), 'AXE violations on the invitation').toEqual([]);
 
@@ -47,7 +47,7 @@ test('a principal’s first factor shows its ten recovery codes, once', async ({
   await page.goto('/login');
   await signInAs(page, principal);
   await expect(page.getByRole('button', { name: `Signed in as ${principal.name}` })).toBeVisible();
-  await page.goto('/supply/settings/second-factors');
+  await page.goto('/settings/second-factors');
 
   await page.getByRole('button', { name: 'Add an authenticator app' }).click();
   const secret = await page.locator('code').first().textContent();

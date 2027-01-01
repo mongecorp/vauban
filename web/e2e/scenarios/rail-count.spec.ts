@@ -8,12 +8,12 @@ test("the rail's Get started count follows a step done from a terminal", async (
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
   await untilWorkHasCaughtUp();
-  await page.goto('/supply/start');
+  await page.goto('/start');
   const progress = page.getByRole('main').getByText(/^\d of 5$/);
   const before = Number((await progress.innerText()).charAt(0));
 
   applyDeclaration(`scenarios/rail-count;read=${OPERATOR};enforce`);
-  const rail = page.getByRole('navigation', { name: 'Supply' });
+  const rail = page.getByRole('navigation', { name: 'Vauban' });
   await rail.getByRole('link', { name: 'Overview' }).click();
   await rail.getByRole('link', { name: /^Get started/ }).click();
 

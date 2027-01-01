@@ -4,7 +4,7 @@
 > `artefact-YYYY-MM-DD.md`, fill it in, commit it, as `TEMPLATE.md` says; the checks below add
 > what this screen asks beyond it.
 
-- **Screen:** `/supply/artefacts/sha256:…`
+- **Screen:** `/artefacts/sha256:…`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail
@@ -16,7 +16,7 @@ does yet.
 
 | State                                           | What the screen shows                                                                                                                                                                                                                         | Reached by                                                                                                                              |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Unknown digest                                  | "No artefact you may read is known under this name."                                                                                                                                                                                          | `a11y/routes.spec.ts` › /supply/artefacts/sha256:000… (opened, state not asserted)                                                      |
+| Unknown digest                                  | "No artefact you may read is known under this name."                                                                                                                                                                                          | `a11y/routes.spec.ts` › /artefacts/sha256:000… (opened, state not asserted)                                                             |
 | Unavailable                                     | "The artefact cannot be read for now. Try again in a moment."                                                                                                                                                                                 | `scenarios/artefact-states.spec.ts` › "an artefact that cannot be read is said to be unavailable for now"                               |
 | Composition unknown                             | "Composition unknown"                                                                                                                                                                                                                         | `scenarios/judged-before-pull.spec.ts` › "an artefact of unknown composition…" (reached, not asserted)                                  |
 | Composition partial, or not recorded yet        | "Composition partial · N components read" / "Composition not recorded yet"                                                                                                                                                                    | `scenarios/artefact-states.spec.ts` › "…package database could be read only in part…"; "…composition work has not recorded yet…"        |
