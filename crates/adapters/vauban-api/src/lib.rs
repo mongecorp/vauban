@@ -120,6 +120,9 @@ pub struct ApiHome {
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HomeAffordances {
+    /// Every advisory kept, found in an artefact or not, the last modified first, a page at a time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub advisories: Option<Affordance>,
     /// Which advisory feeds the install syncs, and how fresh each is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub advisory_feeds: Option<Affordance>,

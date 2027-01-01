@@ -21,6 +21,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/advisories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_known_advisories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/advisories/total": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_known_advisories_total"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/advisories/{id}/affected": {
         parameters: {
             query?: never;
@@ -2485,6 +2517,7 @@ export interface components {
         };
         /** @description One entry per resource this install serves; absent where it serves none. */
         HomeAffordances: {
+            advisories?: components["schemas"]["Affordance"] | null;
             advisoryFeeds?: components["schemas"]["Affordance"] | null;
             advisorySet?: components["schemas"]["AffordanceTemplate"] | null;
             affected?: components["schemas"]["AffordanceTemplate"] | null;
@@ -2628,6 +2661,96 @@ export interface components {
             algorithm: string;
             /** @example sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577 */
             fingerprint: string;
+        };
+        /** @description How many advisories there are across every page. */
+        KnownAdvisoriesTotalView: {
+            /**
+             * Format: int64
+             * @example 284512
+             */
+            advisories: number;
+        };
+        /** @description A page of the advisories kept, and how to read the next. */
+        KnownAdvisoriesView: {
+            advisories: components["schemas"]["KnownAdvisoryView"][];
+            /**
+             * Format: int64
+             * @description The last advisory set committed; 0 before the first.
+             * @example 12
+             */
+            advisorySet: number;
+            /**
+             * @description The feeds the advisories may be read by: those any is kept from.
+             * @example [
+             *       "Alpine",
+             *       "Debian",
+             *       "npm"
+             *     ]
+             */
+            feeds: string[];
+            next?: components["schemas"]["Affordance"] | null;
+            /**
+             * @description When the oldest feed's advisories are from; absent where no feed is synced.
+             * @example 2026-12-10T11:46:00Z
+             */
+            refreshedAt?: string | null;
+            /** @description How many advisories there are across every page, through the same filters. */
+            total: components["schemas"]["Affordance"];
+        };
+        KnownAdvisoryLinks: {
+            /** @description What the advisory affects, artefact by artefact, among what the caller may read. */
+            affected: components["schemas"]["Affordance"];
+        };
+        /** @description An advisory a feed published, as kept. */
+        KnownAdvisoryView: {
+            /** @example GHSA-7fh5-64p2-3v2j */
+            advisory: string;
+            /**
+             * Format: int64
+             * @description The holdings the caller may read of an artefact it is found in.
+             * @example 12
+             */
+            affectedHoldings: number;
+            /**
+             * @description The one CVE it is about; absent when its id says it, or when it names several or none.
+             * @example CVE-2023-44270
+             */
+            cve?: string | null;
+            /** @example npm */
+            feed: string;
+            /**
+             * @description False where the feed is no longer synced: the advisory still counts in verdicts, and nothing
+             *     updates it.
+             */
+            isFeedSynced: boolean;
+            /** @description Its feed stopped listing it: it affects nothing until it is listed again. */
+            isNoLongerListed: boolean;
+            /** @description Whether it states a score; absent until the score is read. */
+            isScoreStated?: boolean | null;
+            /** @description Its feed withdrew it: it affects nothing. */
+            isWithdrawn: boolean;
+            links: components["schemas"]["KnownAdvisoryLinks"];
+            /**
+             * @description When its feed last modified it.
+             * @example 2026-12-09T08:15:00Z
+             */
+            modifiedAt: string;
+            /**
+             * Format: double
+             * @description The highest CVSS base score it states; absent when it states none, or until it is scored.
+             * @example 5.3
+             */
+            score?: number | null;
+            /**
+             * @description As the feed states it; absent when it states none.
+             * @example MODERATE
+             */
+            severity?: string | null;
+            /**
+             * @description In its feed's words: its summary, else how its details start; absent when it gives neither.
+             * @example PostCSS line return parsing error
+             */
+            summary?: string | null;
         };
         LackingView: {
             /** @description The repository downloads it from its upstream once it is pulled. */
@@ -4142,6 +4265,118 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiHome"];
+                };
+            };
+        };
+    };
+    read_known_advisories: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Only the advisories this names in full: their id, a CVE they alias or come from, or a
+                 *     package they affect.
+                 */
+                named?: string;
+                /** @description Only the advisories this feed publishes, one of the page's `feeds`. */
+                feed?: string;
+                /** @description The page to read, as a previous answer's `next` names it. */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the advisories kept, the last modified first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnownAdvisoriesView"];
+                };
+            };
+            /** @description A page that was not offered */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The advisories cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_known_advisories_total: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Only the advisories this names in full: their id, a CVE they alias or come from, or a
+                 *     package they affect.
+                 */
+                named?: string;
+                /** @description Only the advisories this feed publishes, one of the page's `feeds`. */
+                feed?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many advisories are kept, across every page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnownAdvisoriesTotalView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The advisories cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

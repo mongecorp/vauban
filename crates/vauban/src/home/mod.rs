@@ -56,7 +56,8 @@ mod tests {
     ];
 
     /// What a signed-out caller is refused with "sign in" when following.
-    const SIGNED_IN_ONLY: [(&str, &str); 11] = [
+    const SIGNED_IN_ONLY: [(&str, &str); 12] = [
+        ("advisories", "/api/advisories"),
         ("affected", "/api/advisories/{id}/affected"),
         ("artefact", "/api/artefacts/{digest}"),
         ("artefacts", "/api/artefacts"),

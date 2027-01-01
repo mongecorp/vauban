@@ -34,6 +34,155 @@
         }
       }
     },
+    "/api/advisories": {
+      "get": {
+        "tags": [
+          "advisories"
+        ],
+        "operationId": "read_known_advisories",
+        "parameters": [
+          {
+            "name": "named",
+            "in": "query",
+            "description": "Only the advisories this names in full: their id, a CVE they alias or come from, or a\npackage they affect.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "feed",
+            "in": "query",
+            "description": "Only the advisories this feed publishes, one of the page's `feeds`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page to read, as a previous answer's `next` names it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the advisories kept, the last modified first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnownAdvisoriesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A page that was not offered",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The advisories cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/advisories/total": {
+      "get": {
+        "tags": [
+          "advisories"
+        ],
+        "operationId": "read_known_advisories_total",
+        "parameters": [
+          {
+            "name": "named",
+            "in": "query",
+            "description": "Only the advisories this names in full: their id, a CVE they alias or come from, or a\npackage they affect.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "feed",
+            "in": "query",
+            "description": "Only the advisories this feed publishes, one of the page's `feeds`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many advisories are kept, across every page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnownAdvisoriesTotalView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The advisories cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/advisories/{id}/affected": {
       "get": {
         "tags": [
@@ -10593,6 +10742,17 @@
         "type": "object",
         "description": "One entry per resource this install serves; absent where it serves none.",
         "properties": {
+          "advisories": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Every advisory kept, found in an artefact or not, the last modified first, a page at a time."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "advisoryFeeds": {
             "oneOf": [
               {
@@ -11202,6 +11362,182 @@
           "fingerprint": {
             "type": "string",
             "example": "sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577"
+          }
+        }
+      },
+      "KnownAdvisoriesTotalView": {
+        "type": "object",
+        "description": "How many advisories there are across every page.",
+        "required": [
+          "advisories"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "integer",
+            "format": "int64",
+            "example": 284512,
+            "minimum": 0
+          }
+        }
+      },
+      "KnownAdvisoriesView": {
+        "type": "object",
+        "description": "A page of the advisories kept, and how to read the next.",
+        "required": [
+          "advisorySet",
+          "advisories",
+          "feeds",
+          "total"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KnownAdvisoryView"
+            }
+          },
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The last advisory set committed; 0 before the first.",
+            "example": 12
+          },
+          "feeds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The feeds the advisories may be read by: those any is kept from.",
+            "example": [
+              "Alpine",
+              "Debian",
+              "npm"
+            ]
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refreshedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the oldest feed's advisories are from; absent where no feed is synced.",
+            "example": "2026-12-10T11:46:00Z"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "How many advisories there are across every page, through the same filters."
+          }
+        }
+      },
+      "KnownAdvisoryLinks": {
+        "type": "object",
+        "required": [
+          "affected"
+        ],
+        "properties": {
+          "affected": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "What the advisory affects, artefact by artefact, among what the caller may read."
+          }
+        }
+      },
+      "KnownAdvisoryView": {
+        "type": "object",
+        "description": "An advisory a feed published, as kept.",
+        "required": [
+          "advisory",
+          "feed",
+          "isFeedSynced",
+          "modifiedAt",
+          "isWithdrawn",
+          "isNoLongerListed",
+          "affectedHoldings",
+          "links"
+        ],
+        "properties": {
+          "advisory": {
+            "type": "string",
+            "example": "GHSA-7fh5-64p2-3v2j"
+          },
+          "affectedHoldings": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The holdings the caller may read of an artefact it is found in.",
+            "example": 12,
+            "minimum": 0
+          },
+          "cve": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The one CVE it is about; absent when its id says it, or when it names several or none.",
+            "example": "CVE-2023-44270"
+          },
+          "feed": {
+            "type": "string",
+            "example": "npm"
+          },
+          "isFeedSynced": {
+            "type": "boolean",
+            "description": "False where the feed is no longer synced: the advisory still counts in verdicts, and nothing\nupdates it."
+          },
+          "isNoLongerListed": {
+            "type": "boolean",
+            "description": "Its feed stopped listing it: it affects nothing until it is listed again."
+          },
+          "isScoreStated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it states a score; absent until the score is read."
+          },
+          "isWithdrawn": {
+            "type": "boolean",
+            "description": "Its feed withdrew it: it affects nothing."
+          },
+          "links": {
+            "$ref": "#/components/schemas/KnownAdvisoryLinks"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "description": "When its feed last modified it.",
+            "example": "2026-12-09T08:15:00Z"
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The highest CVSS base score it states; absent when it states none, or until it is scored.",
+            "example": 5.3
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As the feed states it; absent when it states none.",
+            "example": "MODERATE"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In its feed's words: its summary, else how its details start; absent when it gives neither.",
+            "example": "PostCSS line return parsing error"
           }
         }
       },
@@ -15469,7 +15805,7 @@
     },
     {
       "name": "advisories",
-      "description": "What an advisory affects across the install."
+      "description": "The advisories kept, and what each affects across the install."
     },
     {
       "name": "promotions",

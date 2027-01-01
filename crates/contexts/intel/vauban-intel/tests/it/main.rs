@@ -23,6 +23,8 @@ mod findings_register;
 mod findings_register_api;
 mod findings_register_store;
 mod findings_store;
+mod known_advisories_api;
+mod known_advisories_store;
 mod matched_facts;
 mod matching;
 mod mirror_import;

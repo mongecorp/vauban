@@ -9,6 +9,7 @@ mod draft_preview;
 mod findings_register;
 mod images_by_artefact;
 mod judged_after_push;
+mod known_advisories;
 mod matching;
 mod npm_remote;
 mod outbox_backlog;
