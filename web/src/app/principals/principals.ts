@@ -44,6 +44,7 @@ import {
   policyChangeSaid,
   policySaid,
   principalKindSaid,
+  resetFactorsQuestion,
   resetFactorsSaid,
   resetLinkLeavingQuestion,
   resetLinkSaid,
@@ -59,6 +60,7 @@ import {
 import { Page } from '@shared/page';
 
 type InvitationView = components['schemas']['InvitationView'];
+type PrincipalView = components['schemas']['PrincipalView'];
 type Problem = components['schemas']['Problem'];
 type ResetLinkView = components['schemas']['ResetLinkView'];
 type SignUpRequestView = components['schemas']['SignUpRequestView'];
@@ -69,6 +71,12 @@ interface LeftRow {
   readonly next: () => ElementRef<HTMLElement> | undefined;
   readonly status: WritableSignal<string>;
   readonly said: string;
+}
+
+/** A person in the list, and why what was asked for them was refused. */
+interface RefusedPrincipal {
+  readonly name: string;
+  readonly problem: Problem;
 }
 
 /** Principals: who joins the install, and how everyone signs in. */
@@ -331,9 +339,6 @@ interface LeftRow {
       @if (install.principals(); as principals) {
         <section aria-labelledby="everyone" class="flex flex-col gap-3">
           <h2 #everyone id="everyone" tabindex="-1" class="section-title" i18n>Everyone</h2>
-          @if (install.reset(); as reset) {
-            <p role="status" class="text-sm" i18n>The second factors of {{ reset }} are reset.</p>
-          }
           @if (install.accessChanged(); as changed) {
             <p role="status" class="text-sm">
               {{ said.accessChanged(changed.name, changed.hasEnded) }}
@@ -346,9 +351,6 @@ interface LeftRow {
               <option value="ended" [selected]="install.isEndedOnly()" i18n>Access ended</option>
             </select>
           </div>
-          @if (principalRefusal(); as refusal) {
-            <vb-refusal [problem]="refusal" />
-          }
           <ul class="ruled divide-y border-b">
             @for (principal of principals; track principal.name) {
               <li class="flex flex-wrap items-center gap-3 py-3 text-sm">
@@ -368,7 +370,7 @@ interface LeftRow {
                     size="sm"
                     type="button"
                     [attr.aria-label]="said.issueResetLink(principal.name)"
-                    (click)="settle(resetRefusal, install.issueResetLink(principal))"
+                    (click)="issueResetLink(principal)"
                     i18n
                   >
                     Issue a password reset link
@@ -381,10 +383,10 @@ interface LeftRow {
                     size="sm"
                     type="button"
                     [attr.aria-label]="said.resetFactors(principal.name)"
-                    (click)="settle(principalRefusal, install.resetFactors(principal))"
+                    (click)="install.factorsAtStake.set(principal)"
                     i18n
                   >
-                    Reset second factors
+                    Reset second factors…
                   </button>
                 }
                 @if (principal.affordances.endAccess) {
@@ -396,7 +398,7 @@ interface LeftRow {
                     type="button"
                     [attr.data-of]="principal.name"
                     [attr.aria-label]="said.endAccess(principal.name)"
-                    (click)="settle(principalRefusal, install.considerAccess(principal))"
+                    (click)="settlePrincipal(principal, install.considerAccess(principal))"
                     i18n
                   >
                     End access…
@@ -410,11 +412,21 @@ interface LeftRow {
                     type="button"
                     [attr.data-of]="principal.name"
                     [attr.aria-label]="said.restoreAccess(principal.name)"
-                    (click)="settle(principalRefusal, install.considerAccess(principal))"
+                    (click)="settlePrincipal(principal, install.considerAccess(principal))"
                     i18n
                   >
                     Restore access…
                   </button>
+                }
+                @if (install.reset() === principal.name) {
+                  <p role="status" class="basis-full" i18n>
+                    The second factors of {{ principal.name }} are reset.
+                  </p>
+                }
+                @if (principalRefusal(); as refused) {
+                  @if (refused.name === principal.name) {
+                    <vb-refusal class="basis-full" [problem]="refused.problem" />
+                  }
                 }
               </li>
             } @empty {
@@ -440,8 +452,20 @@ interface LeftRow {
           "
           [action]="said.accessAction(atStake.principal.accessEnded)"
           [isAsking]="true"
-          (confirmed)="changeAccess()"
+          (confirmed)="changeAccess(atStake.principal)"
           (cancelled)="install.leaveAccess()"
+        />
+      }
+      @if (install.factorsAtStake(); as principal) {
+        <vb-confirmation
+          [question]="said.resetFactorsQuestion(principal.name)"
+          consequence="Their passkeys, authenticator apps and recovery codes stop working, and their sessions end now. Make sure it is really them who asked."
+          i18n-consequence
+          action="Reset second factors"
+          i18n-action
+          [isAsking]="true"
+          (confirmed)="settlePrincipal(principal, install.resetFactors())"
+          (cancelled)="install.factorsAtStake.set(undefined)"
         />
       }
       <vb-fresh-proof-dialog
@@ -481,6 +505,7 @@ export class Principals implements OnInit, ShowsASecret {
     approvingGivesSaid,
     decline: declineSaid,
     resetFactors: resetFactorsSaid,
+    resetFactorsQuestion,
     invitationLink: invitationLinkSaid,
     issueResetLink: issueResetLinkSaid,
     withdrawResetLink: withdrawResetLinkSaid,
@@ -501,7 +526,7 @@ export class Principals implements OnInit, ShowsASecret {
   protected readonly resetLinkWithdrawn = signal('');
   protected readonly requestAnswered = signal('');
   protected readonly policyRefusal = signal<Problem | undefined>(undefined);
-  protected readonly principalRefusal = signal<Problem | undefined>(undefined);
+  protected readonly principalRefusal = signal<RefusedPrincipal | undefined>(undefined);
 
   private readonly injector = inject(Injector);
   private readonly asked = inject(ActivatedRoute).snapshot.queryParamMap;
@@ -539,9 +564,18 @@ export class Principals implements OnInit, ShowsASecret {
     return this.install.narrowToEnded((event.target as HTMLSelectElement).value === 'ended');
   }
 
+  /** Issues a reset link, then moves focus to copying it. */
+  protected async issueResetLink(principal: PrincipalView): Promise<void> {
+    const shown = this.install.issuedReset();
+    await this.settlePrincipal(principal, this.install.issueResetLink(principal));
+    if (this.install.issuedReset() !== shown) {
+      afterNextRender(() => this.resetLink()?.focusCopy(), { injector: this.injector });
+    }
+  }
+
   /** Ends or restores the access asked about, then moves focus to what the change leaves. */
-  protected async changeAccess(): Promise<void> {
-    this.principalRefusal.set(await this.install.changeAccess());
+  protected async changeAccess(principal: PrincipalView): Promise<void> {
+    await this.settlePrincipal(principal, this.install.changeAccess());
     const changed = this.install.accessChanged();
     if (changed) {
       afterNextRender(() => this.focusAfterChange(changed), { injector: this.injector });
@@ -615,6 +649,15 @@ export class Principals implements OnInit, ShowsASecret {
       ({ nativeElement }) => nativeElement.dataset['of'] === name,
     );
     (row ?? this.everyone())?.nativeElement.focus();
+  }
+
+  protected async settlePrincipal(
+    { name }: PrincipalView,
+    change: Promise<Problem | undefined>,
+  ): Promise<void> {
+    this.principalRefusal.set(undefined);
+    const problem = await change;
+    this.principalRefusal.set(problem && { name, problem });
   }
 
   protected async settle(

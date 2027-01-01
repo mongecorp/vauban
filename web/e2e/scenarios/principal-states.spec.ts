@@ -86,11 +86,16 @@ test('a wrong password asked as proof is refused in the dialog, and nothing chan
   await expect(page.getByText('Left to each.')).toBeVisible();
 });
 
-test('resetting a person’s second factors says it is done', async ({ page, browser }) => {
+test('resetting a person’s second factors asks first, then says it is done', async ({
+  page,
+  browser,
+}) => {
   await signedIn(page);
   const name = await joined(browser, page);
   await page.goto('/supply/settings/principals');
-  await page.getByRole('button', { name: `Reset second factors of ${name}` }).click();
+  await page.getByRole('button', { name: `Reset second factors of ${name}…` }).click();
+  await expectAccessible(page, 'Principals, asked before resetting second factors');
+  await page.getByRole('button', { name: 'Reset second factors', exact: true }).click();
 
   await expect(page.getByRole('status').filter({ hasText: /\S/ })).toHaveText(
     `The second factors of ${name} are reset.`,

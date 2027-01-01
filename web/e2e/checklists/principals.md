@@ -31,14 +31,15 @@ does yet.
 | Second factors required, or left to each | "Required of everyone." / "Left to each."                                           | `scenarios/fresh-proof.spec.ts`                                                             |
 | Proof asked                              | "Prove it is you"                                                                   | `scenarios/fresh-proof.spec.ts` (password only)                                             |
 | Proof refused                            | the server's words in the dialog                                                    | `scenarios/principal-states.spec.ts` › "a wrong password asked as proof…"                   |
-| A principal's second factors reset       | "The second factors of {name} are reset."                                           | `scenarios/principal-states.spec.ts` › "resetting a person’s second factors…"               |
+| Asked before resetting second factors    | "Reset {name}’s second factors?"                                                    | `scenarios/principal-states.spec.ts` › "resetting a person’s second factors…"               |
+| A principal's second factors reset       | "The second factors of {name} are reset." beside the person                         | `scenarios/principal-states.spec.ts` › "resetting a person’s second factors…"               |
 | Asked before ending access               | "End {name}’s access?"                                                              | `scenarios/end-access.spec.ts`                                                              |
 | Access ended                             | "Access ended" beside the name                                                      | `scenarios/end-access.spec.ts`                                                              |
 | Only those whose access ended            | the people, or "Nobody’s access has ended."                                         | `scenarios/end-access.spec.ts`                                                              |
 | Asked before restoring access            | "Restore {name}’s access?"                                                          | `scenarios/end-access.spec.ts`                                                              |
 | Access restored                          | the reset link, shown once                                                          | `scenarios/end-access.spec.ts`                                                              |
 | A reset link withdrawn                   | "{name}’s reset link is withdrawn."                                                 | `principals.spec.ts`                                                                        |
-| A switch or reset refused                | the server's words                                                                  | `scenarios/principal-states.spec.ts` › "a switch the server cannot answer…"                 |
+| A switch or reset refused                | the server's words, a person's beside them                                          | `scenarios/principal-states.spec.ts` › "a switch the server cannot answer…"                 |
 
 ## Checks
 
