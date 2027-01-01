@@ -1,6 +1,6 @@
 - main:
   - link "Vauban":
-    - /url: /supply
+    - /url: /
   - heading "Invitation" [level=1]
   - alert: This link holds no invitation.
   - link "Sign in":

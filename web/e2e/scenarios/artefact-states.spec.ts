@@ -31,18 +31,13 @@ async function signedIn(page: Page): Promise<void> {
 
 /** Opens the artefact until `seen` is on its page, as work catches up with the push. */
 async function openedWhenShown(page: Page, digest: string, seen: string | RegExp): Promise<void> {
-  await openedUntilShown(
-    page,
-    `/supply/artefacts/${digest}`,
-    (opened) => opened.getByRole('main'),
-    seen,
-  );
+  await openedUntilShown(page, `/artefacts/${digest}`, (opened) => opened.getByRole('main'), seen);
 }
 
 /** Opens the artefact's findings once work has matched them. */
 async function findingsOf(page: Page, digest: string, seen: string): Promise<void> {
   await expect(async () => {
-    await page.goto(`/supply/artefacts/${digest}`);
+    await page.goto(`/artefacts/${digest}`);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     const findings = page.getByRole('tab', { name: /^Findings/ });
     await findings.click();
@@ -88,7 +83,7 @@ test('an artefact whose composition work has not recorded yet says so', async ({
     const digest = await pushedImage(page.request, OPERATOR, STAGING, `fresh-${Date.now()}`, [
       { name: 'scenarios-fresh-lib', version: '1.0' },
     ]);
-    await page.goto(`/supply/artefacts/${digest}`);
+    await page.goto(`/artefacts/${digest}`);
     await expect(page.getByText('Composition not recorded yet')).toBeVisible();
     await expectAccessible(page, 'Artefact, composition not recorded yet');
   });
@@ -101,7 +96,7 @@ test('a chart’s page says Vauban does not read what is inside it, to a screen 
   applyDeclaration(`${STAGING};read=${OPERATOR};write=${OPERATOR}`);
   const digest = await pushedChart(page.request, OPERATOR, STAGING, `1.0.${Date.now()}`);
 
-  await page.goto(`/supply/artefacts/${digest}`);
+  await page.goto(`/artefacts/${digest}`);
 
   await expect(page.getByRole('list', { name: 'Composition' })).toMatchAriaSnapshot(`
     - list "Composition":
@@ -186,7 +181,7 @@ test('an artefact held where nothing may be promoted into says so', async ({ pag
   const digest = await pushedImage(page.request, OPERATOR, STAGING, `kept-${Date.now()}`, [
     { name: 'scenarios-kept-lib', version: '1.0' },
   ]);
-  await page.goto(`/supply/artefacts/${digest}`);
+  await page.goto(`/artefacts/${digest}`);
 
   await expect(page.getByText('Nowhere you may promote into.')).toBeVisible();
   await expectAccessible(page, 'Artefact, nowhere to promote');
@@ -239,10 +234,10 @@ test('an artefact that cannot be read is said to be unavailable for now', async 
   const digest = await pushedImage(page.request, OPERATOR, STAGING, `unread-${Date.now()}`, [
     { name: 'scenarios-unread-lib', version: '1.0' },
   ]);
-  await page.goto(`/supply/artefacts/${digest}`);
+  await page.goto(`/artefacts/${digest}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: /^Waivers/ })
     .click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Waivers');

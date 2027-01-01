@@ -4,7 +4,7 @@
 > fill it in, commit it, as `TEMPLATE.md` says; the checks below add what this screen asks beyond
 > it.
 
-- **Screen:** `/supply/repositories`
+- **Screen:** `/repositories`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail
@@ -18,7 +18,7 @@ does yet.
 | ------------------------------ | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | Not served                     | "This install serves no repositories."                                                                 | not reachable, by design: the home offers it to every signed-in principal                                                   |
 | Refused                        | the server's words, or "The repositories are unavailable for now…"                                     | `scenarios/repository-states.spec.ts` › "repositories that cannot be read are said to be unavailable for now"               |
-| A filter the list doesn’t have | "This address asks for a filter the list doesn’t have: kind “cloud”." and "Clear kind"; no "Showing …" | `repositories.spec.ts`; by hand, at `/supply/repositories?kind=cloud`                                                       |
+| A filter the list doesn’t have | "This address asks for a filter the list doesn’t have: kind “cloud”." and "Clear kind"; no "Showing …" | `repositories.spec.ts`; by hand, at `/repositories?kind=cloud`                                                              |
 | No match                       | "No repository matches."                                                                               | `scenarios/repository-states.spec.ts` › "a name no repository starts with says no repository matches"                       |
 | Narrowed                       | "Showing repositories whose name starts with “…”."                                                     | `journeys/repositories.spec.ts` › "a person finds a repository…"                                                            |
 | Narrowed to npm                | "Showing repositories for npm.", kept when reloaded                                                    | `journeys/repositories.spec.ts` › "a person narrows the list to npm repositories…"                                          |

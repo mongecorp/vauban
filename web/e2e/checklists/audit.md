@@ -3,7 +3,7 @@
 > The audit record, newest first, narrowed by its filters. Copy to `audit-YYYY-MM-DD.md`, fill it
 > in, commit it, as `TEMPLATE.md` says; the checks below add what this screen asks beyond it.
 
-- **Screen:** `/supply/audit`
+- **Screen:** `/audit`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail

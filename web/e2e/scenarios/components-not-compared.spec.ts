@@ -38,7 +38,7 @@ test('an image none of whose components was compared with an advisory says so, a
   const findings = page.getByRole('tab', { name: /^Findings/ });
 
   await expect(async () => {
-    await page.goto(`/supply/artefacts/${digest}`);
+    await page.goto(`/artefacts/${digest}`);
     await findings.click({ timeout: 3_000 });
     await expect(page.getByRole('tabpanel')).toContainText(
       /None of its \d+ components was compared with an advisory: Vauban holds none for Ubuntu\./,
@@ -61,7 +61,7 @@ test('the artefacts list says how many components of an image were not compared'
   const row = page.getByRole('row').filter({ hasText: REPOSITORY }).first();
 
   await expect(async () => {
-    await page.goto(`/supply/artefacts?repository=${encodeURIComponent(REPOSITORY)}`);
+    await page.goto(`/artefacts?repository=${encodeURIComponent(REPOSITORY)}`);
     await expect(row).toContainText(/\d+ not compared/, { timeout: 3_000 });
   }).toPass({ timeout: 60_000 });
 });

@@ -78,7 +78,7 @@ import { Page } from '@shared/page';
             @if (progress.canGetAToken()) {
               <p class="text-sm" i18n>
                 No token yet?
-                <a class="underline" routerLink="/supply/settings/tokens">Get set up</a>
+                <a class="underline" routerLink="/settings/tokens">Get set up</a>
               </p>
             }
           </li>
@@ -96,7 +96,7 @@ import { Page } from '@shared/page';
             }
             <p class="text-sm" i18n>
               Vauban records what an artefact is made of once it is pushed. Review it in
-              <a class="underline" routerLink="/supply/artefacts">Artefacts</a>
+              <a class="underline" routerLink="/artefacts">Artefacts</a>
             </p>
           </li>
           <li
@@ -109,7 +109,7 @@ import { Page } from '@shared/page';
             <p class="text-sm" i18n>
               Write the rules a pull must meet, and see what a rule would block before you save it,
               in
-              <a class="underline" routerLink="/supply/policies">Policies</a>
+              <a class="underline" routerLink="/policies">Policies</a>
             </p>
             <p class="bg-muted rounded-md px-3 py-2 text-sm" i18n>
               The rules Vauban starts with refuse no artefact for its vulnerabilities, not even a
@@ -125,8 +125,8 @@ import { Page } from '@shared/page';
           >
             <p class="text-sm" i18n>
               Turn it on for a repository from its page in
-              <a class="underline" routerLink="/supply/repositories">Repositories</a>, once you have
-              seen what it would refuse, or declare the enforce rule on it in the chart.
+              <a class="underline" routerLink="/repositories">Repositories</a>, once you have seen
+              what it would refuse, or declare the enforce rule on it in the chart.
             </p>
           </li>
         </ol>

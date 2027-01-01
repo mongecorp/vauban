@@ -3,7 +3,7 @@
 > An address the SPA does not know. Copy to `no-such-page-YYYY-MM-DD.md`, fill it in, commit it,
 > as `TEMPLATE.md` says; the checks below add what this screen asks beyond it.
 
-- **Screens:** `/supply/no-such-page`, any unknown address
+- **Screens:** `/no-such-page`, any unknown address
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail

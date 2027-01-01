@@ -78,7 +78,7 @@ test('turning enforcement on refuses a pull of an artefact the repository alread
     .toContain(digest);
   await refusingCriticalFindings(page, `held-${Date.now()}`);
 
-  await page.goto(`/supply/repositories/${REPOSITORY}`);
+  await page.goto(`/repositories/${REPOSITORY}`);
   await page.getByRole('button', { name: 'Enforce policy…' }).click();
   const enforcement = page.getByRole('dialog', { name: `Enforce policy on ${REPOSITORY}?` });
   await expect(enforcement).toContainText(
@@ -103,7 +103,7 @@ test('turning enforcement on, then off, is said once each, with focus on what sw
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
   applyDeclaration(`${switched};read=${OPERATOR};set-policy=${OPERATOR}`);
-  await page.goto(`/supply/repositories/${switched}`);
+  await page.goto(`/repositories/${switched}`);
 
   await page.getByRole('button', { name: 'Enforce policy…' }).click();
   await listenForAnnouncements(page);
@@ -145,7 +145,7 @@ test('an image rebuilt on the fixed version is pulled under its new tag, and the
   await refusingCriticalFindings(page, `rebuilt-${Date.now()}`);
   const at = Date.now();
   const refused = await pushedImage(page.request, OPERATOR, REBUILT, `1.4-${at}`, [VULNERABLE]);
-  await openedUntilShown(page, `/supply/artefacts/${refused}`, holdingIn, 'Non-compliant');
+  await openedUntilShown(page, `/artefacts/${refused}`, holdingIn, 'Non-compliant');
 
   const pulled = await pulledManifest(page.request, OPERATOR, REBUILT, `1.4-${at}`);
   expect(pulled.status).toBe(403);
@@ -158,7 +158,7 @@ test('an image rebuilt on the fixed version is pulled under its new tag, and the
   );
 
   const rebuilt = await pushedImage(page.request, OPERATOR, REBUILT, `1.5-${at}`, [FIXED]);
-  await openedUntilShown(page, `/supply/artefacts/${rebuilt}`, holdingIn, /\bCompliant/);
+  await openedUntilShown(page, `/artefacts/${rebuilt}`, holdingIn, /\bCompliant/);
   expect((await pulledManifest(page.request, OPERATOR, REBUILT, `1.5-${at}`)).status).toBe(200);
   expect((await pulledManifest(page.request, OPERATOR, REBUILT, `1.4-${at}`)).status).toBe(403);
 });

@@ -3,7 +3,7 @@
 > The waiver register: expiring, in force, and ended. Copy to `waivers-YYYY-MM-DD.md`, fill it in,
 > commit it, as `TEMPLATE.md` says; the checks below add what this screen asks beyond it.
 
-- **Screen:** `/supply/waivers`
+- **Screen:** `/waivers`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail

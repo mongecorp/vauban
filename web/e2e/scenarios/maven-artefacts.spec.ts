@@ -49,7 +49,7 @@ test('a deployed release is listed and titled by its group, artifact and version
   const release = `com.acme:${artifact}:2.4.0`;
   await deployed(page, artifact, '2.4.0', 'jar');
 
-  await page.goto(`/supply/artefacts?q=${encodeURIComponent(release)}`);
+  await page.goto(`/artefacts?q=${encodeURIComponent(release)}`);
 
   const listed = page.getByRole('row').filter({ hasText: release });
   await expect(listed).toContainText(`Maven archive · in ${REPOSITORY}`);
@@ -71,7 +71,7 @@ test('a release that holds only a pom is said to leave nothing to judge, on its 
   const release = `com.acme:${artifact}:3`;
   await deployed(page, artifact, '3', 'pom');
 
-  await page.goto(`/supply/artefacts?q=${encodeURIComponent(release)}`);
+  await page.goto(`/artefacts?q=${encodeURIComponent(release)}`);
 
   const listed = page.getByRole('row').filter({ hasText: release });
   await expect(listed).toContainText('Nothing to judge — it holds only a pom');
@@ -93,7 +93,7 @@ test('Get set up offers the Maven repositories a token reads, and an address one
   const artifact = `set-up-${Date.now()}`;
   await deployed(page, artifact, '1.0', 'jar');
   const token = await vaubanToken(page);
-  await page.goto('/supply/settings/tokens');
+  await page.goto('/settings/tokens');
 
   await expect(page.getByLabel('Maven repository')).toHaveText(`${REPOSITORY} — local`);
   await expectAccessible(page, 'Get set up, Maven and Gradle');

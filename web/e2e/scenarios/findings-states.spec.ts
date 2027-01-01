@@ -59,7 +59,7 @@ async function affectedArtefact(page: Page, advisory: string): Promise<string> {
 async function rowOf(page: Page, advisory: string) {
   const row = page.getByRole('button', { name: new RegExp(`^${advisory}\\b`) });
   await expect(async () => {
-    await page.goto('/supply/findings');
+    await page.goto('/findings');
     await expect(row).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 60_000 });
   return row;
@@ -106,7 +106,7 @@ test('a person who may read nothing is told there are no findings, as of which a
   await joined(administrator, page, `ines-${Date.now()}`);
   await administrator.context().close();
 
-  await page.goto('/supply/findings');
+  await page.goto('/findings');
 
   await expect(
     page.getByText(/No findings across the repositories you can read, as of advisory set \d+\./),
@@ -137,7 +137,7 @@ test.describe('to a person who reads one repository, of more findings than a pag
       { name: affected, version: '1.0' },
     ]);
     await expect(async () => {
-      await reader.goto('/supply/findings');
+      await reader.goto('/findings');
       await expect(reader.getByRole('button', { name: 'Show more' })).toBeVisible({
         timeout: 2_000,
       });
@@ -173,7 +173,7 @@ test.describe('to a person who reads one repository, of more findings than a pag
       await route.continue();
     });
 
-    await page.goto('/supply/findings');
+    await page.goto('/findings');
 
     await expect(page.locator('main [aria-hidden="true"] > hlm-skeleton')).toHaveCount(5);
     await expectAccessible(page, 'Findings, loading');
@@ -182,7 +182,7 @@ test.describe('to a person who reads one repository, of more findings than a pag
   });
 
   test('a filter nothing passes says so, and clears alone', async ({ page }) => {
-    await page.goto('/supply/findings');
+    await page.goto('/findings');
     await page.getByLabel('Released only').check();
     await page.getByRole('button', { name: 'Filter', exact: true }).click();
 
@@ -197,7 +197,7 @@ test.describe('to a person who reads one repository, of more findings than a pag
     page,
   }) => {
     await whileNoFeedHasSynced(async () => {
-      await page.goto('/supply/findings');
+      await page.goto('/findings');
 
       await expect(page.getByText(/· no feed keeps the advisories up to date/)).toBeVisible();
       await expectAccessible(page, 'Findings, no feed synced');
@@ -208,7 +208,7 @@ test.describe('to a person who reads one repository, of more findings than a pag
     page,
   }) => {
     await whileTheFeedsAreADayOld(async () => {
-      await page.goto('/supply/findings');
+      await page.goto('/findings');
 
       await expect(page.getByText(/Degraded: advisory feeds/)).toBeVisible();
       await expect(rows(page)).toHaveCount(PER_PAGE);
@@ -219,7 +219,7 @@ test.describe('to a person who reads one repository, of more findings than a pag
   test('a sync between two pages is said, and the findings are read again from the start', async ({
     page,
   }) => {
-    await page.goto('/supply/findings');
+    await page.goto('/findings');
     await expect(rows(page)).toHaveCount(PER_PAGE);
     syncAdvisory(flawIn(`${affected}-held-nowhere`, `SCENARIOS-BETWEEN-PAGES-${Date.now()}`));
 
@@ -245,7 +245,7 @@ test.describe('to a person who reads one repository, of more findings than a pag
       await held;
       await route.continue();
     });
-    await page.goto('/supply/findings');
+    await page.goto('/findings');
     await expect(rows(page)).toHaveCount(PER_PAGE);
 
     await whileServeIsStopped(async () => {

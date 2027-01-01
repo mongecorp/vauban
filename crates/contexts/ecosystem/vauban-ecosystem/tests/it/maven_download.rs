@@ -173,7 +173,7 @@ async fn addresses_the_denial_under_the_install_s_public_address() {
     assert_eq!(
         download.text(),
         "The download is refused by policy: rule `no-critical`, denial \
-         https://vauban.example.org/supply/denials/dn_0000\n"
+         https://vauban.example.org/denials/dn_0000\n"
             .to_owned()
     );
 }

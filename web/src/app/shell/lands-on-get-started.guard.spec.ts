@@ -35,7 +35,7 @@ describe('landsOnGetStartedWhileIncomplete', () => {
         provideRouter([
           { path: 'login', component: Screen },
           {
-            path: 'supply',
+            path: '',
             children: [
               { path: 'start', component: Screen },
               { path: 'findings', component: Screen },
@@ -79,60 +79,60 @@ describe('landsOnGetStartedWhileIncomplete', () => {
     await served({ frame: FRAME });
     await harness.navigateByUrl('/login');
 
-    await landed('/supply', INCOMPLETE);
+    await landed('/', INCOMPLETE);
 
-    expect(router.url).toBe('/supply/start');
+    expect(router.url).toBe('/start');
     expect(overviewsShown).toBe(0);
   });
 
   it('lands on the overview once Get started is complete', async () => {
     await served({ frame: FRAME });
 
-    await landed('/supply', COMPLETE);
+    await landed('/', COMPLETE);
 
-    expect(router.url).toBe('/supply');
+    expect(router.url).toBe('/');
     expect(overviewsShown).toBe(1);
   });
 
   it('shows the overview to a person already in the frame, whatever Get started holds', async () => {
     await served({ frame: FRAME });
-    await landed('/supply/findings', undefined);
+    await landed('/findings', undefined);
 
-    await landed('/supply', undefined);
+    await landed('/', undefined);
 
-    expect(router.url).toBe('/supply');
+    expect(router.url).toBe('/');
   });
 
   it('shows the overview when the frame cannot be read', async () => {
     await served({ frame: FRAME });
 
-    const landing = harness.navigateByUrl('/supply');
+    const landing = harness.navigateByUrl('/');
     await new Promise((answered) => setTimeout(answered));
     server.expectOne(FRAME.href).flush(null, { status: 503, statusText: 'Unavailable' });
     await landing;
 
-    expect(router.url).toBe('/supply');
+    expect(router.url).toBe('/');
   });
 
   it('shows the overview when the frame does not answer in time', async () => {
     await served({ frame: FRAME });
     vi.useFakeTimers();
 
-    const landing = harness.navigateByUrl('/supply');
+    const landing = harness.navigateByUrl('/');
     await vi.advanceTimersByTimeAsync(0);
     const unanswered = server.expectOne(FRAME.href);
     await vi.advanceTimersByTimeAsync(5_000);
     await landing;
 
     expect(unanswered.cancelled).toBe(true);
-    expect(router.url).toBe('/supply');
+    expect(router.url).toBe('/');
   });
 
   it('shows the overview when the home offers no frame', async () => {
     await served({});
 
-    await landed('/supply', undefined);
+    await landed('/', undefined);
 
-    expect(router.url).toBe('/supply');
+    expect(router.url).toBe('/');
   });
 });

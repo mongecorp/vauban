@@ -11,17 +11,17 @@ export interface RailEntry {
 /** Pinned above the questions until every step is done. */
 export const GET_STARTED: RailEntry = {
   label: $localize`Get started`,
-  path: '/supply/start',
+  path: '/start',
   icon: 'lucideListChecks',
   isExact: false,
 };
 
 export const QUESTIONS: readonly RailEntry[] = [
-  { label: $localize`Overview`, path: '/supply', icon: 'lucideLayoutDashboard', isExact: true },
-  { label: $localize`Artefacts`, path: '/supply/artefacts', icon: 'lucidePackage', isExact: false },
+  { label: $localize`Overview`, path: '/', icon: 'lucideLayoutDashboard', isExact: true },
+  { label: $localize`Artefacts`, path: '/artefacts', icon: 'lucidePackage', isExact: false },
   {
     label: $localize`Find affected`,
-    path: '/supply/affected',
+    path: '/affected',
     icon: 'lucideCrosshair',
     isExact: false,
   },
@@ -30,25 +30,25 @@ export const QUESTIONS: readonly RailEntry[] = [
 export const WORKING_SURFACES: readonly RailEntry[] = [
   {
     label: $localize`Findings`,
-    path: '/supply/findings',
+    path: '/findings',
     icon: 'lucideTriangleAlert',
     isExact: false,
     count: { of: 'findings', meaning: $localize`advisories found` },
   },
-  { label: $localize`Policies`, path: '/supply/policies', icon: 'lucideScale', isExact: false },
+  { label: $localize`Policies`, path: '/policies', icon: 'lucideScale', isExact: false },
   {
     label: $localize`Waivers`,
-    path: '/supply/waivers',
+    path: '/waivers',
     icon: 'lucideFileCheck',
     isExact: false,
     count: { of: 'expiringWaivers', meaning: $localize`expiring soon` },
   },
   {
     label: $localize`Repositories`,
-    path: '/supply/repositories',
+    path: '/repositories',
     icon: 'lucideDatabase',
     isExact: false,
   },
-  { label: $localize`Audit`, path: '/supply/audit', icon: 'lucideScrollText', isExact: false },
-  { label: $localize`Settings`, path: '/supply/settings', icon: 'lucideSettings', isExact: false },
+  { label: $localize`Audit`, path: '/audit', icon: 'lucideScrollText', isExact: false },
+  { label: $localize`Settings`, path: '/settings', icon: 'lucideSettings', isExact: false },
 ];

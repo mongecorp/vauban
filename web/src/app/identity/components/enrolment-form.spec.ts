@@ -217,13 +217,13 @@ describe('EnrolmentForm', () => {
   });
 
   it('continues signed in as the session the server answered, without its codes', async () => {
-    const fixture = await opened('/supply/policies');
+    const fixture = await opened('/policies');
     await shownTheRecoveryCodes(fixture);
 
     await continued(fixture);
 
     expect(TestBed.inject(Session).state()).toEqual({ status: 'authenticated', view: SIGNED_IN });
-    expect(TestBed.inject(Router).url).toBe('/supply/policies');
+    expect(TestBed.inject(Router).url).toBe('/policies');
   });
 
   it('shows the recovery codes no more once continued', async () => {
@@ -246,12 +246,12 @@ describe('EnrolmentForm', () => {
   });
 
   it('goes to the overview when the URL to return to names another origin', async () => {
-    const fixture = await opened('//evil.example/supply');
+    const fixture = await opened('//evil.example/');
     await shownTheRecoveryCodes(fixture);
 
     await continued(fixture);
 
-    expect(TestBed.inject(Router).url).toBe('/supply');
+    expect(TestBed.inject(Router).url).toBe('/');
   });
 
   it('keeps the focus on a busy button while confirming a first code, and sends nothing more when pressed again', async () => {

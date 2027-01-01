@@ -139,7 +139,7 @@ fn answered(file: &MavenPath, downloaded: MavenFileDownload, origin: &PublicOrig
             explanation,
         } => {
             let denial = match origin.public_url() {
-                Some(public_url) => format!("{public_url}/supply/denials/{denial}"),
+                Some(public_url) => format!("{public_url}/denials/{denial}"),
                 None => denial,
             };
             let refused =

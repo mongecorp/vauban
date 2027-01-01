@@ -18,7 +18,7 @@ tester.run('text-outside-localize', textOutsideLocalize, {
       code: 'const s = $localize`Refused ${count}:count: pulls since yesterday.`;',
     },
     { name: 'a single word', code: "const s = 'operator';" },
-    { name: 'a route', code: "const s = '/supply/artefacts';" },
+    { name: 'a route', code: "const s = '/artefacts';" },
     { name: 'utility classes', code: "const s = 'flex items-center gap-2 text-sm';" },
     { name: 'lowercase words', code: "const s = 'relative flex';" },
     { name: 'an import source', code: "import { x } from '@angular/core';" },

@@ -10,7 +10,7 @@ async function signUpOpen(page: Page): Promise<Page> {
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-  await page.goto('/supply/settings/principals');
+  await page.goto('/settings/principals');
   await expect(page.getByText(/^Sign-up is (open|closed)\.$/)).toBeVisible();
   if (await page.getByRole('button', { name: 'Open sign-up' }).isVisible()) {
     await page.getByRole('button', { name: 'Open sign-up' }).click();
@@ -27,7 +27,7 @@ async function signUpOpen(page: Page): Promise<Page> {
 
 /** Leaves sign-up closed, as the scenarios after these expect to find it. */
 async function signUpClosed(page: Page): Promise<void> {
-  await page.goto('/supply/settings/principals');
+  await page.goto('/settings/principals');
   await page.getByRole('button', { name: 'Close sign-up' }).click();
   await expect(page.getByText('Sign-up is closed.')).toBeVisible();
 }

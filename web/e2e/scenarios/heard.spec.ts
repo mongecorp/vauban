@@ -187,7 +187,7 @@ test('a draft policy that cannot be read is refused aloud, and stays as typed', 
   page,
 }) => {
   await signedIn(page);
-  await page.goto('/supply/policies');
+  await page.goto('/policies');
   const text = page.getByRole('textbox', { name: 'Policy as text' });
   await expect(text).toHaveValue(/\[\[rules\]\]/);
   await text.fill('rules = 3');
@@ -204,7 +204,7 @@ test('a draft policy that cannot be read is refused aloud, and stays as typed', 
 
 test('the save dialog takes focus, and gives it back to Save… once cancelled', async ({ page }) => {
   await signedIn(page);
-  await page.goto('/supply/policies');
+  await page.goto('/policies');
   const text = page.getByRole('textbox', { name: 'Policy as text' });
   await expect(text).toHaveValue(/\[\[rules\]\]/);
   await text.fill(`${await text.inputValue()}\n`);
@@ -230,7 +230,7 @@ async function openedAPromotableArtefact(page: Page): Promise<string> {
   const digest = await pushedImage(page.request, OPERATOR, STAGED, `heard-${Date.now()}`, [
     { name: 'scenarios-heard-promoted-lib', version: '1.0' },
   ]);
-  await page.goto(`/supply/artefacts/${digest}`);
+  await page.goto(`/artefacts/${digest}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   return digest;
 }
@@ -249,7 +249,7 @@ test('deliveries given up on are said in words, with how to release them', async
   await signedIn(page);
 
   await whileADeliveryIsGivenUpOn(async () => {
-    await page.goto('/supply');
+    await page.goto('/');
 
     await expect(page.getByRole('list', { name: 'Health' })).toMatchAriaSnapshot(`
       - list "Health":
@@ -419,7 +419,7 @@ function expiredFromTheMirror(digest: string): void {
 
 /** Previews the promotion of the artefact `digest` into the released repository, listening. */
 async function previewedFrom(page: Page, digest: string, repository: string): Promise<void> {
-  await page.goto(`/supply/artefacts/${digest}`);
+  await page.goto(`/artefacts/${digest}`);
   const source = page
     .locator('div')
     .filter({ has: page.getByText(`From ${repository}`, { exact: true }) })

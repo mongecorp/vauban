@@ -180,7 +180,7 @@ test('a multi-platform image whose index nobody signed is refused to docker, and
   await expect
     .poll(() => (refusal = pulled(`:${tag}`).said), { timeout: 120_000, intervals: [2_000] })
     .toMatch(/refused by policy: rule `signed-index-\d+`/);
-  const address = /https?:\/\/\S+\/supply\/denials\/[\w-]+/.exec(refusal)?.[0];
+  const address = /https?:\/\/\S+\/denials\/[\w-]+/.exec(refusal)?.[0];
   expect(address, 'the refusal names the page that explains it').toBeDefined();
 
   await page.goto(new URL(address!).pathname);

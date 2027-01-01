@@ -3,7 +3,7 @@
 > How the read cache in front of object storage is doing. Copy to `storage-YYYY-MM-DD.md`, fill it
 > in, commit it, as `TEMPLATE.md` says; the checks below add what this screen asks beyond it.
 
-- **Screen:** `/supply/settings/storage`
+- **Screen:** `/settings/storage`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail

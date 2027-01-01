@@ -11,7 +11,7 @@ const VULNERABLE = { name: 'journeys-robin-lib', version: '1.3' };
 
 test('Alex, day 0: install to informed decision', async ({ page }) => {
   test.setTimeout(180_000);
-  await page.goto('/supply/start');
+  await page.goto('/start');
   await expect(page.getByRole('heading', { level: 1, name: 'Get started' })).toBeVisible();
   await expect(
     page.getByRole('listitem').filter({ hasText: '1 · Create a repository' }),
@@ -36,7 +36,7 @@ test('Alex, day 0: install to informed decision', async ({ page }) => {
     )
     .toContain(digest);
 
-  await page.goto(`/supply/artefacts/${digest}`);
+  await page.goto(`/artefacts/${digest}`);
   await expect(page.getByText(`${VULNERABLE.name}`).first()).toBeVisible();
   await page.getByRole('tab', { name: /^Findings/ }).click();
   await expect(page.getByRole('tabpanel').getByText(RECORD).first()).toBeVisible();
@@ -45,7 +45,7 @@ test('Alex, day 0: install to informed decision', async ({ page }) => {
   ).toBeVisible();
   expect(await accessibilityViolations(page), 'AXE violations on the artefact').toEqual([]);
 
-  await page.goto(`/supply/repositories/${REPOSITORY}`);
+  await page.goto(`/repositories/${REPOSITORY}`);
   await page.getByRole('button', { name: 'Enforce policy…' }).click();
   const preview = page.getByRole('dialog');
   await expect(preview).toContainText(

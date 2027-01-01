@@ -38,7 +38,7 @@ async function whileAReplicaServedAroundItsCache(act: () => Promise<void>): Prom
 
 test('cache signals that cannot be read are said to be unavailable for now', async ({ page }) => {
   await signedIn(page);
-  await page.goto('/supply/settings');
+  await page.goto('/settings');
   await whileServeIsStopped(async () => {
     await page.getByRole('main').getByRole('link', { name: 'Storage and cache' }).click();
     await expect(page.getByRole('alert').first()).toContainText('unavailable for now');
@@ -49,7 +49,7 @@ test('cache signals that cannot be read are said to be unavailable for now', asy
 test('reads served around a cache error are counted', async ({ page }) => {
   await signedIn(page);
   await whileAReplicaServedAroundItsCache(async () => {
-    await page.goto('/supply/settings/storage');
+    await page.goto('/settings/storage');
     await expect(page.getByText('3 reads served around a cache error')).toBeVisible();
     await expectAccessible(page, 'Storage and cache, reads around a cache error');
   });

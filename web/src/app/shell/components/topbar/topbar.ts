@@ -27,7 +27,7 @@ import { Trail } from '../trail/trail';
         class="sm:hidden"
       ></button>
       <a
-        routerLink="/supply"
+        routerLink="/"
         class="flex items-center gap-2 text-[17px] font-bold tracking-tight [font-stretch:88%]"
       >
         <ng-icon name="vaubanMark" class="text-xl" aria-hidden="true" />
@@ -72,10 +72,10 @@ import { Trail } from '../trail/trail';
             }}</hlm-dropdown-menu-label>
             <hlm-dropdown-menu-separator />
             @if (signedIn.affordances.tokens) {
-              <a hlmDropdownMenuItem routerLink="/supply/settings/tokens" i18n>Get set up</a>
+              <a hlmDropdownMenuItem routerLink="/settings/tokens" i18n>Get set up</a>
             }
             @if (signedIn.affordances.secondFactors) {
-              <a hlmDropdownMenuItem routerLink="/supply/settings/second-factors" i18n>
+              <a hlmDropdownMenuItem routerLink="/settings/second-factors" i18n>
                 Your second factors
               </a>
             }

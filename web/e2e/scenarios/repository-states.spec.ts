@@ -27,7 +27,7 @@ async function signedIn(page: Page): Promise<void> {
 
 /** Opens a repository's page and waits until it has read the repository. */
 async function opened(page: Page, repository: string): Promise<void> {
-  await page.goto(`/supply/repositories/${repository}`);
+  await page.goto(`/repositories/${repository}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(repository);
   await expect(page.getByText('Kind', { exact: true })).toBeVisible();
 }
@@ -37,7 +37,7 @@ async function joined(browser: Browser, page: Page): Promise<string> {
   const name = `robin-${Date.now()}`;
   const administrator = await (await browser.newContext()).newPage();
   await signedIn(administrator);
-  await administrator.goto('/supply/settings/principals');
+  await administrator.goto('/settings/principals');
   await administrator.getByLabel('Name of the person to invite').fill(name);
   await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
   const link = await administrator.getByText(/\/join#/).textContent();
@@ -51,10 +51,10 @@ async function joined(browser: Browser, page: Page): Promise<string> {
 
 test('repositories that cannot be read are said to be unavailable for now', async ({ page }) => {
   await signedIn(page);
-  await page.goto('/supply/waivers');
+  await page.goto('/waivers');
   await whileServeIsStopped(async () => {
     await page
-      .getByRole('navigation', { name: 'Supply' })
+      .getByRole('navigation', { name: 'Vauban' })
       .getByRole('link', { name: 'Repositories' })
       .click();
     await expect(
@@ -67,7 +67,7 @@ test('repositories that cannot be read are said to be unavailable for now', asyn
 test('a name no repository starts with says no repository matches', async ({ page }) => {
   await signedIn(page);
   applyDeclaration(`${KEPT};read=${OPERATOR}`);
-  await page.goto('/supply/repositories');
+  await page.goto('/repositories');
   await expect(page.getByRole('link', { name: KEPT })).toBeVisible();
 
   await page.getByLabel('Name starts with').fill('no-such-');
@@ -83,7 +83,7 @@ test('a repository its configuration no longer declares is listed as no longer d
   applyDeclaration(`${KEPT};read=${OPERATOR},${RETIRED};read=${OPERATOR}`);
   applyDeclaration(`${KEPT};read=${OPERATOR}`);
 
-  await page.goto('/supply/repositories');
+  await page.goto('/repositories');
 
   await expect(page.getByRole('row', { name: RETIRED })).toContainText('No longer declared');
   await expectAccessible(page, 'Repositories, one no longer declared');
@@ -92,7 +92,7 @@ test('a repository its configuration no longer declares is listed as no longer d
 test('a repository no one declared is said not to be declared', async ({ page }) => {
   await signedIn(page);
 
-  await page.goto(`/supply/repositories/${NEVER_DECLARED}`);
+  await page.goto(`/repositories/${NEVER_DECLARED}`);
 
   await expect(
     page.getByText(`No repository you may read is declared as ${NEVER_DECLARED}.`),
@@ -181,7 +181,7 @@ test('a remote in the list names its upstream and whether it answers', async ({ 
   const pulled = await pulledManifest(page.request, OPERATOR, MIRRORED, 'latest');
   expect(pulled.status).not.toBe(200);
 
-  await page.goto('/supply/repositories');
+  await page.goto('/repositories');
 
   await expect(page.getByRole('row', { name: MIRRORED })).toContainText(
     /From registry\.invalid\/library ·\s+Unreachable — serving from cache since .* UTC/,
@@ -210,7 +210,7 @@ test('a virtual repository in the list names its members in the order a pull res
     ].join(','),
   );
 
-  await page.goto('/supply/repositories');
+  await page.goto('/repositories');
 
   await expect(
     page.getByText('Resolves through scenarios/npm-internal, then scenarios/npmjs'),

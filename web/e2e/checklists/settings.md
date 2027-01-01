@@ -3,7 +3,7 @@
 > The settings areas this install offers. Copy to `settings-YYYY-MM-DD.md`, fill it in, commit it,
 > as `TEMPLATE.md` says; the checks below add what this screen asks beyond it.
 
-- **Screen:** `/supply/settings`
+- **Screen:** `/settings`
 - **Date:** `YYYY-MM-DD`
 - **Build:** `<git describe>`
 - **Result:** pass / pass with notes / fail

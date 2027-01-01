@@ -215,7 +215,7 @@ describe('Findings', () => {
       text(fixture).includes(
         'As of advisory set 42 · every feed as of 2026-12-16 00:46 UTC or later',
       ),
-      document.querySelector('a[href="/supply/advisories/42"]')?.textContent?.trim(),
+      document.querySelector('a[href="/advisories/42"]')?.textContent?.trim(),
     ]).toEqual([true, 'advisory set 42']);
   });
 
@@ -243,7 +243,7 @@ describe('Findings', () => {
         link.textContent?.trim(),
         link.getAttribute('href'),
       ]),
-    ).toEqual([['advisory set 42', '/supply/advisories/42']]);
+    ).toEqual([['advisory set 42', '/advisories/42']]);
   });
 
   it('lets a keyboard scroll the table where the page is narrower', async () => {
@@ -445,8 +445,8 @@ describe('Findings', () => {
       await expanded();
 
       expect(artefactLinks()).toEqual([
-        `/supply/artefacts/${RELEASED_DIGEST}`,
-        `/supply/artefacts/${HELD_DIGEST}`,
+        `/artefacts/${RELEASED_DIGEST}`,
+        `/artefacts/${HELD_DIGEST}`,
       ]);
     });
 
@@ -479,8 +479,8 @@ describe('Findings', () => {
       await settled(fixture);
 
       expect(artefactLinks()).toEqual([
-        `/supply/artefacts/${RELEASED_DIGEST}`,
-        `/supply/artefacts/${HELD_DIGEST}`,
+        `/artefacts/${RELEASED_DIGEST}`,
+        `/artefacts/${HELD_DIGEST}`,
       ]);
     });
 
@@ -514,7 +514,7 @@ describe('Findings', () => {
         document.querySelector('tbody [role="alert"]')?.textContent?.trim(),
         !!button('Show more affected'),
       ]).toEqual([
-        [`/supply/artefacts/${RELEASED_DIGEST}`],
+        [`/artefacts/${RELEASED_DIGEST}`],
         'What it affects cannot be read for now. Try again in a moment.',
         true,
       ]);

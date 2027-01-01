@@ -180,7 +180,7 @@ describe('Audit', () => {
   it('leads from the decision behind a refusal to its denial page', async () => {
     await opened(page({ records: [REFUSED] }));
 
-    expect(link('vd_7Kq2')?.getAttribute('href')).toBe('/supply/denials/vd_7Kq2');
+    expect(link('vd_7Kq2')?.getAttribute('href')).toBe('/denials/vd_7Kq2');
   });
 
   it('shows the artefact by its short digest, the whole one as its title, leading to its page', async () => {
@@ -188,7 +188,7 @@ describe('Audit', () => {
 
     const artefact = link('sha256:4f2a9c0e4f2a');
     expect(artefact?.getAttribute('title')).toBe(DIGEST);
-    expect(artefact?.getAttribute('href')).toBe(`/supply/artefacts/${DIGEST}`);
+    expect(artefact?.getAttribute('href')).toBe(`/artefacts/${DIGEST}`);
   });
 
   it('names the tag a refused tag move was about, after its repository', async () => {

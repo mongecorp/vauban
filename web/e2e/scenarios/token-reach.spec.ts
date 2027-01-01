@@ -14,7 +14,7 @@ test('what Get set up says a token will reach is what the token reaches', async 
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
   applyDeclaration(`${REPOSITORY};read=${OPERATOR};write=${OPERATOR}`);
-  await page.goto('/supply/settings/tokens');
+  await page.goto('/settings/tokens');
   await page.getByRole('button', { name: 'Copy the docker login command' }).click();
   const login = await clipboardOf(page);
   const image = `${login.split(' ')[2]}/${REPOSITORY}:${tag}`;
@@ -52,7 +52,7 @@ test('a virtual repository no longer declared is not among what a token reaches'
   applyDeclaration(`${kept},${virtual}=[${local}];ecosystem=npm;read=${OPERATOR}`);
   applyDeclaration(kept);
 
-  await page.goto('/supply/settings/tokens');
+  await page.goto('/settings/tokens');
 
   const reach = page.getByRole('region', { name: /What this token will reach/i });
   await expect(reach.getByText(local, { exact: true })).toBeVisible();

@@ -256,7 +256,7 @@ async fn a_refused_pull_prints_the_address_of_its_denial_under_the_public_url() 
         .enforced_addressing_denials(Deciding::always(refused()), "https://vauban.example/")
         .await;
     let error = pull(&registry, Method::GET).await.json()["errors"][0].clone();
-    let address = "https://vauban.example/supply/denials/dn_0000";
+    let address = "https://vauban.example/denials/dn_0000";
     assert!(
         error["message"]
             .as_str()

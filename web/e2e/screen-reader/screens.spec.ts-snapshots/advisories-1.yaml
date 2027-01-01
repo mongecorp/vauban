@@ -1,49 +1,45 @@
 - banner:
   - link "Vauban":
-    - /url: /supply
+    - /url: /
   - navigation "Breadcrumb":
     - list:
-      - listitem:
-        - link "Supply":
-          - /url: /supply
       - listitem: Advisory set
   - button "Jump to"
   - button "Signed in as operator": operator
-- navigation "Supply":
-  - text: Supply
+- navigation "Vauban":
   - list:
     - listitem:
       - link "Get started <n> of <n> steps done":
-        - /url: /supply/start
+        - /url: /start
   - list:
     - listitem:
       - link "Overview":
-        - /url: /supply
+        - /url: /
     - listitem:
       - link "Artefacts":
-        - /url: /supply/artefacts
+        - /url: /artefacts
     - listitem:
       - link "Find affected":
-        - /url: /supply/affected
+        - /url: /affected
   - list:
     - listitem:
       - link "Findings <n> advisories found":
-        - /url: /supply/findings
+        - /url: /findings
     - listitem:
       - link "Policies":
-        - /url: /supply/policies
+        - /url: /policies
     - listitem:
       - link "Waivers <n> expiring soon":
-        - /url: /supply/waivers
+        - /url: /waivers
     - listitem:
       - link "Repositories":
-        - /url: /supply/repositories
+        - /url: /repositories
     - listitem:
       - link "Audit":
-        - /url: /supply/audit
+        - /url: /audit
     - listitem:
       - link "Settings":
-        - /url: /supply/settings
+        - /url: /settings
 - paragraph: Standalone · advisory set <n>
 - main:
   - heading "Advisory set <n>" [level=1]
@@ -56,11 +52,11 @@
     - list:
       - listitem:
         - link "JOURNEYS-ROBIN-<n>":
-          - /url: /supply/affected/JOURNEYS-ROBIN-<n>
+          - /url: /affected/JOURNEYS-ROBIN-<n>
         - text: journeys
       - listitem:
         - link "JOURNEYS-WAIVERS-<n>":
-          - /url: /supply/affected/JOURNEYS-WAIVERS-<n>
+          - /url: /affected/JOURNEYS-WAIVERS-<n>
         - text: journeys
   - region "Feeds":
     - heading "Feeds" [level=2]

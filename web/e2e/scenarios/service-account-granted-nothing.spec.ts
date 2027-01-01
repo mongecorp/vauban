@@ -7,7 +7,7 @@ test('a token for a service account granted nothing is said to reach nothing', a
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-  await page.goto('/supply/settings/service-accounts');
+  await page.goto('/settings/service-accounts');
   const name = `ci-${Date.now()}`;
   await page.getByLabel('Name (required)').fill(name);
   await page.getByRole('button', { name: 'Create service account' }).click();

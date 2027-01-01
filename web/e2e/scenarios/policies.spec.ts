@@ -52,7 +52,7 @@ test('an administrator drafts a rule, sees what it would refuse, adjusts it, sav
     .toContain(digest);
 
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: 'Policies' })
     .click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Policies');
@@ -90,7 +90,7 @@ test('an administrator drafts a rule, sees what it would refuse, adjusts it, sav
   await expectAccessible(page, 'Policies, the adjusted rule in force');
 
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: 'Repositories' })
     .click();
   await page.getByRole('link', { name: REPOSITORY }).click();

@@ -22,17 +22,17 @@ async function signedIn(page: Page): Promise<void> {
 
 /** Asks Find affected about `id`, as a person types it. */
 async function asked(page: Page, id: string): Promise<void> {
-  await page.goto('/supply/affected');
+  await page.goto('/affected');
   await page.getByRole('textbox').first().fill(id);
   await page.getByRole('textbox').first().press('Enter');
-  await expect(page).toHaveURL(new RegExp(`/supply/affected/${id}$`));
+  await expect(page).toHaveURL(new RegExp(`/affected/${id}$`));
 }
 
 test('what an advisory affects that cannot be read is said to be unavailable for now', async ({
   page,
 }) => {
   await signedIn(page);
-  await page.goto('/supply/affected');
+  await page.goto('/affected');
   await whileServeIsStopped(async () => {
     await page.getByRole('textbox').first().fill(SEEDED);
     await page.getByRole('textbox').first().press('Enter');

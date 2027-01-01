@@ -403,7 +403,7 @@ describe('Denial', () => {
     const link = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a')).find(
       (anchor) => anchor.textContent?.trim() === 'sha256:4f2a9c0e7b1d',
     );
-    expect(link?.getAttribute('href')).toBe(`/supply/artefacts/${ARTEFACT}`);
+    expect(link?.getAttribute('href')).toBe(`/artefacts/${ARTEFACT}`);
   });
 
   it('explains a refusal without an advisory as a composition it could not read, not a vulnerability', async () => {
@@ -425,7 +425,7 @@ describe('Denial', () => {
     const link = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a')).find(
       (anchor) => anchor.textContent?.trim() === 'What could not be read',
     );
-    expect(link?.getAttribute('href')).toBe(`/supply/artefacts/${ARTEFACT}`);
+    expect(link?.getAttribute('href')).toBe(`/artefacts/${ARTEFACT}`);
   });
 
   function signatureDenial(overrides: object = {}) {
@@ -630,7 +630,7 @@ describe('Denial', () => {
     const link = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a')).find(
       (anchor) => anchor.textContent?.trim() === 'What released/api trusts',
     );
-    expect(link?.getAttribute('href')).toBe('/supply/repositories/released/api#trusted-signers');
+    expect(link?.getAttribute('href')).toBe('/repositories/released/api#trusted-signers');
   });
 
   it('offers no way to what the repository trusts when the server offers none', async () => {
@@ -971,7 +971,7 @@ describe('Denial', () => {
     expect(remedy).not.toContain('nothing to clear');
     expect(
       (fixture.nativeElement as HTMLElement)
-        .querySelector('a[href="/supply/denials/dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f9"]')
+        .querySelector('a[href="/denials/dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f9"]')
         ?.textContent?.trim(),
     ).toBe('See the refusal now in force');
   });
@@ -997,10 +997,10 @@ describe('Denial', () => {
     );
 
     const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
-      'a[href^="/supply/advisories/"]',
+      'a[href^="/advisories/"]',
     );
     expect(link?.textContent?.trim()).toBe('advisory set 57');
-    expect(link?.getAttribute('href')).toBe('/supply/advisories/57');
+    expect(link?.getAttribute('href')).toBe('/advisories/57');
   });
 
   it('says when no verdict is held for the artefact now', async () => {
@@ -1022,7 +1022,7 @@ describe('Denial', () => {
     expect(copy).toHaveBeenCalledWith(
       [
         REFERENCE,
-        `${location.origin}/supply/denials/${REFERENCE}`,
+        `${location.origin}/denials/${REFERENCE}`,
         'no-critical',
         'CVE-2026-1234',
         OPENSSL,
@@ -1429,7 +1429,7 @@ describe('Denial', () => {
     const link = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a')).find(
       (anchor) => anchor.textContent?.trim() === 'Artefacts',
     );
-    expect(link?.getAttribute('href')).toBe('/supply/artefacts');
+    expect(link?.getAttribute('href')).toBe('/artefacts');
   });
 
   it('says it cannot be read for now when the home cannot be read', async () => {

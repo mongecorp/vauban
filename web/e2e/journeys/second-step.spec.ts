@@ -11,8 +11,8 @@ test('a principal with a code signs in with it, and lands where it was going', a
   baseURL,
 }) => {
   const principal = await principalWithTotp(playwright, baseURL!);
-  await page.goto('/supply/findings');
-  await expect(page).toHaveURL(/\/login\?return=%2Fsupply%2Ffindings$/);
+  await page.goto('/findings');
+  await expect(page).toHaveURL(/\/login\?return=%2Ffindings$/);
 
   await signInAs(page, principal);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Finish signing in');
@@ -20,7 +20,7 @@ test('a principal with a code signs in with it, and lands where it was going', a
   await page.getByLabel('Code from your authenticator app').fill(totpCode(principal.secret, 1));
   await page.getByRole('button', { name: 'Verify' }).click();
 
-  await expect(page).toHaveURL(/\/supply\/findings$/);
+  await expect(page).toHaveURL(/\/findings$/);
   await expect(page.getByRole('button', { name: `Signed in as ${principal.name}` })).toBeVisible();
 });
 
@@ -39,8 +39,8 @@ test('a wrong code is refused beside the field, and the session stays pending', 
   await expect(page.getByLabel('Code from your authenticator app')).toHaveAccessibleDescription(
     /not right/,
   );
-  await page.goto('/supply');
-  await expect(page).toHaveURL(/\/login\?return=%2Fsupply$/);
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/login\?return=%2F$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Finish signing in');
 });
 
@@ -56,6 +56,6 @@ test('a principal with a code signs in with a recovery code instead', async ({
   await page.getByLabel('Recovery code').fill(principal.recoveryCodes[0]);
   await page.getByRole('button', { name: 'Use recovery code' }).click();
 
-  await expect(page).toHaveURL(/\/supply$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('button', { name: `Signed in as ${principal.name}` })).toBeVisible();
 });

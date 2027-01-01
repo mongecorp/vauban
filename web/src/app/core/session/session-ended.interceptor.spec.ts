@@ -50,7 +50,7 @@ describe('endsSessionOnUnauthorized', () => {
     server = TestBed.inject(HttpTestingController);
     router = TestBed.inject(Router);
     session = TestBed.inject(Session);
-    await router.navigateByUrl('/supply/findings?severity=critical');
+    await router.navigateByUrl('/findings?severity=critical');
   });
 
   afterEach(() => server.verify());
@@ -75,9 +75,7 @@ describe('endsSessionOnUnauthorized', () => {
     await new Promise((settled) => setTimeout(settled));
 
     expect(session.state().status).toBe('anonymous');
-    expect(router.url).toBe(
-      '/login?return=%2Fsupply%2Ffindings%3Fseverity%3Dcritical&session=ended',
-    );
+    expect(router.url).toBe('/login?return=%2Ffindings%3Fseverity%3Dcritical&session=ended');
   });
 
   it('still answers the 401 to whoever asked', async () => {
@@ -92,7 +90,7 @@ describe('endsSessionOnUnauthorized', () => {
   it('leaves a session that was never there alone', async () => {
     await answered('/api/session', 401);
 
-    expect(router.url).toBe('/supply/findings?severity=critical');
+    expect(router.url).toBe('/findings?severity=critical');
   });
 
   it('leaves the session alone on any other refusal', async () => {
@@ -101,7 +99,7 @@ describe('endsSessionOnUnauthorized', () => {
     await answered('/api/artefacts', 403);
 
     expect(session.state().status).toBe('authenticated');
-    expect(router.url).toBe('/supply/findings?severity=critical');
+    expect(router.url).toBe('/findings?severity=critical');
   });
 
   it('leaves the session alone on a 401 from outside the API', async () => {
@@ -110,7 +108,7 @@ describe('endsSessionOnUnauthorized', () => {
     await answered('/registry/v2/', 401);
 
     expect(session.state().status).toBe('authenticated');
-    expect(router.url).toBe('/supply/findings?severity=critical');
+    expect(router.url).toBe('/findings?severity=critical');
   });
 
   it('does not take a sign-out for a session that ended', async () => {
@@ -125,6 +123,6 @@ describe('endsSessionOnUnauthorized', () => {
     await signingOut;
     await new Promise((settled) => setTimeout(settled));
 
-    expect(router.url).toBe('/supply/findings?severity=critical');
+    expect(router.url).toBe('/findings?severity=critical');
   });
 });

@@ -248,7 +248,7 @@ async fn addresses_the_denial_under_the_install_s_public_address() {
     .await;
 
     assert!(
-        error_of(&download).ends_with("denial https://vauban.example.org/supply/denials/dn_0000"),
+        error_of(&download).ends_with("denial https://vauban.example.org/denials/dn_0000"),
         "{}",
         error_of(&download)
     );

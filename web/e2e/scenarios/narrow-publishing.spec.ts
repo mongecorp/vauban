@@ -23,7 +23,7 @@ test('Get set up, with a repository of each kind, wraps its copy buttons and doe
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-  await page.goto('/supply/settings/tokens');
+  await page.goto('/settings/tokens');
 
   for (const name of [
     'Copy the docker login command',

@@ -23,7 +23,7 @@ async function joined(browser: Browser, page: Page): Promise<string> {
   await expect(
     administrator.getByRole('button', { name: `Signed in as ${OPERATOR}` }),
   ).toBeVisible();
-  await administrator.goto('/supply/settings/principals');
+  await administrator.goto('/settings/principals');
   await administrator.getByLabel('Name of the person to invite').fill(name);
   await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
   const link = await administrator.getByText(/\/join#/).textContent();
@@ -98,7 +98,7 @@ test('issuing new recovery codes more than five minutes after signing in asks to
 }) => {
   await withPasskeyAuthenticator(page);
   const name = await joined(browser, page);
-  await page.goto('/supply/settings/second-factors');
+  await page.goto('/settings/second-factors');
   await page.getByRole('button', { name: 'Add a passkey' }).click();
   await page.getByLabel('Name of the passkey (required)').fill('Work laptop');
   await page.getByRole('button', { name: 'Create the passkey' }).click();
@@ -116,7 +116,7 @@ test('a wrong first code is refused beside its field, without an error code', as
   browser,
 }) => {
   await joined(browser, page);
-  await page.goto('/supply/settings/second-factors');
+  await page.goto('/settings/second-factors');
   await page.getByRole('button', { name: 'Add an authenticator app' }).click();
   await page.getByLabel('Name of the authenticator app (required)').fill('Phone');
   const code = page.getByLabel('Code from your authenticator app (required)');
@@ -134,7 +134,7 @@ test('cancelling an authenticator app puts the focus back on adding one', async 
   browser,
 }) => {
   await joined(browser, page);
-  await page.goto('/supply/settings/second-factors');
+  await page.goto('/settings/second-factors');
   await page.getByRole('button', { name: 'Add an authenticator app' }).click();
 
   await page.getByRole('button', { name: 'Cancel' }).click();
@@ -145,7 +145,7 @@ test('cancelling an authenticator app puts the focus back on adding one', async 
 
 test('adding a passkey puts the focus in its name', async ({ page, browser }) => {
   await joined(browser, page);
-  await page.goto('/supply/settings/second-factors');
+  await page.goto('/settings/second-factors');
 
   await page.getByRole('button', { name: 'Add a passkey' }).click();
 
@@ -155,7 +155,7 @@ test('adding a passkey puts the focus in its name', async ({ page, browser }) =>
 
 test('cancelling a passkey puts the focus back on adding one', async ({ page, browser }) => {
   await joined(browser, page);
-  await page.goto('/supply/settings/second-factors');
+  await page.goto('/settings/second-factors');
   await page.getByRole('button', { name: 'Add a passkey' }).click();
 
   await page.getByRole('button', { name: 'Cancel' }).click();
@@ -187,7 +187,7 @@ test('a first passkey added leaves the focus on the recovery codes it brings, an
 }) => {
   await withPasskeyAuthenticator(page);
   await joined(browser, page);
-  await page.goto('/supply/settings/second-factors');
+  await page.goto('/settings/second-factors');
   await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
   await listenForAnnouncements(page);
 
@@ -204,7 +204,7 @@ test('a passkey added after an authenticator app puts the focus back on adding o
 }) => {
   await withPasskeyAuthenticator(page);
   await joined(browser, page);
-  await page.goto('/supply/settings/second-factors');
+  await page.goto('/settings/second-factors');
   await addedAuthenticatorApp(page, 'Phone');
   await expect(page.getByText('Your recovery codes — shown once, here, now')).toBeFocused();
   await expect(page.getByText('Authenticator app “Phone” added.')).toBeVisible();
@@ -225,7 +225,7 @@ test('an authenticator app added after a passkey puts the focus back on adding o
 }) => {
   await withPasskeyAuthenticator(page);
   await joined(browser, page);
-  await page.goto('/supply/settings/second-factors');
+  await page.goto('/settings/second-factors');
   await addedPasskey(page, 'Work laptop');
   await expect(page.getByText('Your recovery codes — shown once, here, now')).toBeFocused();
   await expect(page.getByText('Passkey “Work laptop” added.')).toBeVisible();
@@ -249,7 +249,7 @@ test('a passkey whose fresh proof is cancelled is not said to be added, and stay
 }) => {
   await withPasskeyAuthenticator(page);
   const name = await joined(browser, page);
-  await page.goto('/supply/settings/second-factors');
+  await page.goto('/settings/second-factors');
   await addedAuthenticatorApp(page, 'Phone');
   await expect(page.getByText('Authenticator app “Phone” added.')).toBeVisible();
   letFiveMinutesPass(name);
@@ -274,7 +274,7 @@ test('a passkey the person declines to create is refused, and says to try again'
 }) => {
   await withADecliningAuthenticator(page);
   await joined(browser, page);
-  await page.goto('/supply/settings/second-factors');
+  await page.goto('/settings/second-factors');
   await page.getByRole('button', { name: 'Add a passkey' }).click();
   await page.getByLabel('Name of the passkey (required)').fill('Work laptop');
   await page.getByRole('button', { name: 'Create the passkey' }).click();
@@ -288,7 +288,7 @@ test('new recovery codes are shown once, and leaving is said to lose them', asyn
   browser,
 }) => {
   await joined(browser, page);
-  await page.goto('/supply/settings/second-factors');
+  await page.goto('/settings/second-factors');
   await page.getByRole('button', { name: 'Issue new recovery codes…' }).click();
   const asking = page.getByRole('dialog', { name: 'Replace your recovery codes?' });
   await expect(asking).toContainText('The codes you hold now stop working at once.');

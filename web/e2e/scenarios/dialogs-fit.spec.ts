@@ -91,7 +91,7 @@ for (const { at, isTextDoubled } of SIZES) {
       data: { name, expiresInDays: 1 },
     });
     expect(created.status()).toBe(201);
-    await page.goto('/supply/settings/tokens');
+    await page.goto('/settings/tokens');
     await page.getByRole('button', { name: `Revoke ${name}…` }).click();
 
     await fitsTheWindow(page, page.getByRole('dialog', { name: `Revoke the token ${name}?` }));
@@ -109,7 +109,7 @@ for (const { at, isTextDoubled } of SIZES) {
 
   test(`turning enforcement on, then off, fits the window, ${at}`, async ({ page }) => {
     await signedIn(page, isTextDoubled);
-    await page.goto(`/supply/repositories/${LONG}`);
+    await page.goto(`/repositories/${LONG}`);
     await page.getByRole('button', { name: 'Enforce policy…' }).click();
     const enforcing = page.getByRole('dialog', { name: `Enforce policy on ${LONG}?` });
     await fitsTheWindow(page, enforcing);
@@ -126,7 +126,7 @@ for (const { at, isTextDoubled } of SIZES) {
     await signedIn(page, isTextDoubled);
     const digest = await pushedImage(page.request, OPERATOR, LONG, `fits-${Date.now()}`, []);
     await untilWorkHasCaughtUp();
-    await page.goto(`/supply/artefacts/${digest}`);
+    await page.goto(`/artefacts/${digest}`);
     await page.getByRole('button', { name: `Promote into ${RELEASE}` }).click();
     const promoting = page.getByRole('dialog', { name: `Promote from ${LONG} into ${RELEASE}?` });
     await promoting.getByLabel(`Tag in ${RELEASE}`).fill('1.4.2');
@@ -136,7 +136,7 @@ for (const { at, isTextDoubled } of SIZES) {
 
   test(`asking before a policy is saved fits the window, ${at}`, async ({ page }) => {
     await signedIn(page, isTextDoubled);
-    await page.goto('/supply/policies');
+    await page.goto('/policies');
     const text = page.getByRole('textbox', { name: 'Policy as text' });
     await text.fill(
       (await text.inputValue()) +

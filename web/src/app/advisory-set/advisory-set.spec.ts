@@ -140,22 +140,20 @@ describe('AdvisorySet', () => {
     const fixture = await opened();
 
     expect(section(fixture, 'became')).toMatch(/releases\/app.*sha256:abababababab.*no-critical/);
-    expect(link(fixture, 'See the refusal')?.getAttribute('href')).toBe('/supply/denials/dn_0190');
+    expect(link(fixture, 'See the refusal')?.getAttribute('href')).toBe('/denials/dn_0190');
   });
 
   it('leads from each artefact that became non-compliant to its page', async () => {
     const fixture = await opened();
 
-    expect(link(fixture, 'sha256:abababababab')?.getAttribute('href')).toBe(
-      `/supply/artefacts/${DIGEST}`,
-    );
+    expect(link(fixture, 'sha256:abababababab')?.getAttribute('href')).toBe(`/artefacts/${DIGEST}`);
   });
 
   it('leads from each advisory it changed to what that advisory affects', async () => {
     const fixture = await opened();
 
     expect(link(fixture, 'GHSA-0000-0000-0001')?.getAttribute('href')).toBe(
-      '/supply/affected/GHSA-0000-0000-0001',
+      '/affected/GHSA-0000-0000-0001',
     );
   });
 

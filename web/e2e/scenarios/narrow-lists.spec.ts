@@ -84,7 +84,7 @@ for (const width of [320, 420]) {
     test(`the artefacts list keeps a long name in its cell, its link whole, ${at}`, async ({
       page,
     }) => {
-      await opened(page, `/supply/artefacts?q=${encodeURIComponent(LONG)}`, width, colorScheme);
+      await opened(page, `/artefacts?q=${encodeURIComponent(LONG)}`, width, colorScheme);
       const name = page.getByRole('link', { name: LONG });
       await expect(name).toBeVisible();
       expect(await spilled(page)).toEqual([]);
@@ -93,13 +93,13 @@ for (const width of [320, 420]) {
       );
       const last = lines.at(-1)!;
       await page.mouse.click(last.right - 2, last.top + last.height / 2);
-      await expect(page).toHaveURL(/\/supply\/artefacts\/sha256:/);
+      await expect(page).toHaveURL(/\/artefacts\/sha256:/);
     });
 
     test(`the artefacts list wraps a long tag in its cell, and does not scroll sideways, ${at}`, async ({
       page,
     }) => {
-      await opened(page, `/supply/artefacts?q=${encodeURIComponent(TAGGED)}`, width, colorScheme);
+      await opened(page, `/artefacts?q=${encodeURIComponent(TAGGED)}`, width, colorScheme);
 
       await expect(page.getByText(LONG_TAG).first()).toBeVisible();
       expect(await spilled(page)).toEqual([]);
@@ -107,9 +107,9 @@ for (const width of [320, 420]) {
     });
 
     for (const [list, path] of [
-      ['audit', '/supply/audit'],
-      ['feeds', '/supply/settings/feeds'],
-      ['repositories', `/supply/repositories?prefix=${encodeURIComponent(LONG)}`],
+      ['audit', '/audit'],
+      ['feeds', '/settings/feeds'],
+      ['repositories', `/repositories?prefix=${encodeURIComponent(LONG)}`],
     ] as const) {
       test(`the ${list} list keeps each cell's content in its cell, ${at}`, async ({ page }) => {
         await opened(page, path, width, colorScheme);
@@ -137,11 +137,11 @@ test('an advisory opened in the findings register shows what it affects without 
       },
     ],
   });
-  await opened(page, '/supply/artefacts', 320, 'light');
+  await opened(page, '/artefacts', 320, 'light');
   await pushedImage(page.request, OPERATOR, LONG, `narrow-${at}`, [affected]);
   const row = page.getByRole('row').filter({ hasText: advisory });
   await expect(async () => {
-    await page.goto('/supply/findings');
+    await page.goto('/findings');
     await expect(row).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 60_000 });
 
@@ -157,7 +157,7 @@ test('an advisory opened in the findings register shows what it affects without 
 test('every tab of an artefact page is in view when it has focus, 320 px wide', async ({
   page,
 }) => {
-  await opened(page, `/supply/artefacts?q=${encodeURIComponent(LONG)}`, 320, 'light');
+  await opened(page, `/artefacts?q=${encodeURIComponent(LONG)}`, 320, 'light');
   await page.getByRole('link', { name: LONG }).first().click();
   const tabs = page.getByRole('tablist', { name: 'Facets of this artefact' }).getByRole('tab');
   await tabs.first().focus();
@@ -177,7 +177,7 @@ test('Get set up offers a long repository to narrow a token to, and says it is r
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-  await page.goto('/supply/settings/tokens');
+  await page.goto('/settings/tokens');
 
   const choice = page.getByText(`read on ${LONG}`, { exact: true });
   await expect(choice).toBeVisible();
@@ -209,7 +209,7 @@ for (const width of [420, 390, 320]) {
     await page.goto('/login');
     await signInAsOperator(page);
     await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
-    await page.goto(`/supply/affected/${advisory}`);
+    await page.goto(`/affected/${advisory}`);
 
     const counts = page.getByRole('region', { name: 'What it affects' });
     await expect(counts).toBeVisible();

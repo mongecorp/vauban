@@ -87,7 +87,7 @@ import { Page } from '@shared/page';
               <p class="mt-3 flex flex-wrap gap-x-1 text-sm">
                 <span i18n>Nothing changed since yesterday.</span>
                 @if (today.isGetStartedOffered()) {
-                  <a class="underline" routerLink="/supply/start" i18n>Get started</a>
+                  <a class="underline" routerLink="/start" i18n>Get started</a>
                 }
               </p>
             </div>

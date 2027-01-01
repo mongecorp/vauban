@@ -21,7 +21,7 @@ body:
     attributes:
       label: How to reproduce
       placeholder: |
-        1. Open /supply/artefacts
+        1. Open /artefacts
         2. …
     validations:
       required: true

@@ -1,6 +1,6 @@
 - main:
   - link "Vauban":
-    - /url: /supply
+    - /url: /
   - heading "Ask for an account" [level=1]
   - paragraph: An administrator approves each request before you can sign in.
   - paragraph: Sign-up is not open on this install.

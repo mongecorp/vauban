@@ -17,7 +17,7 @@ async function joined(browser: Browser, page: Page): Promise<string> {
   await expect(
     administrator.getByRole('button', { name: `Signed in as ${OPERATOR}` }),
   ).toBeVisible();
-  await administrator.goto('/supply/settings/principals');
+  await administrator.goto('/settings/principals');
   await administrator.getByLabel('Name of the person to invite').fill(name);
   await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
   const link = await administrator.getByText(/\/join#/).textContent();
@@ -34,7 +34,7 @@ test('a person who administers nothing is offered none of the administrator’s 
   browser,
 }) => {
   await joined(browser, page);
-  await page.goto('/supply/settings');
+  await page.goto('/settings');
 
   await expect(page.getByText('There is nothing here for you to set.')).toBeVisible();
   await expectAccessible(page, 'Settings, for a person who administers nothing');
@@ -45,7 +45,7 @@ test('a person who administers nothing is told there are no principals to admini
   browser,
 }) => {
   await joined(browser, page);
-  await page.goto('/supply/settings/principals');
+  await page.goto('/settings/principals');
 
   await expect(page.getByText('There are no principals for you to administer.')).toBeVisible();
   await expectAccessible(page, 'Principals, not offered');
@@ -56,7 +56,7 @@ test('a person who administers nothing is told there are no feeds or destination
   browser,
 }) => {
   await joined(browser, page);
-  await page.goto('/supply/settings/feeds');
+  await page.goto('/settings/feeds');
 
   await expect(
     page.getByText('This install offers no feeds or destinations to read.'),
@@ -69,7 +69,7 @@ test('a person who administers nothing is told there are no storage or cache sig
   browser,
 }) => {
   await joined(browser, page);
-  await page.goto('/supply/settings/storage');
+  await page.goto('/settings/storage');
 
   await expect(
     page.getByText('This install offers no storage or cache signals to read.'),
@@ -82,7 +82,7 @@ test('a person who administers nothing is told there is nothing for them to set 
   browser,
 }) => {
   await joined(browser, page);
-  await page.goto('/supply/start');
+  await page.goto('/start');
 
   await expect(page.getByText('There is nothing for you to set up.')).toBeVisible();
   await expectAccessible(page, 'Get started, nothing to set up');
@@ -93,7 +93,7 @@ test('a person who administers nothing is told no audit record is open to them',
   browser,
 }) => {
   await joined(browser, page);
-  await page.goto('/supply/audit');
+  await page.goto('/audit');
 
   await expect(page.getByText('No audit record is open to you.')).toBeVisible();
   await expectAccessible(page, 'Audit, not offered');
@@ -113,16 +113,16 @@ test('a person who administers nothing finds what an advisory affects in the rep
   await untilAffected(administrator, advisory, [read, unread]);
   await administrator.context().close();
 
-  await page.goto('/supply');
+  await page.goto('/');
   await page
-    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('navigation', { name: 'Vauban' })
     .getByRole('link', { name: 'Find affected' })
     .click();
   await page.getByRole('textbox').first().fill(advisory);
   await page.getByRole('textbox').first().press('Enter');
 
-  await expect(page.locator(`a[href="/supply/artefacts/${read}"]`)).toBeVisible();
-  await expect(page.locator(`a[href="/supply/artefacts/${unread}"]`)).toHaveCount(0);
+  await expect(page.locator(`a[href="/artefacts/${read}"]`)).toBeVisible();
+  await expect(page.locator(`a[href="/artefacts/${unread}"]`)).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'What it affects' })).toContainText(
     /Affected\s*1\D/,
   );
@@ -134,7 +134,7 @@ test('a person who administers nothing is told there are no service accounts to 
   browser,
 }) => {
   await joined(browser, page);
-  await page.goto('/supply/settings/service-accounts');
+  await page.goto('/settings/service-accounts');
 
   await expect(
     page.getByText('There are no service accounts for you to administer.'),
@@ -181,9 +181,9 @@ async function affectedInEach(
 /** Reads what `advisory` affects again until every one of `digests` is listed. */
 async function untilAffected(page: Page, advisory: string, digests: string[]): Promise<void> {
   await expect(async () => {
-    await page.goto(`/supply/affected/${advisory}`);
+    await page.goto(`/affected/${advisory}`);
     for (const digest of digests) {
-      await expect(page.locator(`a[href="/supply/artefacts/${digest}"]`)).toBeVisible({
+      await expect(page.locator(`a[href="/artefacts/${digest}"]`)).toBeVisible({
         timeout: 2_000,
       });
     }

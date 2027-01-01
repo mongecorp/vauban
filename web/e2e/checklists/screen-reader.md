@@ -57,14 +57,14 @@ names, by the way it gives, or by hand on the candidate. Then record four things
 4. Sign in as a principal with a second factor. On "Finish signing in", reach each way to finish
    in turn. Enter a wrong code, and listen for the refusal read with its field.
 
-### 2. Get started (`/supply/start`). Checklist: `get-started.md`
+### 2. Get started (`/start`). Checklist: `get-started.md`
 
 1. As the administrator, on an install with steps left, read the page.
 2. Listen for the progress as "N of 5", and the rail's entry saying the same.
 3. For each step, listen for whether it is done, in words.
 4. Copy a command by keyboard, and listen for the copy being announced.
 
-### 3. An artefact (`/supply/artefacts/sha256:…`). Checklist: `artefact.md`
+### 3. An artefact (`/artefacts/sha256:…`). Checklist: `artefact.md`
 
 1. Open an artefact held in the enforcing repository that is compliant, then one that is
    non-compliant, then one whose composition is unknown.
@@ -82,7 +82,7 @@ names, by the way it gives, or by hand on the candidate. Then record four things
    offered by the target's rules, as for an image, and for "Vauban does not read what is inside
    this kind of artefact." said in words where the page says what it is made of.
 
-### 4. A denial (`/supply/denials/dn_…`). Checklist: `denial.md`
+### 4. A denial (`/denials/dn_…`). Checklist: `denial.md`
 
 1. Pull a non-compliant artefact from the enforcing repository, and open the address the
    refusal gives.
@@ -97,7 +97,7 @@ names, by the way it gives, or by hand on the candidate. Then record four things
    empty first, and listen for the refusal. Then grant, and listen for "Waiver granted." said
    once.
 
-### 5. Policies (`/supply/policies`). Checklist: `policies.md`
+### 5. Policies (`/policies`). Checklist: `policies.md`
 
 1. As the administrator, read the policy in force.
 2. Draft a rule that cannot be read. Listen for the refusal, and for your text being kept.
@@ -113,7 +113,7 @@ names, by the way it gives, or by hand on the candidate. Then record four things
    policy holds its rules only." After saving, listen for "Nothing to save: version N stays in
    force." said once, with focus on "Save…".
 
-### 6. Principals (`/supply/settings/principals`). Checklist: `principals.md`
+### 6. Principals (`/settings/principals`). Checklist: `principals.md`
 
 1. As the administrator, read the page: the heading "Principals", then each section's heading.
 2. Invite a person by keyboard. Listen for the link being said as shown once, and for the

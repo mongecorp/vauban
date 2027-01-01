@@ -97,7 +97,7 @@ test('an artefact whose matching was given up on is refused for good, and says a
     digest = await pushedImage(page.request, OPERATOR, ENFORCED, `given-up-${Date.now()}`, [CLEAN]);
     await openedUntilShown(
       page,
-      `/supply/artefacts/${digest}`,
+      `/artefacts/${digest}`,
       holding,
       'Could not be evaluated: matching it against the advisories failed.',
     );
