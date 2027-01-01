@@ -13,6 +13,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
+import { Toasts } from '@core/toasts/toasts';
 import { authorSaid } from '@shared/author-said';
 import { algorithmSaid } from '@shared/key-algorithm';
 import { GrantForm } from '@shared/grant-form';
@@ -524,11 +525,9 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                     (edited)="page.change()"
                   />
                 }
-                <p role="status">
-                  @if (page.isWaived()) {
-                    <ng-container i18n>Waiver granted.</ng-container>
-                  }
-                </p>
+                @if (page.isWaived()) {
+                  <p i18n>Waiver granted.</p>
+                }
               } @else {
                 <p i18n>
                   A waiver can be granted by anyone who may waive in {{ denial.repository }}.
@@ -568,6 +567,7 @@ export class Denial {
   private readonly clipboard = inject(Clipboard);
 
   protected readonly page = inject(DenialPage);
+  private readonly toasts = inject(Toasts);
   private readonly waiverRouteSummary = viewChild<ElementRef<HTMLElement>>('waiverRouteSummary');
   protected readonly hasCopiedSummary = signal(false);
   protected readonly hasCopiedPath = signal(false);
@@ -624,7 +624,9 @@ export class Denial {
   protected async waive(waiver: GrantWaiver) {
     await this.page.waive(waiver);
     if (this.page.isWaived()) {
-      this.waiverRouteSummary()?.nativeElement.focus();
+      this.toasts.done($localize`:@@waiver.granted:Waiver granted.`, () =>
+        this.waiverRouteSummary()?.nativeElement.focus(),
+      );
     }
   }
 

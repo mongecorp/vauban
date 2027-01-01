@@ -5,6 +5,8 @@ import {
   HlmSidebarService,
   provideHlmSidebarConfig,
 } from '@spartan-ng/helm/sidebar';
+import { Toasts } from '@core/toasts/toasts';
+import { HlmToasterImports } from '@spartan-ng/helm/sonner';
 import { InstallFooter } from './components/install-footer/install-footer';
 import { Rail } from './components/rail/rail';
 import { ReEnrolmentBanner } from './components/re-enrolment-banner/re-enrolment-banner';
@@ -15,7 +17,15 @@ import { FrameState } from './frame-state';
  * the rail collapses to icons below 1024 px and becomes a sheet below 640 px. */
 @Component({
   selector: 'vb-frame',
-  imports: [HlmSidebarImports, InstallFooter, RouterOutlet, Rail, ReEnrolmentBanner, Topbar],
+  imports: [
+    HlmSidebarImports,
+    HlmToasterImports,
+    InstallFooter,
+    RouterOutlet,
+    Rail,
+    ReEnrolmentBanner,
+    Topbar,
+  ],
   providers: [
     provideHlmSidebarConfig({ mobileBreakpoint: '639.98px', sidebarWidth: '16rem' }),
     HlmSidebarService,
@@ -47,9 +57,19 @@ import { FrameState } from './frame-state';
         </main>
       </div>
     </div>
+    <hlm-toaster
+      richColors
+      expand
+      closeButton
+      [toastOptions]="toastOptions"
+      (focusin)="toasts.entered($event)"
+    />
   `,
 })
 export class Frame {
+  protected readonly toasts = inject(Toasts);
+  protected readonly toastOptions = { classes: { toast: 'rounded-sm!' } };
+
   constructor() {
     const sidebar = inject(HlmSidebarService);
     const narrow = inject(DOCUMENT).defaultView?.matchMedia('(max-width: 1023.98px)');

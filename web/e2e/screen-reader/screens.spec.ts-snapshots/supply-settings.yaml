@@ -65,3 +65,4 @@
       - link "Storage and cache":
         - /url: /supply/settings/storage
       - paragraph: What the read cache did for the pulls it served.
+- region "Notifications alt+T"

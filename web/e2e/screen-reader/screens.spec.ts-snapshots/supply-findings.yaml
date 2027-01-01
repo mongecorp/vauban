@@ -75,3 +75,4 @@
     - link "advisory set <n>":
       - /url: /supply/advisories/<n>
     - text: .
+- region "Notifications alt+T"

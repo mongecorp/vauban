@@ -8,6 +8,7 @@ import {
   listenForAnnouncements,
   test,
 } from './scenario';
+import { toasts } from '../toasts';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const REPOSITORY = 'scenarios/waivers';
@@ -72,9 +73,11 @@ test('a person waives a finding of an artefact once shown what it suppresses, th
     .getByRole('link', { name: /^Waivers/ })
     .click();
   await page.getByRole('button', { name: `Revoke the waiver of ${RECORD}` }).click();
-  await expect(page.getByRole('status').filter({ hasText: /\S/ })).toHaveText(
-    `The waiver of ${RECORD} is revoked.`,
-  );
+  const asking = page.getByRole('dialog', { name: `Revoke the waiver of ${RECORD}` });
+  await expectAccessible(page, 'Waivers, asked before revoking one');
+  await asking.getByRole('button', { name: 'Revoke waiver' }).click();
+  await expect(toasts(page)).toHaveText(`The waiver of ${RECORD} is revoked.`);
+  await expect(toasts(page)).toBeInViewport({ ratio: 1 });
   const ended = page.locator('[aria-labelledby="ended"]');
   await expect(ended).toContainText(RECORD);
   await expect(ended.getByText(/revoked .* · kept for audit/).first()).toBeVisible();

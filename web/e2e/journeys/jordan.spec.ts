@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { accessibilityViolations } from '../a11y/axe';
 import { Pulled, pulledManifest, pushedImage } from '../fixtures/registry';
+import { toasts } from '../toasts';
 
 /** The repository tests/e2e/run.sh declares enforcing policy, and the policy it sets refuses. */
 const ENFORCED = 'journeys/jordan';
@@ -58,7 +59,7 @@ test('Jordan: a blocked pull, from refusal to resolution', async ({ page }) => {
   await page.getByRole('button', { name: 'Review' }).click();
   await expect(page.getByText(/^It would suppress \d+ findings?\.$/)).toBeVisible();
   await page.getByRole('button', { name: 'Grant waiver' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Waiver granted.' })).toBeVisible();
+  await expect(toasts(page).filter({ hasText: 'Waiver granted.' })).toBeVisible();
   expect(await accessibilityViolations(page), 'AXE violations on the waived denial').toEqual([]);
 
   await expect

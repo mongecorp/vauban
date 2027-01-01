@@ -12,19 +12,18 @@ import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { signCheck } from '@shared/signs';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
+import { Toasts } from '@core/toasts/toasts';
 import { Confirmation } from '@shared/confirmation';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { RecoveryCodes } from '@shared/recovery-codes';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { FactorRow } from './components/factor-row';
 import { PasskeyEnrolment } from './components/passkey-enrolment';
-import { Refusal } from '@shared/refusal';
 import { TotpEnrolment } from './components/totp-enrolment';
 import { OwnFactors } from './own-factors.service';
 import { Page } from '@shared/page';
 
 type Affordance = components['schemas']['Affordance'];
-type Problem = components['schemas']['Problem'];
 
 /** Your second factors: what finishes the sign-in, and the recovery codes. */
 @Component({
@@ -38,7 +37,6 @@ type Problem = components['schemas']['Problem'];
     NgIcon,
     PasskeyEnrolment,
     RecoveryCodes,
-    Refusal,
     TotpEnrolment,
   ],
   providers: [FreshProof, OwnFactors, provideIcons({ signCheck })],
@@ -58,10 +56,19 @@ type Problem = components['schemas']['Problem'];
       </header>
       @if (own.factors(); as factors) {
         <section aria-labelledby="authenticator-apps" class="flex flex-col gap-3">
-          <h2 id="authenticator-apps" class="section-title" i18n>Authenticator apps</h2>
+          <h2 #apps id="authenticator-apps" tabindex="-1" class="section-title" i18n>
+            Authenticator apps
+          </h2>
           <ul class="ruled divide-y border-b">
             @for (factor of factors.totp; track factor.id) {
-              <li><vb-factor-row [factor]="factor" kind="Authenticator app" i18n-kind /></li>
+              <li>
+                <vb-factor-row
+                  [factor]="factor"
+                  kind="Authenticator app"
+                  i18n-kind
+                  [leavesFocusTo]="apps"
+                />
+              </li>
             } @empty {
               <li class="text-muted-foreground py-3 text-sm" i18n>
                 No authenticator app enrolled.
@@ -71,10 +78,17 @@ type Problem = components['schemas']['Problem'];
           <vb-totp-enrolment [offered]="factors.enrolTotp" />
         </section>
         <section aria-labelledby="passkeys" class="flex flex-col gap-3">
-          <h2 id="passkeys" class="section-title" i18n>Passkeys</h2>
+          <h2 #passkeys id="passkeys" tabindex="-1" class="section-title" i18n>Passkeys</h2>
           <ul class="ruled divide-y border-b">
             @for (factor of factors.passkeys; track factor.id) {
-              <li><vb-factor-row [factor]="factor" kind="Passkey" i18n-kind /></li>
+              <li>
+                <vb-factor-row
+                  [factor]="factor"
+                  kind="Passkey"
+                  i18n-kind
+                  [leavesFocusTo]="passkeys"
+                />
+              </li>
             } @empty {
               <li class="text-muted-foreground py-3 text-sm" i18n>No passkey enrolled.</li>
             }
@@ -137,9 +151,6 @@ type Problem = components['schemas']['Problem'];
             (confirmed)="issue(factors.issueRecoveryCodes)"
             (cancelled)="isAskingToIssue.set(false)"
           />
-          @if (issueRefusal(); as refusal) {
-            <vb-refusal [problem]="refusal" />
-          }
         </section>
       }
       <vb-fresh-proof-dialog
@@ -159,7 +170,7 @@ export class SecondFactors implements OnInit {
 
   protected readonly own = inject(OwnFactors);
 
-  protected readonly issueRefusal = signal<Problem | undefined>(undefined);
+  private readonly toasts = inject(Toasts);
   protected readonly isAskingToIssue = signal(false);
 
   constructor() {
@@ -177,6 +188,11 @@ export class SecondFactors implements OnInit {
   protected async issue(offered: Affordance) {
     this.isAskingToIssue.set(false);
     const issued = await this.own.issueRecoveryCodes(offered);
-    this.issueRefusal.set('problem' in issued ? issued.problem : undefined);
+    if ('problem' in issued) {
+      this.toasts.refuse(
+        $localize`:@@recovery-codes.not-issued:Could not issue new recovery codes.`,
+        issued.problem,
+      );
+    }
   }
 }

@@ -98,9 +98,9 @@ describe('the principals vocabulary', () => {
       resetFactorsSaid('jordan'),
       invitationLinkSaid('alex'),
     ]).toEqual([
-      'Withdraw the invitation for sam',
+      'Withdraw the invitation for sam…',
       'Approve robin',
-      'Decline robin',
+      'Decline robin…',
       'Reset second factors of jordan…',
       'the invitation link for alex',
     ]);
@@ -138,7 +138,7 @@ describe('the principals vocabulary', () => {
       resetLinkLeavingQuestion('jordan'),
     ]).toEqual([
       'Issue a password reset link for jordan',
-      'Withdraw the reset link for jordan',
+      'Withdraw the reset link for jordan…',
       'the reset link for jordan',
       'Leave? The reset link for jordan is shown only here, and leaving loses it.',
     ]);

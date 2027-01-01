@@ -38,8 +38,6 @@ export class InstallServiceAccounts {
   /** The tokens of each account read so far, by its name. */
   readonly tokens = signal<Readonly<Record<string, TokensView>>>({});
   readonly issued = signal<IssuedToken | undefined>(undefined);
-  /** The name of the token just revoked. */
-  readonly revoked = signal<string | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
 
   readonly isOffered = computed(
@@ -93,23 +91,22 @@ export class InstallServiceAccounts {
     return issued;
   }
 
-  async revoke(token: TokenView): Promise<Problem | undefined> {
+  async revoke(token: TokenView): Promise<Sent<unknown> | undefined> {
     const offered = token.affordances.revoke;
     if (!offered) {
       return undefined;
     }
     const sent = await this.send(offered);
     if ('problem' in sent) {
-      return sent.problem;
+      return sent;
     }
-    this.revoked.set(token.name);
     const holder = this.accounts()?.serviceAccounts.find((account) =>
       this.tokens()[account.name]?.tokens.some((held) => held.id === token.id),
     );
     if (holder) {
       await this.readTokens(holder);
     }
-    return undefined;
+    return sent;
   }
 
   private async readTokens(account: ServiceAccountView): Promise<void> {

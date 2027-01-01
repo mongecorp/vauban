@@ -1,23 +1,21 @@
 import { Clipboard } from '@angular/cdk/clipboard';
 import {
-  afterNextRender,
   ChangeDetectionStrategy,
   Component,
-  computed,
   ElementRef,
   inject,
-  Injector,
   input,
   signal,
   viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { Toasts } from '@core/toasts/toasts';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { Refusal } from '@shared/refusal';
 import { RuleList } from './components/rule-list';
 import { SaveDialog } from './components/save-dialog';
 import { UndeclaredRepositories } from './components/undeclared-repositories';
-import { PolicyDraft } from './policy-draft';
+import { PolicyDraft, SavedPolicy } from './policy-draft';
 import { Snippet } from '@shared/snippet';
 import { Page } from '@shared/page';
 
@@ -47,7 +45,6 @@ rule = { kind = "severity_threshold", minimum = "critical" }`;
         @if (policy.inForce(); as inForce) {
           <p class="text-muted-foreground text-sm" i18n>Version {{ inForce.version }} in force.</p>
         }
-        <p role="status" class="text-sm">{{ savedSaid() }}</p>
         @if (for(); as repository) {
           <a
             class="text-sm underline"
@@ -146,36 +143,14 @@ export class Policies {
 
   protected readonly policy = inject(PolicyDraft);
   protected readonly noCritical = NO_CRITICAL;
-  /** That the policy was saved, with the version it put in force where known; nothing before a save. */
-  protected readonly savedSaid = computed(() => {
-    const saved = this.isSaidAfterFocus() ? this.policy.saved() : undefined;
-    if (!saved) {
-      return '';
-    }
-    if (saved.isUnchanged) {
-      return $localize`:@@policy.unchanged:Nothing to save: version ${saved.version}:version: stays in force.`;
-    }
-    return saved.version === undefined
-      ? $localize`:@@policy.saved-unread:Policy saved.`
-      : $localize`:@@policy.saved:Policy saved: version ${saved.version}:version: in force.`;
-  });
-  /** Whether focus is back on Save…, so that saying the save is not cut off by moving it. */
-  private readonly isSaidAfterFocus = signal(false);
   private readonly saving = viewChild<ElementRef<HTMLButtonElement>>('saving');
-  private readonly injector = inject(Injector);
+  private readonly toasts = inject(Toasts);
 
   /** Saves the draft, puts focus back on Save…, and only then says the save. */
   protected async save(): Promise<void> {
-    this.isSaidAfterFocus.set(false);
-    await this.policy.save();
-    if (this.policy.saved()) {
-      afterNextRender(
-        () => {
-          this.saving()?.nativeElement.focus();
-          this.isSaidAfterFocus.set(true);
-        },
-        { injector: this.injector },
-      );
+    const saved = await this.policy.save();
+    if (saved) {
+      this.toasts.done(savedSaid(saved), () => this.saving()?.nativeElement.focus());
     }
   }
   protected readonly hasCopied = signal(false);
@@ -190,4 +165,14 @@ export class Policies {
   protected copy() {
     this.hasCopied.set(this.clipboard.copy(this.policy.draft()));
   }
+}
+
+/** That the policy was saved, with the version it put in force where known. */
+function savedSaid(saved: SavedPolicy): string {
+  if (saved.isUnchanged) {
+    return $localize`:@@policy.unchanged:Nothing to save: version ${saved.version}:version: stays in force.`;
+  }
+  return saved.version === undefined
+    ? $localize`:@@policy.saved-unread:Policy saved.`
+    : $localize`:@@policy.saved:Policy saved: version ${saved.version}:version: in force.`;
 }

@@ -69,8 +69,6 @@ export class ArtefactPage {
   /** The promotion being asked about, until it is made or dismissed. */
   readonly promoting = signal<{ from: string; target: PromotionTargetView } | undefined>(undefined);
   readonly promotionRefusal = signal<PromotionRefusal | undefined>(undefined);
-  /** The tag each promotion made took, by its source, then its target. */
-  readonly promoted = signal<Readonly<Record<string, Record<string, string>>>>({});
 
   /** Its package and version, or an image's first tag after its repository's last segment. */
   readonly title = computed(() => {
@@ -187,7 +185,6 @@ export class ArtefactPage {
     this.previews.set({});
     this.promoting.set(undefined);
     this.promotionRefusal.set(undefined);
-    this.promoted.set({});
   }
 
   /** What `request` answers, unless the artefact is left first. */
@@ -213,19 +210,17 @@ export class ArtefactPage {
     }
   }
 
-  /** Asks what policy would decide now of promoting from `from` into `target`. */
-  async preview(from: string, target: PromotionTargetView): Promise<void> {
+  /** Asks what policy would decide now of promoting from `from` into `target`, answering why when that is refused. */
+  async preview(from: string, target: PromotionTargetView): Promise<Problem | undefined> {
     try {
       const foreseen = await this.answer(this.server.promotionPreview(target.links.preview));
       this.previews.update((previews) => ({
         ...previews,
         [from]: { ...previews[from], [target.repository]: foreseen },
       }));
+      return undefined;
     } catch (refusal) {
-      if (refusal instanceof EmptyError) {
-        return;
-      }
-      this.refusal.set(problemOf(refusal));
+      return refusal instanceof EmptyError ? undefined : problemOf(refusal);
     }
   }
 
@@ -238,31 +233,28 @@ export class ArtefactPage {
     this.promoting.set(undefined);
   }
 
-  /** Promotes as asked, under `tag`; a refusal stays with the question. Leaving the artefact does not
-   * stop the promotion, whose end is then not said of the next one. */
-  async promote(tag: string): Promise<void> {
+  /** Promotes as asked, under `tag`, answering the repository it is promoted into; a refusal stays
+   * with the question. Leaving the artefact does not stop the promotion, whose end is then not said
+   * of the next one. */
+  async promote(tag: string): Promise<string | undefined> {
     const asked = this.promoting();
     const offered = asked?.target.links.promote;
     if (!asked || !offered) {
-      return;
+      return undefined;
     }
     const artefact = this.artefact();
     try {
       await firstValueFrom(this.server.promote(offered, tag));
       if (this.artefact() !== artefact) {
-        return;
+        return undefined;
       }
-      const { from, target } = asked;
-      this.promoted.update((made) => ({
-        ...made,
-        [from]: { ...made[from], [target.repository]: tag },
-      }));
       this.promoting.set(undefined);
+      return asked.target.repository;
     } catch (refusal) {
-      if (this.artefact() !== artefact) {
-        return;
+      if (this.artefact() === artefact) {
+        this.promotionRefusal.set(problemOf(refusal));
       }
-      this.promotionRefusal.set(problemOf(refusal));
+      return undefined;
     }
   }
 

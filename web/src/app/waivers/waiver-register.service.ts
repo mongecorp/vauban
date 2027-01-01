@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
+import { Sent } from '@core/fresh-proof/fresh-proof';
 import { Consequence } from '@shared/grant-form';
 import { firstValueFrom } from 'rxjs';
 import { WaiversService } from './waivers.service';
@@ -13,9 +14,6 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
 type Problem = components['schemas']['Problem'];
 type WaiversView = components['schemas']['WaiversView'];
 type WaiverView = components['schemas']['WaiverView'];
-
-/** What the server answered a request: its payload, or the problem it refused it with. */
-export type Sent<T> = { readonly answer: T } | { readonly problem: Problem };
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
@@ -36,8 +34,6 @@ export class WaiverRegister {
   readonly grantRefusal = signal<Problem | undefined>(undefined);
   readonly isReviewing = signal(false);
   readonly isGranting = signal(false);
-  /** Whether the last waiver asked for was granted, until another is asked for. */
-  readonly isGranted = signal(false);
 
   readonly isKept = computed(() => !!this.home.affordances().waivers || this.home.isUnreadable());
   /** No waiver was ever granted here. */
@@ -70,7 +66,6 @@ export class WaiverRegister {
   /** Asks what the waiver would suppress, before anything is granted. */
   async consider(offered: Affordance, waiver: ConsiderWaiver): Promise<void> {
     this.grantRefusal.set(undefined);
-    this.isGranted.set(false);
     this.isReviewing.set(true);
     const sent = await this.send<ConsequenceView>(offered, waiver);
     this.isReviewing.set(false);
@@ -92,31 +87,31 @@ export class WaiverRegister {
     this.consequence.set(undefined);
   }
 
-  async grant(offered: Affordance, waiver: GrantWaiver): Promise<void> {
+  /** Grants the waiver; whether it is, as a refusal stays with the form. */
+  async grant(offered: Affordance, waiver: GrantWaiver): Promise<boolean> {
     this.isGranting.set(true);
     const sent = await this.send<WaiverView>(offered, waiver);
     this.isGranting.set(false);
     if ('problem' in sent) {
       this.grantRefusal.set(sent.problem);
-      return;
+      return false;
     }
     this.grantRefusal.set(undefined);
     this.consequence.set(undefined);
-    this.isGranted.set(true);
     await this.load();
+    return true;
   }
 
-  async revoke(waiver: WaiverView): Promise<Problem | undefined> {
+  async revoke(waiver: WaiverView): Promise<Sent<null> | undefined> {
     const offered = waiver.revoke;
     if (!offered) {
       return undefined;
     }
     const sent = await this.send<null>(offered);
-    if ('problem' in sent) {
-      return sent.problem;
+    if ('answer' in sent) {
+      await this.load();
     }
-    await this.load();
-    return undefined;
+    return sent;
   }
 
   private standing(standing: WaiverView['standing']): WaiverView[] {

@@ -56,40 +56,39 @@ export class RepositorySettings {
     }
   }
 
-  /** Whether the repository was just made to enforce policy, or to stop, until asked again. */
-  readonly switched = signal<'enforcing' | 'stopped' | undefined>(undefined);
-
   /** What enforcing policy would refuse, while the person decides whether to enforce it. */
   readonly impact = signal<EnforcementImpactView | undefined>(undefined);
   readonly enforcementRefusal = signal<Problem | undefined>(undefined);
 
-  async previewEnforcement(): Promise<void> {
-    this.switched.set(undefined);
+  /** Counts what enforcing policy would refuse, answering why when that is refused. */
+  async previewEnforcement(): Promise<Problem | undefined> {
     const offered = this.repository()?.links.enforcementImpact;
     if (!offered) {
-      return;
+      return undefined;
     }
     try {
       this.impact.set(await firstValueFrom(this.server.previewEnforcement(offered)));
+      return undefined;
     } catch (refusal) {
-      this.refusal.set(problemOf(refusal));
+      return problemOf(refusal);
     }
   }
 
-  async enforce(): Promise<void> {
-    const repository = this.repository();
-    const offered = repository?.links.enableEnforcement;
-    if (!repository || !offered) {
-      return;
+  /** Makes the repository enforce policy; whether it now does. */
+  async enforce(): Promise<boolean> {
+    const offered = this.repository()?.links.enableEnforcement;
+    if (!offered) {
+      return false;
     }
     try {
       await firstValueFrom(this.server.enableEnforcement(offered));
-      this.dismissEnforcement();
-      this.repository.set(await firstValueFrom(this.server.read(repository.links.self)));
-      this.switched.set('enforcing');
     } catch (refusal) {
       this.enforcementRefusal.set(problemOf(refusal));
+      return false;
     }
+    this.dismissEnforcement();
+    await this.readAgain();
+    return true;
   }
 
   dismissEnforcement(): void {
@@ -103,24 +102,36 @@ export class RepositorySettings {
 
   askToStopEnforcing(): void {
     if (this.repository()?.links.disableEnforcement) {
-      this.switched.set(undefined);
       this.isStopping.set(true);
     }
   }
 
-  async stopEnforcing(): Promise<void> {
-    const repository = this.repository();
-    const offered = repository?.links.disableEnforcement;
-    if (!repository || !offered) {
-      return;
+  /** Makes the repository stop enforcing policy; whether it has. */
+  async stopEnforcing(): Promise<boolean> {
+    const offered = this.repository()?.links.disableEnforcement;
+    if (!offered) {
+      return false;
     }
     try {
       await firstValueFrom(this.server.disableEnforcement(offered));
-      this.dismissStopping();
-      this.repository.set(await firstValueFrom(this.server.read(repository.links.self)));
-      this.switched.set('stopped');
     } catch (refusal) {
       this.stopRefusal.set(problemOf(refusal));
+      return false;
+    }
+    this.dismissStopping();
+    await this.readAgain();
+    return true;
+  }
+
+  private async readAgain(): Promise<void> {
+    const self = this.repository()?.links.self;
+    if (!self) {
+      return;
+    }
+    try {
+      this.repository.set(await firstValueFrom(this.server.read(self)));
+    } catch (refusal) {
+      this.refusal.set(problemOf(refusal));
     }
   }
 

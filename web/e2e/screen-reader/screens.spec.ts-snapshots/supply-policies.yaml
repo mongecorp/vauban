@@ -48,7 +48,6 @@
 - main:
   - heading "Policies" [level=1]
   - paragraph: Version <n> in force.
-  - status
   - region "Rules in force":
     - heading "Rules in force" [level=2]
     - list:
@@ -70,3 +69,4 @@
   - button "Save…"
   - button "Copy the policy"
   - status
+- region "Notifications alt+T"

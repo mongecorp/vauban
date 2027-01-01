@@ -92,17 +92,16 @@ export class OwnTokens {
     }
   }
 
-  async revoke(token: TokenView): Promise<Problem | undefined> {
+  async revoke(token: TokenView): Promise<Sent<null> | undefined> {
     const offered = token.affordances.revoke;
     if (!offered) {
       return undefined;
     }
     const sent = await this.send<null>(offered);
-    if ('problem' in sent) {
-      return sent.problem;
+    if ('answer' in sent) {
+      await this.load();
     }
-    await this.load();
-    return undefined;
+    return sent;
   }
 
   private readonly send: Send = async <T>(offered: Affordance, body?: object): Promise<Sent<T>> => {

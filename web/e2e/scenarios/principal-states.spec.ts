@@ -8,6 +8,7 @@ import {
   test,
   whileServeIsStopped,
 } from './scenario';
+import { toasts } from '../toasts';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 
@@ -83,7 +84,7 @@ test('a wrong password asked as proof is refused in the dialog, and nothing chan
   await expect(proof.getByRole('alert')).not.toBeEmpty();
   await expectAccessible(page, 'Principals, a proof refused');
   await proof.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.getByText('Left to each.')).toBeVisible();
+  await expect(page.getByText('Left to each.', { exact: true })).toBeVisible();
 });
 
 test('resetting a person’s second factors asks first, then says it is done', async ({
@@ -97,22 +98,20 @@ test('resetting a person’s second factors asks first, then says it is done', a
   await expectAccessible(page, 'Principals, asked before resetting second factors');
   await page.getByRole('button', { name: 'Reset second factors', exact: true }).click();
 
-  await expect(page.getByRole('status').filter({ hasText: /\S/ })).toHaveText(
-    `The second factors of ${name} are reset.`,
-  );
+  await expect(toasts(page)).toHaveText(`The second factors of ${name} are reset.`);
   await expectAccessible(page, 'Principals, second factors reset');
 });
 
-test('a switch the server cannot answer is refused beside it, and stays as it was', async ({
+test('a switch the server cannot answer is refused over the page, and stays as it was', async ({
   page,
 }) => {
   await signedIn(page);
   await page.goto('/supply/settings/principals');
-  await expect(page.getByText('Left to each.')).toBeVisible();
+  await expect(page.getByText('Left to each.', { exact: true })).toBeVisible();
   await whileServeIsStopped(async () => {
     await page.getByRole('button', { name: 'Require of everyone' }).click();
-    await expect(page.getByRole('alert')).not.toBeEmpty();
-    await expect(page.getByText('Left to each.')).toBeVisible();
+    await expect(toasts(page)).toContainText('Could not require a second factor');
+    await expect(page.getByText('Left to each.', { exact: true })).toBeVisible();
     await expectAccessible(page, 'Principals, a switch refused');
   });
 });

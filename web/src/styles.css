@@ -274,6 +274,40 @@
   text-wrap: balance;
 }
 
+/* What a toast says of a change, in the colours of its state. Sonner brings its own dark palette,
+ * which the frame leaves unasked: these tokens turn dark themselves. */
+:root {
+  --brn-sonner-font-family: var(--font-sans);
+  --brn-sonner-toast-success-background: var(--compliant-surface);
+  --brn-sonner-toast-success-border: var(--compliant-border);
+  --brn-sonner-toast-success-color: var(--compliant);
+  --brn-sonner-toast-error-background: var(--refused-surface);
+  --brn-sonner-toast-error-border: var(--refused-border);
+  --brn-sonner-toast-error-color: var(--refused);
+  --brn-sonner-toast-close-button-start: auto;
+  --brn-sonner-toast-close-button-end: 0;
+  --brn-sonner-toast-close-button-transform: translate(35%, -35%);
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
+  flex-wrap: wrap;
+  font-size: 0.875rem;
+}
+
+/* leaves the action a line of its own */
+[data-sonner-toaster] [data-sonner-toast] [data-content] {
+  flex-basis: calc(100% - 2rem);
+}
+
+[data-sonner-toaster] [data-sonner-toast] [data-content] ~ button {
+  margin-left: 1.5rem;
+}
+
+[data-sonner-toaster] [data-sonner-toast] [data-close-button] {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
 [data-slot='tabs-trigger'] {
   color: var(--foreground);
 }

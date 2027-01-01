@@ -5,6 +5,7 @@ import { provideRouter } from '@angular/router';
 import { Clipboard } from '@angular/cdk/clipboard';
 import { ApiHome } from '@core/api-home/api-home';
 import { Policies } from './policies';
+import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
 
 const POLICY = { method: 'GET', href: '/api/policy' };
 const PREVIEW = { method: 'POST', href: '/api/policy-previews' };
@@ -69,6 +70,8 @@ const OK = { status: 200, statusText: 'OK' };
 describe('Policies', () => {
   let server: HttpTestingController;
 
+  beforeEach(() => dismissToasts());
+
   beforeEach(async () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
@@ -112,14 +115,6 @@ describe('Policies', () => {
     return Array.from(document.querySelectorAll('button')).find(
       (candidate) => candidate.textContent?.trim() === name,
     );
-  }
-
-  /** What the page announces of a save: its status beside the version in force. */
-  function status(fixture: ComponentFixture<Policies>): string {
-    const header = (fixture.nativeElement as HTMLElement).querySelector('header');
-    return (header?.querySelector('[role="status"]')?.textContent ?? '')
-      .replace(/\s+/g, ' ')
-      .trim();
   }
 
   function dialog(): string {
@@ -335,7 +330,6 @@ describe('Policies', () => {
 
   it('announces once that the policy is saved, with the version now in force', async () => {
     const fixture = await opened();
-    expect(status(fixture)).toBe('');
     await drafted(fixture);
 
     button('Save policy')?.click();
@@ -348,7 +342,7 @@ describe('Policies', () => {
       .flush(policy({ version: 4, rules: [SIGNED], text: DRAFT }), OK);
     await settled(fixture);
 
-    expect(status(fixture)).toBe('Policy saved: version 4 in force.');
+    expect(toasted()).toEqual(['success: Policy saved: version 4 in force.']);
   });
 
   it('says once that a draft changing nothing leaves the version in force, with focus on Save…', async () => {
@@ -361,7 +355,7 @@ describe('Policies', () => {
     server.expectOne({ method: 'GET', url: POLICY.href }).flush(policy(), OK);
     await settled(fixture);
 
-    expect(status(fixture)).toBe('Nothing to save: version 3 stays in force.');
+    expect(toasted()).toEqual(['success: Nothing to save: version 3 stays in force.']);
     expect(document.activeElement?.textContent?.trim()).toBe('Save…');
   });
 
@@ -395,25 +389,7 @@ describe('Policies', () => {
       .flush(null, { status: 502, statusText: 'Bad Gateway' });
     await settled(fixture);
 
-    expect(status(fixture)).toBe('Policy saved.');
-  });
-
-  it('says nothing of a save once another draft is asked about', async () => {
-    const fixture = await opened();
-    await drafted(fixture);
-    button('Save policy')?.click();
-    server
-      .expectOne({ method: 'PUT', url: SAVE.href })
-      .flush(null, { status: 204, statusText: 'No Content' });
-    await settled(fixture);
-    server
-      .expectOne({ method: 'GET', url: POLICY.href })
-      .flush(policy({ version: 4, rules: [SIGNED], text: DRAFT }), OK);
-    await settled(fixture);
-
-    await drafted(fixture);
-
-    expect(status(fixture)).toBe('');
+    expect(toasted()).toEqual(['success: Policy saved.']);
   });
 
   it('says so when the policy changed since the draft was read', async () => {

@@ -10,6 +10,7 @@ import {
   whileAWaiverIsInForce,
   whileServeIsStopped,
 } from './scenario';
+import { toasts } from '../toasts';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 /** A repository the operator may waive in. */
@@ -175,7 +176,7 @@ test('an expiry the server refuses at Grant is said by its field, with no code',
   await expectAccessible(page, 'Waivers, a grant refused');
 });
 
-test('revoking a waiver another tab already revoked is refused in its row', async ({ page }) => {
+test('revoking a waiver another tab already revoked is refused over the page', async ({ page }) => {
   await signedIn(page);
   const id = await granted(page, 30);
   await page.goto('/supply/waivers');
@@ -183,7 +184,8 @@ test('revoking a waiver another tab already revoked is refused in its row', asyn
   await expect(row.getByRole('button', { name: /^Revoke/ })).toBeVisible();
   await page.request.delete(`/api/waivers/${id}`, { headers: SAME_ORIGIN });
   await row.getByRole('button', { name: /^Revoke/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Revoke waiver' }).click();
 
-  await expect(row.getByRole('alert')).not.toBeEmpty();
+  await expect(toasts(page)).toContainText(`Could not revoke the waiver of ${ADVISORY}.`);
   await expectAccessible(page, 'Waivers, a revocation refused');
 });

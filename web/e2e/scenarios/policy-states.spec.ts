@@ -10,6 +10,7 @@ import {
   whileServeIsStopped,
   whileWorkIsStopped,
 } from './scenario';
+import { toasts } from '../toasts';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const REPOSITORY = 'scenarios/drafted';
@@ -277,8 +278,6 @@ test('a draft that only adds a comment says comments are not kept, and that noth
   await preview.getByRole('button', { name: 'Save policy' }).click();
 
   await expect(page.getByRole('button', { name: 'Save…' })).toBeFocused();
-  await expect(page.getByRole('status').filter({ hasText: /\S/ })).toHaveText(
-    `Nothing to save: version ${version} stays in force.`,
-  );
+  await expect(toasts(page)).toHaveText(`Nothing to save: version ${version} stays in force.`);
   expect((await inForce(page)).etag).toBe(etag);
 });

@@ -1,19 +1,19 @@
 import {
-  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  inject,
   input,
   signal,
   viewChild,
 } from '@angular/core';
 import { components } from '@contract';
+import { Change } from '@core/fresh-proof/fresh-proof';
+import { Toasts } from '@core/toasts/toasts';
 import { Confirmation } from '@shared/confirmation';
-import { Refusal } from '@shared/refusal';
 import { Sign } from '@shared/sign';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 
-type Problem = components['schemas']['Problem'];
 type TokenView = components['schemas']['TokenView'];
 
 /** How soon before its expiry a live token is marked as about to expire. */
@@ -22,7 +22,7 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
 /** A token: live with its revocation, or revoked and kept for audit. */
 @Component({
   selector: 'vb-token-row',
-  imports: [Confirmation, HlmButtonImports, Refusal, Sign],
+  imports: [Confirmation, HlmButtonImports, Sign],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-2 py-3">
@@ -69,9 +69,6 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
           />
         }
       </div>
-      @if (refusal(); as refusal) {
-        <vb-refusal [problem]="refusal" />
-      }
     </div>
   `,
 })
@@ -79,24 +76,12 @@ export class TokenRow {
   public readonly token = input.required<TokenView>();
   /** What it reaches when nothing narrows it, in words. */
   public readonly unnarrowed = input.required<string>();
-  /** Revokes it, answering why when that is refused. */
-  public readonly revoking = input.required<(token: TokenView) => Promise<Problem | undefined>>();
+  public readonly revoking =
+    input.required<(token: TokenView) => Promise<Change<unknown> | undefined>>();
 
-  protected readonly refusal = signal<Problem | undefined>(undefined);
+  private readonly toasts = inject(Toasts);
   protected readonly isAskingToRevoke = signal(false);
   private readonly state = viewChild.required<ElementRef<HTMLElement>>('state');
-  /** Whether this row revoked its token and keeps focus until the row says so. */
-  private isRevoking = false;
-
-  constructor() {
-    afterRenderEffect(() => {
-      const isRevoked = Boolean(this.token().revokedAt);
-      if (isRevoked && this.isRevoking) {
-        this.isRevoking = false;
-        this.state().nativeElement.focus();
-      }
-    });
-  }
 
   protected hasExpired(): boolean {
     return this.timeLeft() <= 0;
@@ -139,13 +124,17 @@ export class TokenRow {
       .join(', ');
   }
 
+  /** Revokes the token, then moves focus to the row's word that it is, as Revoke… leaves. */
   protected async revoke() {
     this.isAskingToRevoke.set(false);
-    this.isRevoking = true;
-    const refusal = await this.revoking()(this.token());
-    if (refusal) {
-      this.isRevoking = false;
-    }
-    this.refusal.set(refusal);
+    const { name } = this.token();
+    this.toasts.settle(
+      await this.revoking()(this.token()),
+      {
+        done: $localize`:@@token.revoked:The token ${name}:name: is revoked.`,
+        refused: $localize`:@@token.not-revoked:Could not revoke the token ${name}:name:.`,
+      },
+      () => this.state().nativeElement.focus(),
+    );
   }
 }

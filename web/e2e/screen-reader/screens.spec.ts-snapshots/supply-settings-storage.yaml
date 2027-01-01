@@ -61,3 +61,4 @@
     - term: Bypasses
     - definition: <n> reads served around a cache error
     - paragraph: "How full the cache is is not shown: a full cache is a healthy one."
+- region "Notifications alt+T"

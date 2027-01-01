@@ -1,8 +1,16 @@
 import { components } from '@contract';
+import { Outcome } from '@core/toasts/toasts';
 
 type HeldAccessView = components['schemas']['HeldAccessView'];
 type GrantedView = components['schemas']['GrantedView'];
 type ScopeAction = components['schemas']['ScopeAction'];
+
+/** What is asked before a change is made: the question, what it ends, and the change itself. */
+interface Question {
+  readonly question: string;
+  readonly consequence: string;
+  readonly action: string;
+}
 
 /** Whether sign-up is open, in words. */
 export function signUpSaid(isOpen: boolean): string {
@@ -16,6 +24,19 @@ export function signUpSwitchSaid(isOpen: boolean): string {
   return isOpen
     ? $localize`:@@sign-up.close:Close sign-up`
     : $localize`:@@sign-up.open-it:Open sign-up`;
+}
+
+/** What came of opening or closing sign-up. */
+export function signUpOutcome(isOpen: boolean): Outcome {
+  return isOpen
+    ? {
+        done: $localize`:@@sign-up.opened:Sign-up is now open.`,
+        refused: $localize`:@@sign-up.not-opened:Could not open sign-up.`,
+      }
+    : {
+        done: $localize`:@@sign-up.has-closed:Sign-up is now closed.`,
+        refused: $localize`:@@sign-up.not-closed:Could not close sign-up.`,
+      };
 }
 
 /** Whether a second factor is required of everyone, in words. */
@@ -32,6 +53,19 @@ export function policyChangeSaid(isRequired: boolean): string {
     : $localize`:@@second-factor-policy.require:Require of everyone`;
 }
 
+/** What came of changing the second-factor policy. */
+export function policyOutcome(isRequired: boolean): Outcome {
+  return isRequired
+    ? {
+        done: $localize`:@@second-factor-policy.now-required:A second factor is now required of everyone.`,
+        refused: $localize`:@@second-factor-policy.not-required:Could not require a second factor of everyone.`,
+      }
+    : {
+        done: $localize`:@@second-factor-policy.now-left:Second factors are now left to each.`,
+        refused: $localize`:@@second-factor-policy.not-left:Could not leave second factors to each.`,
+      };
+}
+
 /** What kind of principal one is, in words. */
 export function principalKindSaid(kind: string): string {
   return kind === 'service'
@@ -40,11 +74,22 @@ export function principalKindSaid(kind: string): string {
 }
 
 export function withdrawSaid(name: string): string {
-  return $localize`:@@invitation.withdraw:Withdraw the invitation for ${name}:name:`;
+  return $localize`:@@invitation.withdraw:Withdraw the invitation for ${name}:name:…`;
 }
 
-export function withdrawnSaid(name: string): string {
-  return $localize`:@@invitation.withdrawn:${name}:name:’s invitation is withdrawn.`;
+export function invitationWithdrawalQuestion(name: string): Question {
+  return {
+    question: $localize`:@@invitation.withdraw-question:Withdraw ${name}:name:’s invitation?`,
+    consequence: $localize`:@@invitation.withdraw-consequence:Its link stops working now. To let them join later, invite them again.`,
+    action: $localize`:@@invitation.withdraw-action:Withdraw invitation`,
+  };
+}
+
+export function invitationWithdrawalOutcome(name: string): Outcome {
+  return {
+    done: $localize`:@@invitation.withdrawn:${name}:name:’s invitation is withdrawn.`,
+    refused: $localize`:@@invitation.not-withdrawn:Could not withdraw ${name}:name:’s invitation.`,
+  };
 }
 
 export function approveSaid(name: string): string {
@@ -52,11 +97,22 @@ export function approveSaid(name: string): string {
 }
 
 export function declineSaid(name: string): string {
-  return $localize`:@@sign-up-request.decline:Decline ${name}:name:`;
+  return $localize`:@@sign-up-request.decline:Decline ${name}:name:…`;
 }
 
-export function declinedSaid(name: string): string {
-  return $localize`:@@sign-up-request.declined:${name}:name:’s request is declined.`;
+export function decliningQuestion(name: string): Question {
+  return {
+    question: $localize`:@@sign-up-request.decline-question:Decline ${name}:name:’s request?`,
+    consequence: $localize`:@@sign-up-request.decline-consequence:Their request is deleted, with the password they chose. They can ask again while sign-up is open.`,
+    action: $localize`:@@sign-up-request.decline-action:Decline request`,
+  };
+}
+
+export function decliningOutcome(name: string): Outcome {
+  return {
+    done: $localize`:@@sign-up-request.declined:${name}:name:’s request is declined.`,
+    refused: $localize`:@@sign-up-request.not-declined:Could not decline ${name}:name:’s request.`,
+  };
 }
 
 export function resetFactorsSaid(name: string): string {
@@ -66,6 +122,13 @@ export function resetFactorsSaid(name: string): string {
 /** What is asked before a person's second factors are reset. */
 export function resetFactorsQuestion(name: string): string {
   return $localize`:@@principal.reset-factors-question:Reset ${name}:name:’s second factors?`;
+}
+
+export function factorsResetOutcome(name: string): Outcome {
+  return {
+    done: $localize`:@@principal.factors-reset:The second factors of ${name}:name: are reset.`,
+    refused: $localize`:@@principal.factors-not-reset:Could not reset ${name}:name:’s second factors.`,
+  };
 }
 
 export function invitationLinkSaid(name: string): string {
@@ -82,11 +145,26 @@ export function issueResetLinkSaid(name: string): string {
 }
 
 export function withdrawResetLinkSaid(name: string): string {
-  return $localize`:@@password-reset.withdraw:Withdraw the reset link for ${name}:name:`;
+  return $localize`:@@password-reset.withdraw:Withdraw the reset link for ${name}:name:…`;
 }
 
-export function resetLinkWithdrawnSaid(name: string): string {
-  return $localize`:@@password-reset.withdrawn:${name}:name:’s reset link is withdrawn.`;
+export function resetLinkWithdrawalQuestion(name: string): Question {
+  return {
+    question: $localize`:@@password-reset.withdraw-question:Withdraw ${name}:name:’s reset link?`,
+    consequence: $localize`:@@password-reset.withdraw-consequence:It stops working now. If they still need a new password, issue them another link.`,
+    action: $localize`:@@password-reset.withdraw-action:Withdraw reset link`,
+  };
+}
+
+export function resetLinkWithdrawalOutcome(name: string): Outcome {
+  return {
+    done: $localize`:@@password-reset.withdrawn:${name}:name:’s reset link is withdrawn.`,
+    refused: $localize`:@@password-reset.not-withdrawn:Could not withdraw ${name}:name:’s reset link.`,
+  };
+}
+
+export function resetLinkNotIssuedSaid(name: string): string {
+  return $localize`:@@password-reset.not-issued:Could not issue a password reset link for ${name}:name:.`;
 }
 
 export function resetLinkSaid(name: string): string {
@@ -171,11 +249,17 @@ export function restoringSaid(signsInWithAPassword: boolean): string {
     : $localize`:@@access.restore-provider:They sign in again through your identity provider. Their API tokens stay revoked.`;
 }
 
-/** What became of a person's access. */
-export function accessChangedSaid(name: string, hasEnded: boolean): string {
-  return hasEnded
-    ? $localize`:@@access.has-ended:${name}:name:’s access has ended.`
-    : $localize`:@@access.is-restored:${name}:name:’s access is restored.`;
+/** What came of ending a person's access, or of restoring one that `hadEnded`. */
+export function accessOutcome(name: string, hadEnded: boolean): Outcome {
+  return hadEnded
+    ? {
+        done: $localize`:@@access.is-restored:${name}:name:’s access is restored.`,
+        refused: $localize`:@@access.not-restored:Could not restore ${name}:name:’s access.`,
+      }
+    : {
+        done: $localize`:@@access.has-ended:${name}:name:’s access has ended.`,
+        refused: $localize`:@@access.not-ended:Could not end ${name}:name:’s access.`,
+      };
 }
 
 const actionWords: Record<ScopeAction, () => string> = {
@@ -214,9 +298,12 @@ export function approvingGivesSaid(name: string, named: GrantedView[]): string {
   return $localize`:@@sign-up-request.gives:Approving gives ${name}:name: ${granted}:granted:.`;
 }
 
-/** That a request is approved, and whether the declaration grants its name anything. */
-export function approvedSaid(name: string, isGranted: boolean): string {
-  return isGranted
-    ? $localize`:@@sign-up-request.approved-granted:${name}:name: is approved, with what the repositories’ declaration grants them.`
-    : $localize`:@@sign-up-request.approved:${name}:name: is approved.`;
+/** What came of approving a request, and whether the declaration grants its name anything. */
+export function approvalOutcome(name: string, isGranted: boolean): Outcome {
+  return {
+    done: isGranted
+      ? $localize`:@@sign-up-request.approved-granted:${name}:name: is approved, with what the repositories’ declaration grants them.`
+      : $localize`:@@sign-up-request.approved:${name}:name: is approved.`,
+    refused: $localize`:@@sign-up-request.not-approved:Could not approve ${name}:name:.`,
+  };
 }

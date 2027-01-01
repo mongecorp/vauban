@@ -75,4 +75,4 @@
     - list:
       - listitem: "known-composition — composition_quality, refuses_partial: false"
       - listitem: "no-critical — severity_threshold, minimum: critical"
-  - status
+- region "Notifications alt+T"

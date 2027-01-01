@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { expect, Page, test } from '@playwright/test';
 import { Pulled, pulledManifest, pushedImage } from '../fixtures/registry';
 import { heardThrough } from './heard';
+import { toasts } from '../toasts';
 
 const PRINCIPAL = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 /** The CVE tests/e2e/advisories gives the journeys, the record behind it, and its package. */
@@ -131,6 +132,6 @@ test('Jordan is told why a pull was refused, and that the waiver was granted', a
   await heardAsRecorded(page, 'jordan-2-waiver-reviewed');
 
   await page.getByRole('button', { name: 'Grant waiver' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Waiver granted.' })).toBeVisible();
+  await expect(toasts(page).filter({ hasText: 'Waiver granted.' })).toBeVisible();
   await heardAsRecorded(page, 'jordan-3-waiver-granted');
 });
