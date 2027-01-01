@@ -1,10 +1,10 @@
 {{- if .Values.networkPolicy.enabled }}
 {{- $np := .Values.networkPolicy }}
+---
 # Who may reach Vauban's pods, and what they may reach. Ingress is confined to the edge and the
 # scraper; egress always allows DNS, and otherwise the peers `networkPolicy.egress` names, or every
 # destination when it names none (the database, store, collector, proxy and upstreams are reached by
 # hostname, which a NetworkPolicy cannot match).
----
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
