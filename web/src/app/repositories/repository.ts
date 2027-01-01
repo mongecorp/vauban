@@ -159,7 +159,7 @@ const QUOTA_WARNING_SHARE = 0.9;
         @if (settings.inheritedRules(); as rules) {
           <section aria-labelledby="inherited-rules" class="flex flex-col gap-2">
             <h2 id="inherited-rules" class="section-title" i18n>Policy rules inherited</h2>
-            <ul class="ruled divide-y border-b text-sm *:py-2.5">
+            <ul class="ruled item-list divide-y border-b text-sm">
               @for (rule of rules; track rule.id) {
                 <li>{{ described(rule) }}</li>
               } @empty {
@@ -172,7 +172,7 @@ const QUOTA_WARNING_SHARE = 0.9;
           <section aria-labelledby="resolution-order" class="flex flex-col gap-2">
             <h2 id="resolution-order" class="section-title" i18n>Resolution order</h2>
             @if (repository.resolutionOrder.length > 0) {
-              <ol class="ruled list-inside list-decimal divide-y border-b text-sm *:py-2.5">
+              <ol class="ruled list-inside list-decimal item-list divide-y border-b text-sm">
                 @for (member of repository.resolutionOrder; track member) {
                   <li>{{ member }}</li>
                 }

@@ -188,6 +188,18 @@
     no-repeat;
 }
 
+/* items each as tall as two lines of text, and centred in it */
+@utility item-list {
+  & > li {
+    min-height: 4rem;
+    padding-block: 0.5rem;
+    align-content: center;
+  }
+  & > li.flex-col {
+    justify-content: center;
+  }
+}
+
 /* beside what was refused */
 @utility refusal-rule {
   border-left: 3px solid var(--refused);

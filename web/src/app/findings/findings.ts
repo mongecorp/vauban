@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, LOCALE_ID, OnInit } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { signCheck, signDash } from '@shared/signs';
@@ -21,6 +22,7 @@ import { Page } from '@shared/page';
 @Component({
   selector: 'vb-findings',
   imports: [
+    NgTemplateOutlet,
     Page,
     AffectedArtefacts,
     DegradedBanners,
@@ -98,7 +100,7 @@ import { Page } from '@shared/page';
             aria-labelledby="findings"
             tabindex="0"
           >
-            <table vbTable class="min-w-220">
+            <table vbTable class="min-w-232">
               <thead vbTableHead>
                 <tr>
                   <th vbHeaderCell scope="col" i18n>Advisory</th>
@@ -111,8 +113,8 @@ import { Page } from '@shared/page';
               </thead>
               <tbody vbTableBody>
                 @for (row of advisories; track row.feed + row.advisory) {
-                  <tr class="align-top">
-                    <th scope="row" class="border-b py-3 pr-4 align-top font-normal">
+                  <tr>
+                    <th vbCell scope="row">
                       @if (row.links.affected) {
                         <button
                           type="button"
@@ -120,30 +122,17 @@ import { Page } from '@shared/page';
                           [attr.aria-expanded]="register.isExpanded(row)"
                           (click)="register.toggle(row)"
                         >
-                          <span class="font-medium">{{ row.advisory }}</span>
-                          <span class="text-muted-foreground block text-xs"> {{ row.feed }}</span>
+                          <ng-container
+                            *ngTemplateOutlet="advisoryOf; context: { $implicit: row }"
+                          />
                         </button>
                       } @else {
-                        <span class="font-medium">{{ row.advisory }}</span>
-                        <span class="text-muted-foreground block text-xs"> {{ row.feed }}</span>
+                        <ng-container *ngTemplateOutlet="advisoryOf; context: { $implicit: row }" />
                       }
                       @if (!row.isFeedSynced) {
                         <span class="text-muted-foreground block text-xs">{{
                           noLongerSyncedSaid(row.feed)
                         }}</span>
-                      }
-                      @if (row.firstFoundIn && row.firstFoundIn === register.advisorySet()) {
-                        <span class="mt-1 block w-fit rounded border px-1.5 text-xs" i18n>
-                          New in advisory set {{ row.firstFoundIn }}
-                        </span>
-                      } @else if (row.firstFoundIn) {
-                        <span class="text-muted-foreground block text-xs" i18n>
-                          First found in advisory set {{ row.firstFoundIn }}
-                        </span>
-                      } @else {
-                        <span class="text-muted-foreground block text-xs" i18n>
-                          First found in an advisory set not recorded
-                        </span>
                       }
                     </th>
                     <td vbCell>
@@ -191,6 +180,24 @@ import { Page } from '@shared/page';
                 }
               </tbody>
             </table>
+            <ng-template #advisoryOf let-row>
+              <span class="font-medium">{{ row.advisory }}</span>
+              <span class="text-muted-foreground block text-xs">
+                {{ row.feed }}
+                @if (row.firstFoundIn && row.firstFoundIn === register.advisorySet()) {
+                  <span class="text-foreground ml-1 inline-block rounded border px-1.5" i18n
+                    >New in advisory set {{ row.firstFoundIn }}</span
+                  >
+                } @else if (row.firstFoundIn) {
+                  ·
+                  <ng-container i18n
+                    >First found in advisory set {{ row.firstFoundIn }}</ng-container
+                  >
+                } @else {
+                  · <ng-container i18n>First found in an advisory set not recorded</ng-container>
+                }
+              </span>
+            </ng-template>
           </div>
           <vb-findings-total [total]="register.total()" />
           @if (register.refusal(); as refusal) {

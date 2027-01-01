@@ -29,9 +29,9 @@ type IndexedImageView = components['schemas']['IndexedImageView'];
         </p>
       }
       @if (images().length > 0) {
-        <ul class="flex flex-col ruled divide-y border-b">
+        <ul class="flex flex-col ruled item-list divide-y border-b">
           @for (image of images(); track $index) {
-            <li class="flex flex-col gap-1 py-3 text-sm">
+            <li class="flex flex-col gap-1 text-sm">
               <div class="flex flex-wrap items-center gap-2">
                 @if (image.platform; as platform) {
                   <span class="font-medium">{{ platform }}</span>

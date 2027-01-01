@@ -135,21 +135,21 @@ describe('Findings', () => {
 
     expect(rows().map((row) => row[0])).toEqual([
       'CVE-NEW osv New in advisory set 42',
-      'CVE-KNOWN osv First found in advisory set 12',
+      'CVE-KNOWN osv · First found in advisory set 12',
     ]);
   });
 
   it('says the first set is not recorded for an advisory found before Vauban kept it', async () => {
     await opened(page({ advisories: [advisory('CVE-OLD', { firstFoundIn: undefined })] }));
 
-    expect(rows()[0][0]).toBe('CVE-OLD osv First found in an advisory set not recorded');
+    expect(rows()[0][0]).toBe('CVE-OLD osv · First found in an advisory set not recorded');
   });
 
   it('says severity, the counts and whether a fix is published in words', async () => {
     await opened();
 
     expect(rows()[0]).toEqual([
-      'CVE-2025-9902 osv First found in advisory set 12',
+      'CVE-2025-9902 osv · First found in advisory set 12',
       'High',
       '892',
       '34',

@@ -26,7 +26,7 @@ type WaiverView = components['schemas']['WaiverView'];
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <tr [class.[&>*]:border-b-0]="isExpanded()">
-      <th vbItemCell scope="row">
+      <th vbCell scope="row">
         <button
           type="button"
           class="block text-left underline-offset-4 hover:underline"
@@ -39,13 +39,13 @@ type WaiverView = components['schemas']['WaiverView'];
           waiver().repository ?? noLongerDeclared
         }}</span>
       </th>
-      <td vbItemCell>
+      <td vbCell>
         <span class="line-clamp-2 wrap-anywhere">{{ covers(waiver().scope, true) }}</span>
       </td>
-      <td vbItemCell>
+      <td vbCell>
         <span class="line-clamp-2 wrap-anywhere">{{ waiver().justification }}</span>
       </td>
-      <td vbItemCell class="tabular-nums">
+      <td vbCell class="tabular-nums">
         {{ standing() }}
         @if (waiver().standing === 'expiring') {
           <span class="flex items-center gap-1 text-xs"
@@ -55,7 +55,7 @@ type WaiverView = components['schemas']['WaiverView'];
           >
         }
       </td>
-      <td vbItemCell class="pr-0! text-right">
+      <td vbCell class="pr-0! text-right">
         @if (waiver().revoke) {
           <button
             #revokeButton

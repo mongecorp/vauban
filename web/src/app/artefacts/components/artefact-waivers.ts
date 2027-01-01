@@ -9,10 +9,10 @@ type RepositoryWaiversView = components['schemas']['RepositoryWaiversView'];
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (granted().length > 0) {
-      <ul class="flex flex-col divide-y border-b">
+      <ul class="flex flex-col item-list divide-y border-b">
         @for (repository of repositories(); track repository.repository) {
           @for (waiver of repository.waivers; track waiver.id) {
-            <li class="flex flex-col gap-1 py-3 text-sm">
+            <li class="flex flex-col gap-1 text-sm">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-medium">{{ repository.repository }}</span>
                 <span>{{ waiver.advisory }}</span>

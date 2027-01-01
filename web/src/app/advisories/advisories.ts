@@ -110,16 +110,18 @@ import { KnownAdvisories } from './known-advisories';
               <tbody vbTableBody>
                 @for (row of advisories; track row.feed + row.advisory) {
                   <tr>
-                    <th scope="row" class="border-b py-3 pr-4 align-top font-normal">
+                    <th vbCell scope="row">
                       <a
                         class="font-medium break-words underline"
                         [routerLink]="['/affected', row.advisory]"
                         >{{ row.advisory }}</a
                       >
-                      @if (row.cve) {
-                        <span class="block text-xs">{{ row.cve }}</span>
-                      }
-                      <span class="text-muted-foreground block text-xs">{{ row.feed }}</span>
+                      <span class="text-muted-foreground block text-xs">
+                        @if (row.cve) {
+                          {{ row.cve }} ·
+                        }
+                        {{ row.feed }}
+                      </span>
                       @if (!row.isFeedSynced) {
                         <span class="text-muted-foreground block text-xs">{{
                           noLongerSyncedSaid(row.feed)
@@ -127,20 +129,22 @@ import { KnownAdvisories } from './known-advisories';
                       }
                     </th>
                     <td vbCell>
-                      @if (row.isWithdrawn) {
-                        <span class="mb-1 block w-fit rounded border px-1.5 text-xs" i18n
-                          >Withdrawn by its feed</span
-                        >
-                      } @else if (row.isNoLongerListed) {
-                        <span class="mb-1 block w-fit rounded border px-1.5 text-xs" i18n
-                          >No longer listed by its feed</span
-                        >
-                      }
-                      @if (row.summary) {
-                        <span class="line-clamp-3 break-words">{{ row.summary }}</span>
-                      } @else {
-                        <span class="text-muted-foreground" i18n>No summary stated</span>
-                      }
+                      <span class="line-clamp-2 break-words">
+                        @if (row.isWithdrawn) {
+                          <span class="mr-1 rounded border px-1.5 text-xs" i18n
+                            >Withdrawn by its feed</span
+                          >
+                        } @else if (row.isNoLongerListed) {
+                          <span class="mr-1 rounded border px-1.5 text-xs" i18n
+                            >No longer listed by its feed</span
+                          >
+                        }
+                        @if (row.summary) {
+                          {{ row.summary }}
+                        } @else {
+                          <span class="text-muted-foreground" i18n>No summary stated</span>
+                        }
+                      </span>
                     </td>
                     <td vbCell>
                       @if (row.severity) {
