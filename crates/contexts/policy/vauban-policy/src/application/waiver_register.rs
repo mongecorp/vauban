@@ -1,12 +1,15 @@
 use std::collections::HashSet;
 
+use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_identity_contract::Caller;
 use vauban_intel::contract::{AdvisoryRecords, ArtefactFindings, NamedRecord};
 
-use super::port::{RepositoryNames, WaiverAccess, WaiverRegister};
+use super::port::{
+    RepositoryNames, WaiverAccess, WaiverCounts, WaiverListing, WaiverPlace, WaiverRegister,
+};
 use super::waivers::named_advisories;
-use crate::domain::{InvalidWaiver, RegisteredWaiver, WaiverScope, reach_of};
+use crate::domain::{InvalidWaiver, RegisteredWaiver, WaiverEnd, WaiverScope, reach_of};
 
 /// A registered waiver as its caller may see it: the repository it was granted in, by name, and
 /// whether the caller may take it back.
@@ -36,16 +39,66 @@ fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> Registe
     RegisterError::Unavailable(Box::new(error))
 }
 
-/// Every registered waiver on an authority the caller may read; the others leave no trace.
+/// How many waivers a page of the register holds.
+pub const WAIVERS_PAGE: i64 = 50;
+
+/// A page of the waivers a caller may read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaiverPage {
+    pub waivers: Vec<VisibleWaiver>,
+    /// Where the next page begins; none on the last.
+    pub next: Option<WaiverPlace>,
+    /// What the whole register holds for the caller, across every page.
+    pub counts: WaiverCounts,
+}
+
+/// A page of `listing` on the authorities the caller may read; the others leave no trace.
 pub async fn readable_waivers(
     register: &impl WaiverRegister,
     access: &impl WaiverAccess,
     names: &impl RepositoryNames,
     caller: &Caller,
-) -> Result<Vec<VisibleWaiver>, RegisterError> {
+    listing: WaiverListing,
+    now: OffsetDateTime,
+    after: Option<WaiverPlace>,
+) -> Result<WaiverPage, RegisterError> {
     let declared = names.declared().await.map_err(unavailable)?;
-    let registered = register.register().await.map_err(unavailable)?;
-    visible_among(access, &declared, caller, registered).await
+    let authorities = register.authorities().await.map_err(unavailable)?;
+    let readable = access
+        .readable_among(caller, &authorities)
+        .await
+        .map_err(unavailable)?;
+    let authorities: Vec<Uuid> = readable.iter().copied().collect();
+    let counts = register
+        .counts(&authorities, now)
+        .await
+        .map_err(unavailable)?;
+    let mut registered = register
+        .page(&authorities, listing, now, after, WAIVERS_PAGE + 1)
+        .await
+        .map_err(unavailable)?;
+    let next = if registered.len() as i64 > WAIVERS_PAGE {
+        registered.truncate(WAIVERS_PAGE as usize);
+        registered.last().map(|last| place_in(listing, last))
+    } else {
+        None
+    };
+    Ok(WaiverPage {
+        waivers: visible_among(access, &declared, caller, &readable, registered).await?,
+        next,
+        counts,
+    })
+}
+
+fn place_in(listing: WaiverListing, kept: &RegisteredWaiver) -> WaiverPlace {
+    let at = match (listing, kept.ended) {
+        (WaiverListing::Ended, Some(WaiverEnd::Revoked { at } | WaiverEnd::Lapsed { at })) => at,
+        _ => kept.waiver.expires_at,
+    };
+    WaiverPlace {
+        at,
+        id: kept.waiver.id,
+    }
 }
 
 /// The registered waiver `id`, if `caller` may read its repository.
@@ -60,22 +113,22 @@ pub async fn readable_waiver(
         return Ok(None);
     };
     let declared = names.declared().await.map_err(unavailable)?;
-    let visible = visible_among(access, &declared, caller, vec![registered]).await?;
+    let readable = access
+        .readable_among(caller, &[registered.waiver.authority])
+        .await
+        .map_err(unavailable)?;
+    let visible = visible_among(access, &declared, caller, &readable, vec![registered]).await?;
     Ok(visible.into_iter().next())
 }
 
-/// Those of `registered` the caller may read, each repository asked about once.
+/// Those of `registered` granted in `readable`, each repository asked about once.
 async fn visible_among(
     access: &impl WaiverAccess,
     declared: &[(Uuid, String)],
     caller: &Caller,
+    readable: &HashSet<Uuid>,
     registered: Vec<RegisteredWaiver>,
 ) -> Result<Vec<VisibleWaiver>, RegisterError> {
-    let authorities = distinct(registered.iter().map(|kept| kept.waiver.authority));
-    let readable = access
-        .readable_among(caller, &authorities)
-        .await
-        .map_err(unavailable)?;
     let in_force = distinct(
         registered
             .iter()

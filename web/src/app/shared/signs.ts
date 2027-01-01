@@ -9,3 +9,7 @@ export const signDash = sign('M3.5 8h9');
 export const signPending = sign('M2 8h2M7 8h2M12 8h2');
 export const signAttached = sign('M6 10 10 6M7 4.5 9.5 2 14 6.5 11.5 9M4.5 7 2 9.5 6.5 14 9 11.5');
 export const signKey = sign('M9 7l5-5M11.5 4.5l2 2M2.5 10.2l3-3 3.3 3.3-3 3z');
+export const signPlus = sign('M8 3v10M3 8h10');
+export const signRevoke = sign(
+  'M8 2.25a5.75 5.75 0 1 0 0 11.5a5.75 5.75 0 1 0 0-11.5M4.2 4.2l7.6 7.6',
+);

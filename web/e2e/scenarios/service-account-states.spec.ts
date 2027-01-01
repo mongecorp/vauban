@@ -15,6 +15,13 @@ const REPOSITORY = 'scenarios/automation';
 
 test.use({ refusals: ['403 POST /api/service-accounts', '409 POST /api/service-accounts'] });
 
+/** The account of that name, with its tokens. */
+function accountNamed(page: Page, name: string) {
+  return page
+    .getByRole('rowgroup')
+    .filter({ has: page.getByRole('rowheader', { name: new RegExp(`^${name}`) }) });
+}
+
 /** Opens Service accounts from Settings, as an administrator does. */
 async function opened(page: Page): Promise<void> {
   await page.goto('/login');
@@ -22,15 +29,16 @@ async function opened(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
   await page.goto('/settings');
   await page.getByRole('main').getByRole('link', { name: 'Service accounts' }).click();
-  await expect(page.getByRole('button', { name: 'Create service account' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create a service account' })).toBeVisible();
 }
 
 /** Creates a service account named for the scenario alone; answers its name. */
 async function created(page: Page): Promise<string> {
   const name = `ci-${Date.now()}`;
+  await page.getByRole('button', { name: 'Create a service account' }).click();
   await page.getByLabel('Name (required)').fill(name);
   await page.getByRole('button', { name: 'Create service account' }).click();
-  await expect(page.getByRole('region', { name })).toContainText('No token yet.');
+  await expect(accountNamed(page, name)).toContainText('No token yet.');
   return name;
 }
 
@@ -41,24 +49,24 @@ test('an administrator creates a service account, issues it a narrowed token sho
   const name = await created(page);
   applyDeclaration(`${REPOSITORY};read=${name};write=${name}`);
   await page.reload();
-  const account = page.getByRole('region', { name });
+  const account = accountNamed(page, name);
 
   await account.getByRole('button', { name: `Issue a token to ${name}` }).click();
-  await expect(account.getByLabel('Token name (required)')).toBeFocused();
-  await account.getByLabel('Token name (required)').fill('pipeline');
-  await account.getByLabel(`read on ${REPOSITORY}`).check();
+  await expect(page.getByLabel('Token name (required)')).toBeFocused();
+  await page.getByLabel('Token name (required)').fill('pipeline');
+  await page.getByLabel(`read on ${REPOSITORY}`).check();
   await expectAccessible(page, 'Service accounts, issuing a token');
-  await account.getByRole('button', { name: 'Issue token' }).click();
+  await page.getByRole('button', { name: 'Issue token' }).click();
 
   await expect(account.getByText(`${name} / pipeline — shown once, here, now`)).toBeFocused();
-  await expect(account.getByRole('listitem')).toContainText(`read on ${REPOSITORY}`);
+  await expect(account).toContainText(`read on ${REPOSITORY}`);
   await expectAccessible(page, 'Service accounts, a token shown once');
 
   await account.getByRole('button', { name: 'Revoke pipeline…' }).click();
   const asking = page.getByRole('dialog', { name: 'Revoke the token pipeline?' });
   await expectAccessible(page, 'Service accounts, asked before revoking a token');
   await asking.getByRole('button', { name: 'Revoke' }).click();
-  await expect(account.getByRole('listitem')).toContainText('kept for audit');
+  await expect(account).toContainText('kept for audit');
   await expect(toasts(page).filter({ hasText: 'The token pipeline is revoked.' })).toBeVisible();
 });
 
@@ -68,20 +76,21 @@ test('an account the access declaration lists is said to be, and to be out of us
   const name = `declared-${Date.now()}`;
   applyDeclaration(REPOSITORY, { 'service-accounts': { [name]: {} } });
   await opened(page);
-  const account = page.getByRole('region', { name });
-  await expect(account).toContainText('Listed by the access declaration.');
+  const account = accountNamed(page, name);
+  await expect(account).toContainText('in the access declaration');
   await expectAccessible(page, 'Service accounts, one declared');
 
   applyDeclaration(REPOSITORY, { 'service-accounts': {} });
   await page.reload();
 
-  await expect(account).toContainText('Out of use: the access declaration no longer lists it');
+  await expect(account).toContainText('The access declaration no longer lists it');
   await expect(account.getByRole('button')).toHaveCount(0);
   await expectAccessible(page, 'Service accounts, one out of use');
 });
 
 test('a service account’s name already held is refused beside the name', async ({ page }) => {
   await opened(page);
+  await page.getByRole('button', { name: 'Create a service account' }).click();
   await page.getByLabel('Name (required)').fill(OPERATOR);
   await page.getByRole('button', { name: 'Create service account' }).click();
 
@@ -96,6 +105,7 @@ test('creating a service account more than five minutes after signing in asks to
   await opened(page);
   letFiveMinutesPass(OPERATOR);
   const name = `ci-${Date.now()}`;
+  await page.getByRole('button', { name: 'Create a service account' }).click();
   await page.getByLabel('Name (required)').fill(name);
   await page.getByRole('button', { name: 'Create service account' }).click();
 

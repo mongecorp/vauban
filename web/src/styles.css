@@ -169,6 +169,13 @@
   font-style: italic;
 }
 
+/* the name of a table's column */
+@utility column-name {
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+
 /* a thick rule and a thin one, over a list or a table */
 @utility ruled {
   padding-top: 6px;

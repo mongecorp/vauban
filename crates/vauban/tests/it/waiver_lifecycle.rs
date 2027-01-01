@@ -10,7 +10,9 @@ use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditError, AuditEvent, Decision, Outcome, PrincipalId, Resource,
 };
 use vauban_intel::contract::{AdvisoryRecords, FindingsUnavailable, NamedRecord};
-use vauban_policy::application::port::{LapseWaivers, WaiverRegister, Waivers, WaiversError};
+use vauban_policy::application::port::{
+    LapseWaivers, WaiverCounts, WaiverListing, WaiverPlace, WaiverRegister, Waivers, WaiversError,
+};
 use vauban_policy::application::{
     WaiverError, WaiverLapsing, expiring_waivers, grant_waiver, lapse_waivers, revoke_waiver,
 };
@@ -128,15 +130,28 @@ impl Waivers for Register {
 }
 
 impl WaiverRegister for Register {
-    async fn register(&self) -> Result<Vec<RegisteredWaiver>, WaiversError> {
-        Ok(self.kept().into_iter().map(in_force).collect())
+    async fn authorities(&self) -> Result<Vec<Uuid>, WaiversError> {
+        unreachable!("no one lists the register here")
+    }
+    async fn page(
+        &self,
+        _: &[Uuid],
+        _: WaiverListing,
+        _: OffsetDateTime,
+        _: Option<WaiverPlace>,
+        _: i64,
+    ) -> Result<Vec<RegisteredWaiver>, WaiversError> {
+        unreachable!("no one lists the register here")
+    }
+    async fn counts(&self, _: &[Uuid], _: OffsetDateTime) -> Result<WaiverCounts, WaiversError> {
+        unreachable!("no one lists the register here")
     }
     async fn registered(&self, id: Uuid) -> Result<Option<RegisteredWaiver>, WaiversError> {
         Ok(self
-            .register()
-            .await?
+            .kept()
             .into_iter()
-            .find(|kept| kept.waiver.id == id))
+            .find(|waiver| waiver.id == id)
+            .map(in_force))
     }
 }
 

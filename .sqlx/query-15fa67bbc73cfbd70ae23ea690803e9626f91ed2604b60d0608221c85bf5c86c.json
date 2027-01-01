@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT authority FROM waiver",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "authority",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "waiver",
+            "name": "authority"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "15fa67bbc73cfbd70ae23ea690803e9626f91ed2604b60d0608221c85bf5c86c"
+}

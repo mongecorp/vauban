@@ -9,8 +9,8 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_policy::application::port::{
-    RepositoryNames, RepositoryNamesError, WaiverAccess, WaiverAccessError, WaiverRegister,
-    WaiversError,
+    RepositoryNames, RepositoryNamesError, WaiverAccess, WaiverAccessError, WaiverCounts,
+    WaiverListing, WaiverPlace, WaiverRegister, WaiversError,
 };
 use vauban_policy::application::readable_waivers;
 use vauban_policy::domain::{RegisteredWaiver, Waiver, WaiverRequest, WaiverScope};
@@ -33,17 +33,35 @@ struct Registered(Vec<RegisteredWaiver>);
 impl Registered {
     fn many(authorities: &[Uuid]) -> Self {
         Self(
-            authorities
-                .iter()
-                .flat_map(|authority| (0..WAIVERS_EACH).map(|_| in_force(*authority)))
+            (0..WAIVERS_EACH)
+                .flat_map(|_| authorities.iter().map(|authority| in_force(*authority)))
                 .collect(),
         )
     }
 }
 
 impl WaiverRegister for Registered {
-    async fn register(&self) -> Result<Vec<RegisteredWaiver>, WaiversError> {
-        Ok(self.0.clone())
+    async fn authorities(&self) -> Result<Vec<Uuid>, WaiversError> {
+        let authorities: HashSet<Uuid> = self.0.iter().map(|kept| kept.waiver.authority).collect();
+        Ok(authorities.into_iter().collect())
+    }
+
+    async fn page(
+        &self,
+        _: &[Uuid],
+        _: WaiverListing,
+        _: OffsetDateTime,
+        _: Option<WaiverPlace>,
+        limit: i64,
+    ) -> Result<Vec<RegisteredWaiver>, WaiversError> {
+        Ok(self.0.iter().take(limit as usize).cloned().collect())
+    }
+
+    async fn counts(&self, _: &[Uuid], _: OffsetDateTime) -> Result<WaiverCounts, WaiversError> {
+        Ok(WaiverCounts {
+            in_force: self.0.len() as i64,
+            ended: 0,
+        })
     }
 
     async fn registered(&self, id: Uuid) -> Result<Option<RegisteredWaiver>, WaiversError> {
@@ -129,6 +147,9 @@ async fn lists_the_register_asking_about_each_repository_once_and_together() {
         &access,
         &Undeclared,
         &caller,
+        WaiverListing::InForce,
+        NOW,
+        None,
     )
     .await
     .unwrap();
