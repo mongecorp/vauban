@@ -973,8 +973,9 @@ Egress always allows cluster DNS (name it in `networkPolicy.dns`). What each pod
 - the web interface reaches nothing.
 
 These destinations are named by hostname, which a NetworkPolicy cannot match, so egress is allowed to
-every destination unless `networkPolicy.egress` names the CIDRs and ports to confine it to — set it
-where your CNI resolves egress by address, or use your CNI's own hostname policy beside this one.
+every destination unless `networkPolicy.egress` confines it. Each entry there is a NetworkPolicy egress
+rule, with `to` (the peers) and optional `ports` — set them where your CNI resolves egress by address,
+or use your CNI's own hostname policy beside this one. Cluster DNS stays allowed either way.
 
 ## Configuring
 
