@@ -14,8 +14,9 @@ x-shell: &shell
   healthcheck: !override { disable: true }
   entrypoint: ["sh", "-euc"]
 
-# serve, work and the steps around them: the image named by VAUBAN_IMAGE, or one built from these
-# sources. Each reads its passwords and keys from the `secrets` volume before it starts.
+# serve, work and the steps around them: the image named by VAUBAN_IMAGE, a `-debug` one since each
+# starts in a shell, or one built from these sources. Each reads its passwords and keys from the
+# `secrets` volume before it starts.
 x-vauban: &vauban
   image: ${VAUBAN_IMAGE:-vauban:try}
   build: { context: ../.., target: debug }
@@ -40,8 +41,14 @@ x-vauban: &vauban
     VAUBAN_OCI_ENABLED: "true"
     # The account to sign in with.
     VAUBAN_BOOTSTRAP_PRINCIPAL: operator
-    # The repository Get started names.
-    VAUBAN_REPOSITORIES: released
+    # Images are pushed to staging and promoted into released, the repository Get started names. npm
+    # publishes to packages, and installs from npm: packages first, then the public registry.
+    VAUBAN_REPOSITORIES: >-
+      staging,
+      released;immutable,
+      packages;ecosystem=npm,
+      npmjs=registry.npmjs.org;ecosystem=npm,
+      npm=[packages+npmjs];ecosystem=npm
     # Who may do what, operator first: edit deploy/try/access.json, then
     # docker compose -f deploy/try/compose.yaml run --rm declare
     VAUBAN_ACCESS_FILE: /access.json

@@ -101,7 +101,7 @@ fixed, or accepted there with its reason and the `analysis` job run again.
 | `bare-check <image>` | a production image holds nothing to run but its own process: no shell, no package manager |
 | `web-check <image>` | a `vauban-web` image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin |
 | `scenarios <web-image> <backend-image> [playwright args]` | what a person does, on a fresh install behind an edge, signed in for real. After the run it prints what `serve` and `work` logged during each attempt that failed, with every setting's value masked |
-| `try-check <web-image> <backend-image>` | `deploy/try/compose.yaml`: it starts, is signed in to, and takes a push and a pull |
+| `try-check <web-image> <backend-image>` | `deploy/try/compose.yaml`: it starts, is signed in to, and takes a push, a promotion and a pull |
 
 | By hand or on a schedule | What it does |
 | --- | --- |

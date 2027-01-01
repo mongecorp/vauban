@@ -91,7 +91,7 @@ screen-reader *args:
 scenarios web_image backend_image *args:
     ./tests/scenarios/run.sh "{{ web_image }}" "{{ backend_image }}" {{ args }}
 
-# deploy/try/compose.yaml from the images given: it starts, is signed in to, and takes a push and a pull.
+# deploy/try/compose.yaml from the images given: it starts, is signed in to, and takes a push, a promotion and a pull.
 try-check web_image backend_image:
     ./tests/try/run.sh "{{ web_image }}" "{{ backend_image }}"
 
