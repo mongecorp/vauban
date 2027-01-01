@@ -119,15 +119,12 @@ export class OwnFactors {
     return undefined;
   }
 
-  async remove(factor: Factor, change: string): Promise<Problem | undefined> {
+  async remove(factor: Factor, change: string): Promise<Change<unknown>> {
     const removed = await this.change(factor.remove, change);
-    if ('problem' in removed) {
-      return removed.problem;
-    }
     if ('answer' in removed) {
       await this.load();
     }
-    return undefined;
+    return removed;
   }
 
   async issueRecoveryCodes(offered: Affordance): Promise<Change<IssuedRecoveryCodesView>> {

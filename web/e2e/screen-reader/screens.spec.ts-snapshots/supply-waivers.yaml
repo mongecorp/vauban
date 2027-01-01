@@ -48,7 +48,6 @@
 - main:
   - heading "Waivers" [level=1]
   - paragraph: The exceptions in force, those about to expire, and those that have ended.
-  - status
   - region "Expiring within <n> days":
     - heading "Expiring within <n> days" [level=2]
     - list:
@@ -59,7 +58,6 @@
       - listitem: No other waiver is in force.
   - region "Grant a waiver":
     - heading "Grant a waiver" [level=2]
-    - status
     - group:
       - text: Repository (required)
       - combobox "Repository (required)":
@@ -94,3 +92,4 @@
     - heading "Ended" [level=2]
     - list:
       - listitem: No waiver has ended.
+- region "Notifications alt+T"

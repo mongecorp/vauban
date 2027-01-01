@@ -66,3 +66,4 @@
     - heading "Feeds" [level=2]
     - list:
       - listitem: journeys, advisories as of <moment>
+- region "Notifications alt+T"

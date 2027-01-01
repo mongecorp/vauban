@@ -208,7 +208,7 @@ test.describe('enrolling', () => {
     const administrator = await administratorSignedIn(browser);
     await administrator.goto('/supply/settings/principals');
     await administrator.getByRole('button', { name: 'Require of everyone' }).click();
-    await expect(administrator.getByText('Required of everyone.')).toBeVisible();
+    await expect(administrator.getByText('Required of everyone.', { exact: true })).toBeVisible();
     try {
       await page.goto(await invitedBy(administrator, `remy-${Date.now()}`));
       await page.getByLabel('Choose a password (required)').fill(PASSWORD);
@@ -227,7 +227,7 @@ test.describe('enrolling', () => {
     } finally {
       await administrator.reload();
       await administrator.getByRole('button', { name: 'Leave to each' }).click();
-      await expect(administrator.getByText('Left to each.')).toBeVisible();
+      await expect(administrator.getByText('Left to each.', { exact: true })).toBeVisible();
       await administrator.context().close();
     }
   });

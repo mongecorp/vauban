@@ -56,7 +56,6 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
               </button>
             }
           </div>
-          <p role="status">{{ promotedSaid(target.repository) }}</p>
           <p role="status" [attr.title]="previews()[target.repository]?.image?.digest">
             {{ previewSaid(target.repository) }}
           </p>
@@ -78,20 +77,10 @@ export class ArtefactPromotion {
   public readonly explanation = input<string | null>();
   /** What policy said of each target previewed so far, by its repository. */
   public readonly previews = input.required<Readonly<Record<string, PromotionPreviewView>>>();
-  /** The tag each promotion made from here took, by its target. */
-  public readonly promoted = input<Readonly<Record<string, string>>>({});
   public readonly preview = output<PromotionTargetView>();
   public readonly promote = output<PromotionTargetView>();
 
   private readonly locale = inject(LOCALE_ID);
-
-  /** That a promotion into `repository` was made, and as what tag; nothing before it is. */
-  protected promotedSaid(repository: string): string {
-    const tag = this.promoted()[repository];
-    return tag
-      ? $localize`:@@promotion.made:Promoted into ${repository}:repository: as ${tag}:tag:.`
-      : '';
-  }
 
   protected previewInto(repository: string): string {
     return $localize`Preview promotion into ${repository}:repository:`;

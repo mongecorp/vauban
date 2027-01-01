@@ -58,3 +58,4 @@
     - text: ","
     - code: GHSA-<n>fh<n>-<n>p<n>-<n>v<n>j
     - text: ", or a feed’s own id."
+- region "Notifications alt+T"

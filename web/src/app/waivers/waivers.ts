@@ -1,16 +1,14 @@
 import {
-  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   ElementRef,
   inject,
-  Injector,
   OnInit,
-  signal,
   viewChild,
   viewChildren,
 } from '@angular/core';
 import { components } from '@contract';
+import { Toasts } from '@core/toasts/toasts';
 import { Drawing } from '@shared/drawing';
 import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
@@ -21,7 +19,6 @@ import { Page } from '@shared/page';
 
 type Affordance = components['schemas']['Affordance'];
 type GrantWaiver = components['schemas']['GrantWaiver'];
-type Problem = components['schemas']['Problem'];
 type WaiverView = components['schemas']['WaiverView'];
 
 /** Waivers: the exceptions in force, those about to expire, and those ended. */
@@ -46,9 +43,6 @@ type WaiverView = components['schemas']['WaiverView'];
         <vb-refusal [problem]="refusal" />
       }
       @if (register.register(); as kept) {
-        <p role="status" id="waiver-revoked" class="text-sm" [class.sr-only]="!revoked()">
-          {{ revoked() }}
-        </p>
         <section aria-labelledby="expiring" class="flex flex-col gap-3">
           <h2
             #expiringHeading
@@ -82,11 +76,6 @@ type WaiverView = components['schemas']['WaiverView'];
         </section>
         <section aria-labelledby="grant" class="flex flex-col gap-3">
           <h2 #grantHeading id="grant" tabindex="-1" class="section-title" i18n>Grant a waiver</h2>
-          <p role="status" class="text-sm" [class.sr-only]="!register.isGranted()">
-            @if (register.isGranted()) {
-              <ng-container i18n>Waiver granted.</ng-container>
-            }
-          </p>
           @if (kept.affordances.grant && kept.affordances.consequence) {
             <vb-grant-form
               [grantable]="kept.grantable"
@@ -127,9 +116,7 @@ type WaiverView = components['schemas']['WaiverView'];
 })
 export class Waivers implements OnInit {
   protected readonly register = inject(WaiverRegister);
-  /** That the last waiver revoked here is, in words. */
-  protected readonly revoked = signal('');
-  private readonly injector = inject(Injector);
+  private readonly toasts = inject(Toasts);
   private readonly rows = viewChildren(WaiverRow);
   private readonly expiringHeading = viewChild<ElementRef<HTMLElement>>('expiringHeading');
   private readonly inForceHeading = viewChild<ElementRef<HTMLElement>>('inForceHeading');
@@ -141,31 +128,31 @@ export class Waivers implements OnInit {
 
   /** Grants the waiver, then moves focus off the button it leaves with to the section's heading. */
   protected async grant(offered: Affordance, waiver: GrantWaiver): Promise<void> {
-    await this.register.grant(offered, waiver);
-    if (this.register.isGranted()) {
-      this.grantHeading()?.nativeElement.focus();
+    if (await this.register.grant(offered, waiver)) {
+      this.toasts.done($localize`:@@waiver.granted:Waiver granted.`, () =>
+        this.grantHeading()?.nativeElement.focus(),
+      );
     }
   }
 
-  /** Revokes `waiver`, moves focus to the next one's Revoke in its section, then says it is revoked. */
-  protected readonly revoke = async (waiver: WaiverView): Promise<Problem | undefined> => {
+  /** Revokes `waiver`, moves focus to the next one's Revoke in its section, then says so. */
+  protected readonly revoke = async (waiver: WaiverView): Promise<void> => {
     const isExpiring = waiver.standing === 'expiring';
     const section = isExpiring ? this.register.expiring : this.register.inForce;
     const heading = isExpiring ? this.expiringHeading : this.inForceHeading;
     const place = section().indexOf(waiver);
-    this.revoked.set('');
-    const refusal = await this.register.revoke(waiver);
-    if (!refusal) {
-      afterNextRender(
-        () => {
-          const next = section().at(place);
-          const row = this.rows().find((row) => row.waiver() === next && next?.revoke);
-          (row ?? heading()?.nativeElement)?.focus();
-          this.revoked.set($localize`The waiver of ${waiver.advisory}:advisory: is revoked.`);
-        },
-        { injector: this.injector },
-      );
-    }
-    return refusal;
+    const { advisory } = waiver;
+    this.toasts.settle(
+      await this.register.revoke(waiver),
+      {
+        done: $localize`:@@waiver.revoked:The waiver of ${advisory}:advisory: is revoked.`,
+        refused: $localize`:@@waiver.not-revoked:Could not revoke the waiver of ${advisory}:advisory:.`,
+      },
+      () => {
+        const next = section().at(place);
+        const row = this.rows().find((row) => row.waiver() === next && next?.revoke);
+        (row ?? heading()?.nativeElement)?.focus();
+      },
+    );
   };
 }

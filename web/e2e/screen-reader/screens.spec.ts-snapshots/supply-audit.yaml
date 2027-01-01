@@ -105,3 +105,4 @@
           - cell "set_policy enforcement_enabled"
           - cell "journeys/jordan"
           - cell "Permitted"
+- region "Notifications alt+T"

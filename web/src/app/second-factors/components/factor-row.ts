@@ -3,20 +3,31 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
   inject,
   input,
   LOCALE_ID,
   signal,
+  viewChild,
 } from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
+import { Toasts } from '@core/toasts/toasts';
+import { Confirmation } from '@shared/confirmation';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { Factor, OwnFactors } from '../own-factors.service';
 import { Refusal } from '@shared/refusal';
 import { Sending } from '@shared/sending';
-import { removeSaid, renameSaid } from '../words';
+import {
+  removalOutcome,
+  removeConsequence,
+  removeQuestion,
+  removeSaid,
+  renamedSaid,
+  renameSaid,
+} from '../words';
 
 type Problem = components['schemas']['Problem'];
 
@@ -26,6 +37,7 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
 @Component({
   selector: 'vb-factor-row',
   imports: [
+    Confirmation,
     DatePipe,
     FormRoot,
     FormField,
@@ -46,6 +58,7 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
       </div>
       @if (!isRenaming()) {
         <button
+          #renameButton
           hlmBtn
           variant="ghost"
           size="sm"
@@ -63,11 +76,20 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
           size="sm"
           type="button"
           [attr.aria-label]="said.remove(label())"
-          (click)="remove()"
+          (click)="isAskingToRemove.set(true)"
           i18n
         >
-          Remove
+          Remove…
         </button>
+        <vb-confirmation
+          [question]="said.removeQuestion(label())"
+          [consequence]="said.removeConsequence(isLast())"
+          action="Remove"
+          i18n-action
+          [isAsking]="isAskingToRemove()"
+          (confirmed)="remove()"
+          (cancelled)="isAskingToRemove.set(false)"
+        />
       }
     </div>
     @if (isRenaming()) {
@@ -103,15 +125,30 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
 export class FactorRow {
   private readonly own = inject(OwnFactors);
   private readonly locale = inject(LOCALE_ID);
+  private readonly toasts = inject(Toasts);
 
   public readonly factor = input.required<Factor>();
   /** The kind of factor, which names it until it has a name of its own. */
   public readonly kind = input.required<string>();
+  /** What focus moves to once the factor is removed, and its row with it. */
+  public readonly leavesFocusTo = input.required<HTMLElement>();
+
+  private readonly renameButton = viewChild<ElementRef<HTMLElement>>('renameButton');
 
   protected readonly enrolledAt = ENROLLED_AT;
   protected readonly label = computed(() => this.factor().name ?? this.kind());
   protected readonly isRenaming = signal(false);
-  protected readonly said = { rename: renameSaid, remove: removeSaid };
+  protected readonly isAskingToRemove = signal(false);
+  protected readonly isLast = computed(() => {
+    const factors = this.own.factors();
+    return (factors?.totp.length ?? 0) + (factors?.passkeys.length ?? 0) === 1;
+  });
+  protected readonly said = {
+    rename: renameSaid,
+    remove: removeSaid,
+    removeQuestion,
+    removeConsequence,
+  };
   protected readonly refusal = signal<Problem | undefined>(undefined);
 
   public readonly nameForm = form(
@@ -120,16 +157,28 @@ export class FactorRow {
     {
       submission: {
         action: async (field) => {
-          const refusal = await this.own.rename(this.factor(), field().value().name);
+          const label = this.label();
+          const { name } = field().value();
+          const refusal = await this.own.rename(this.factor(), name);
           this.refusal.set(refusal);
           this.isRenaming.set(refusal !== undefined);
+          if (!refusal) {
+            this.toasts.done(renamedSaid(label, name), () =>
+              this.renameButton()?.nativeElement.focus(),
+            );
+          }
         },
       },
     },
   );
 
   protected async remove() {
-    this.refusal.set(await this.own.remove(this.factor(), this.change()));
+    this.isAskingToRemove.set(false);
+    const outcome = removalOutcome(this.label());
+    const next = this.leavesFocusTo();
+    this.toasts.settle(await this.own.remove(this.factor(), this.change()), outcome, () =>
+      next.focus(),
+    );
   }
 
   private change(): string {

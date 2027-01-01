@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ApiHome } from '@core/api-home/api-home';
 import { ServiceAccounts } from './service-accounts';
 import { expectFocusedAndBusy } from '@shared/sending.testing';
+import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
 
 const ACCOUNTS = { method: 'GET', href: '/offered/service-accounts' };
 const CREATE = { method: 'POST', href: '/offered/service-accounts/new' };
@@ -74,6 +75,8 @@ describe('ServiceAccounts', () => {
     server.expectOne('/api').flush({ affordances });
     await loading;
   }
+
+  beforeEach(() => dismissToasts());
 
   afterEach(() => server.verify());
 
@@ -220,6 +223,7 @@ describe('ServiceAccounts', () => {
     await read(fixture, { scanner: NONE_HELD });
 
     expect(asked).toEqual({ name: 'scanner' });
+    expect(toasted()).toEqual(['success: The service account scanner is created.']);
     expect(control('Issue a token to scanner')).toBeDefined();
     expect(field('Name (required)').value).toBe('');
   });
@@ -515,7 +519,7 @@ describe('ServiceAccounts', () => {
     expect(document.querySelector('[role="dialog"] p')?.textContent?.trim()).toBe(consequence);
   });
 
-  it('revokes a token as offered, and says so where a screen reader listens', async () => {
+  it('revokes a token as offered, and says so over the page', async () => {
     const fixture = await opened({ 'ci-releases': HELD });
 
     await press(fixture, 'Revoke release-pipeline…');
@@ -533,9 +537,24 @@ describe('ServiceAccounts', () => {
     });
 
     expect(text(fixture)).toContain('revoked 2026-12-23 · kept for audit');
-    expect(
-      Array.from(document.querySelectorAll('[role="status"]'), (each) => each.textContent?.trim()),
-    ).toContain('Revoked release-pipeline.');
+    expect(toasted()).toEqual(['success: The token release-pipeline is revoked.']);
+  });
+
+  it('says over the page why a token could not be revoked', async () => {
+    const fixture = await opened({ 'ci-releases': HELD });
+
+    await press(fixture, 'Revoke release-pipeline…');
+    await press(fixture, 'Revoke');
+    answer(
+      PIPELINE.affordances.revoke,
+      { type: 'about:blank', detail: 'Only an install administrator may do this.', status: 403 },
+      FORBIDDEN,
+    );
+    await settled(fixture);
+
+    expect(toasted()).toEqual([
+      'error: Could not revoke the token release-pipeline. Only an install administrator may do this.',
+    ]);
   });
 
   it('says there is nothing to administer, and asks nothing, when the home offers none', async () => {

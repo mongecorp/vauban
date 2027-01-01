@@ -6,6 +6,7 @@ import { PASSKEYS } from '@core/passkeys/passkeys';
 import { Session } from '@core/session/session';
 import { SecondFactors } from './second-factors';
 import { expectFocusedAndBusy } from '@shared/sending.testing';
+import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
 
 const SECOND_FACTORS = { method: 'GET', href: '/api/second-factors/offered' };
 
@@ -96,6 +97,8 @@ describe('SecondFactors', () => {
   let clipboard: { copy: ReturnType<typeof vi.fn> };
   let server: HttpTestingController;
 
+  beforeEach(() => dismissToasts());
+
   beforeEach(async () => {
     passkeys = { get: vi.fn(), create: vi.fn() };
     clipboard = { copy: vi.fn().mockReturnValue(true) };
@@ -174,6 +177,12 @@ describe('SecondFactors', () => {
     return Array.from(document.querySelectorAll('#recovery-codes ~ div p')).find((said) =>
       said.textContent?.includes('shown once, here, now'),
     );
+  }
+
+  async function confirmedRemoval(fixture: ComponentFixture<SecondFactors>) {
+    control('Remove Phone…')!.click();
+    await settled(fixture);
+    control('Remove')!.click();
   }
 
   function dialog() {
@@ -532,6 +541,8 @@ describe('SecondFactors', () => {
 
     expect(naming).toEqual({ name: 'Work phone' });
     expect(text(fixture)).toContain('Work phone');
+    expect(toasted()).toEqual(['success: Phone is now named Work phone.']);
+    expect(document.activeElement).toBe(control('Rename Work phone'));
   });
 
   it('keeps the focus on a busy button while renaming a factor, and sends nothing more when pressed again', async () => {
@@ -555,12 +566,38 @@ describe('SecondFactors', () => {
   it('removes a factor through the remove it offers', async () => {
     const fixture = await opened();
 
-    control('Remove Phone')!.click();
+    await confirmedRemoval(fixture);
     answer({ method: 'DELETE', url: PHONE.remove.href }, null, NO_CONTENT);
     await settled(fixture);
     await reread(fixture, { ...FACTORS, totp: [] });
 
     expect(text(fixture)).not.toContain('Phone');
+    expect(toasted()).toEqual(['success: Phone is removed.']);
+    expect(document.activeElement?.id).toBe('authenticator-apps');
+  });
+
+  it('asks before removing a factor, and keeps it when that is cancelled', async () => {
+    const fixture = await opened();
+
+    control('Remove Phone…')!.click();
+    await settled(fixture);
+    const asked = dialog()?.textContent;
+    control('Cancel')!.click();
+    await settled(fixture);
+
+    expect(asked).toContain('Remove Phone?');
+    expect(asked).toContain('It no longer finishes your sign-in.');
+    server.expectNone({ method: 'DELETE', url: PHONE.remove.href });
+    expect(toasted()).toEqual([]);
+  });
+
+  it('warns that the last factor leaves the password alone to sign in', async () => {
+    const fixture = await opened({ ...FACTORS, passkeys: [] });
+
+    control('Remove Phone…')!.click();
+    await settled(fixture);
+
+    expect(dialog()?.textContent).toContain('your password alone then signs you in');
   });
 
   it('asks before issuing new recovery codes, saying the codes held stop working', async () => {
@@ -608,7 +645,7 @@ describe('SecondFactors', () => {
   it('asks for a fresh proof when the server does, and completes the change with a code', async () => {
     const fixture = await opened();
 
-    control('Remove Phone')!.click();
+    await confirmedRemoval(fixture);
     answer(
       { method: 'DELETE', url: PHONE.remove.href },
       proofRequired({ proveWithTotp: PROVE_WITH_CODE, proveWithPasskey: PROVE_WITH_PASSKEY }),
@@ -635,7 +672,7 @@ describe('SecondFactors', () => {
     const fixture = await opened();
     passkeys.get.mockResolvedValue({ id: 'asserted' });
 
-    control('Remove Phone')!.click();
+    await confirmedRemoval(fixture);
     answer(
       { method: 'DELETE', url: PHONE.remove.href },
       proofRequired({ proveWithPasskey: PROVE_WITH_PASSKEY }),
@@ -667,7 +704,7 @@ describe('SecondFactors', () => {
   it('asks for the password when the server offers it, and completes the change with it', async () => {
     const fixture = await opened();
 
-    control('Remove Phone')!.click();
+    await confirmedRemoval(fixture);
     answer(
       { method: 'DELETE', url: PHONE.remove.href },
       proofRequired({ proveWithPassword: PROVE_WITH_CODE }),
@@ -689,7 +726,7 @@ describe('SecondFactors', () => {
 
   it('keeps the focus on a busy button while a code is proven, and sends nothing more when pressed again', async () => {
     const fixture = await opened();
-    control('Remove Phone')!.click();
+    await confirmedRemoval(fixture);
     answer(
       { method: 'DELETE', url: PHONE.remove.href },
       proofRequired({ proveWithTotp: PROVE_WITH_CODE }),
@@ -712,7 +749,7 @@ describe('SecondFactors', () => {
 
   it('keeps the focus on a busy button while a password is proven, and sends nothing more when pressed again', async () => {
     const fixture = await opened();
-    control('Remove Phone')!.click();
+    await confirmedRemoval(fixture);
     answer(
       { method: 'DELETE', url: PHONE.remove.href },
       proofRequired({ proveWithPassword: PROVE_WITH_CODE }),
@@ -735,7 +772,7 @@ describe('SecondFactors', () => {
 
   /** Asks to remove a factor, held until it is proven by a code or a passkey. */
   async function askedForProof(fixture: ComponentFixture<SecondFactors>) {
-    control('Remove Phone')!.click();
+    await confirmedRemoval(fixture);
     answer(
       { method: 'DELETE', url: PHONE.remove.href },
       proofRequired({ proveWithTotp: PROVE_WITH_CODE, proveWithPasskey: PROVE_WITH_PASSKEY }),
@@ -769,10 +806,10 @@ describe('SecondFactors', () => {
     expect(control('Use a passkey')).toBeDefined();
   });
 
-  it('shows the refusal to remove the last factor under the factor, with its code', async () => {
+  it('says over the page why the last factor could not be removed', async () => {
     const fixture = await opened({ ...FACTORS, passkeys: [] });
 
-    control('Remove Phone')!.click();
+    await confirmedRemoval(fixture);
     answer(
       { method: 'DELETE', url: PHONE.remove.href },
       {
@@ -783,14 +820,10 @@ describe('SecondFactors', () => {
       CONFLICT,
     );
     await settled(fixture);
-    control('Copy error code')!.click();
 
-    const refusal = (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]');
-    expect(refusal?.textContent).toContain(
-      'The install requires a second factor. Enrol another before removing this one.',
-    );
-    expect(refusal?.textContent).toContain('urn:vauban:problem:last-second-factor');
-    expect(clipboard.copy).toHaveBeenCalledWith('urn:vauban:problem:last-second-factor');
+    expect(toasted()).toEqual([
+      'error: Could not remove Phone. The install requires a second factor. Enrol another before removing this one.',
+    ]);
   });
 
   it('tells a provider principal why, and offers it nothing', async () => {

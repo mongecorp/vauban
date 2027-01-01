@@ -445,7 +445,8 @@ const LIVE_REGIONS = '[role="alert"], [role="status"], [aria-live]';
 
 /**
  * Listens from now on for what the page's live regions say that a screen reader announces:
- * whatever an alert says, and what a polite region says once it is already on the page.
+ * whatever an alert says, and what a polite region says once it is already on the page, or only
+ * what is added to it where it is not atomic.
  */
 export function listenForAnnouncements(page: Page): Promise<void> {
   return page.evaluate((regions) => {
@@ -458,14 +459,21 @@ export function listenForAnnouncements(page: Page): Promise<void> {
       region &&
       (region.getAttribute('role') === 'alert' || region.dataset['heardBefore'] !== undefined) &&
       region.textContent?.trim();
+    const isSaidWhole = (region: HTMLElement | null | undefined) =>
+      region?.getAttribute('aria-atomic') !== 'false';
     new MutationObserver((mutations) => {
+      const additions: HTMLElement[] = [];
       for (const mutation of mutations) {
         const node = mutation.target;
-        const touched = [
-          (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(regions),
-        ];
+        const around = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(
+          regions,
+        );
+        const touched = [isSaidWhole(around) ? around : undefined];
         for (const added of mutation.addedNodes) {
           if (added instanceof HTMLElement) {
+            if (announced(around) && !isSaidWhole(around)) {
+              additions.push(added);
+            }
             touched.push(
               ...(added.matches(regions) ? [added] : []),
               ...added.querySelectorAll<HTMLElement>(regions),
@@ -477,6 +485,12 @@ export function listenForAnnouncements(page: Page): Promise<void> {
           if (said) {
             heard.announced.push(said.replace(/\s+/g, ' '));
           }
+        }
+      }
+      for (const addition of new Set(additions)) {
+        const said = addition.textContent?.trim();
+        if (said && !additions.some((other) => other !== addition && other.contains(addition))) {
+          heard.announced.push(said.replace(/\s+/g, ' '));
         }
       }
     }).observe(document.body, { childList: true, subtree: true, characterData: true });

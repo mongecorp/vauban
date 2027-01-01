@@ -8,6 +8,7 @@ import {
   test,
   whileServeIsStopped,
 } from './scenario';
+import { toasts } from '../toasts';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const REPOSITORY = 'scenarios/automation';
@@ -58,7 +59,7 @@ test('an administrator creates a service account, issues it a narrowed token sho
   await expectAccessible(page, 'Service accounts, asked before revoking a token');
   await asking.getByRole('button', { name: 'Revoke' }).click();
   await expect(account.getByRole('listitem')).toContainText('kept for audit');
-  await expect(page.getByText('Revoked pipeline.')).toBeVisible();
+  await expect(toasts(page).filter({ hasText: 'The token pipeline is revoked.' })).toBeVisible();
 });
 
 test('an account the access declaration lists is said to be, and to be out of use once taken off it', async ({

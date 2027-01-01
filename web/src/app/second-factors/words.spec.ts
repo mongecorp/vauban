@@ -36,19 +36,19 @@ describe('the second-factors vocabulary', () => {
   it('names the factor each action is for, in English, the source language', () => {
     expect([renameSaid('laptop'), removeSaid('laptop')]).toEqual([
       'Rename laptop',
-      'Remove laptop',
+      'Remove laptop…',
     ]);
   });
 
   it('names the factor each action is for in the translation keyed on its stable id', () => {
     loadTranslations({
       'second-factor.rename': 'Renommer {$label}',
-      'second-factor.remove': 'Retirer {$label}',
+      'second-factor.remove': 'Retirer {$label}…',
     });
 
     expect([renameSaid('laptop'), removeSaid('laptop')]).toEqual([
       'Renommer laptop',
-      'Retirer laptop',
+      'Retirer laptop…',
     ]);
   });
 });

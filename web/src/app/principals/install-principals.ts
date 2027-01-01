@@ -34,12 +34,6 @@ export interface AccessAtStake {
   readonly held: HeldAccessView;
 }
 
-/** A person whose access just ended or was just restored. */
-export interface AccessChanged {
-  readonly name: string;
-  readonly hasEnded: boolean;
-}
-
 /** Who joins the install and how they sign in, changed only as the server offers. */
 @Injectable()
 export class InstallPrincipals {
@@ -61,10 +55,7 @@ export class InstallPrincipals {
   readonly nextPrincipals = signal<Affordance | undefined>(undefined);
   /** The principal whose second factors are about to be reset. */
   readonly factorsAtStake = signal<PrincipalView | undefined>(undefined);
-  /** The principal whose second factors were just reset. */
-  readonly reset = signal<string | undefined>(undefined);
   readonly accessAtStake = signal<AccessAtStake | undefined>(undefined);
-  readonly accessChanged = signal<AccessChanged | undefined>(undefined);
   /** Whether only the people whose access has ended are listed. */
   readonly isEndedOnly = signal(false);
   /** Why a read was refused, such as the caller not administering the install. */
@@ -111,7 +102,7 @@ export class InstallPrincipals {
     return 'problem' in issued ? issued.problem : undefined;
   }
 
-  withdraw(invitation: InvitationView): Promise<Problem | undefined> {
+  withdraw(invitation: InvitationView): Promise<Change<unknown>> {
     return this.changeThenRead(
       invitation.withdraw,
       `To withdraw the invitation for ${invitation.name}.`,
@@ -119,7 +110,7 @@ export class InstallPrincipals {
     );
   }
 
-  async issueResetLink(principal: PrincipalView): Promise<Problem | undefined> {
+  async issueResetLink(principal: PrincipalView): Promise<Change<unknown> | undefined> {
     const offered = principal.affordances.issueResetLink;
     if (!offered) {
       return undefined;
@@ -134,16 +125,16 @@ export class InstallPrincipals {
       this.issuedReset.set(issued.answer);
       await this.read(this.home.affordances().passwordResets, this.resetLinks);
     }
-    return 'problem' in issued ? issued.problem : undefined;
+    return issued;
   }
 
-  withdrawResetLink(link: ResetLinkView): Promise<Problem | undefined> {
+  withdrawResetLink(link: ResetLinkView): Promise<Change<unknown>> {
     return this.changeThenRead(link.withdraw, `To withdraw the reset link for ${link.name}.`, () =>
       this.read(this.home.affordances().passwordResets, this.resetLinks),
     );
   }
 
-  switchSignUp(signUp: SignUpRequestsView): Promise<Problem | undefined> {
+  switchSignUp(signUp: SignUpRequestsView): Promise<Change<unknown>> {
     const isOpen = !signUp.isOpen;
     return this.changeThenRead(
       signUp.switch,
@@ -153,19 +144,19 @@ export class InstallPrincipals {
     );
   }
 
-  approve(request: SignUpRequestView): Promise<Problem | undefined> {
+  approve(request: SignUpRequestView): Promise<Change<unknown>> {
     return this.changeThenRead(request.approve, `To approve ${request.name}.`, () =>
       this.read(this.home.affordances().signUpRequests, this.signUp),
     );
   }
 
-  decline(request: SignUpRequestView): Promise<Problem | undefined> {
+  decline(request: SignUpRequestView): Promise<Change<unknown>> {
     return this.changeThenRead(request.decline, `To decline ${request.name}.`, () =>
       this.read(this.home.affordances().signUpRequests, this.signUp),
     );
   }
 
-  changePolicy(policy: SecondFactorPolicyView, isRequired: boolean): Promise<Problem | undefined> {
+  changePolicy(policy: SecondFactorPolicyView, isRequired: boolean): Promise<Change<unknown>> {
     return this.changeThenRead(
       policy.change,
       isRequired
@@ -177,19 +168,14 @@ export class InstallPrincipals {
   }
 
   /** Resets the second factors being considered, as the server offered. */
-  async resetFactors(): Promise<Problem | undefined> {
+  async resetFactors(): Promise<Change<unknown> | undefined> {
     const principal = this.factorsAtStake();
     this.factorsAtStake.set(undefined);
-    this.reset.set(undefined);
     const offered = principal?.affordances.resetFactors;
     if (!principal || !offered) {
       return undefined;
     }
-    const reset = await this.change(offered, `To reset the second factors of ${principal.name}.`);
-    if ('answer' in reset) {
-      this.reset.set(principal.name);
-    }
-    return 'problem' in reset ? reset.problem : undefined;
+    return this.change(offered, `To reset the second factors of ${principal.name}.`);
   }
 
   /** Lists only the people whose access has ended, or everyone again. */
@@ -199,17 +185,16 @@ export class InstallPrincipals {
   }
 
   /** Reads what a person's access holds, before asking whether to end or restore it. */
-  async considerAccess(principal: PrincipalView): Promise<Problem | undefined> {
+  async considerAccess(principal: PrincipalView): Promise<Sent<unknown> | undefined> {
     const offered = principal.affordances.heldAccess;
     if (!offered) {
       return undefined;
     }
     const read = await this.send<HeldAccessView>(offered);
-    if ('problem' in read) {
-      return read.problem;
+    if ('answer' in read) {
+      this.accessAtStake.set({ principal, held: read.answer });
     }
-    this.accessAtStake.set({ principal, held: read.answer });
-    return undefined;
+    return read;
   }
 
   leaveAccess(): void {
@@ -217,10 +202,9 @@ export class InstallPrincipals {
   }
 
   /** Ends the access being considered, or restores it, as the server offered. */
-  async changeAccess(): Promise<Problem | undefined> {
+  async changeAccess(): Promise<Change<unknown> | undefined> {
     const principal = this.accessAtStake()?.principal;
     this.leaveAccess();
-    this.accessChanged.set(undefined);
     const { endAccess, restoreAccess } = principal?.affordances ?? {};
     const offered = endAccess ?? restoreAccess;
     if (!principal || !offered) {
@@ -233,18 +217,14 @@ export class InstallPrincipals {
         ? $localize`To end ${name}:name:’s access.`
         : $localize`To restore ${name}:name:’s access.`,
     );
-    if ('problem' in changed) {
-      return changed.problem;
-    }
     if ('answer' in changed) {
       this.showRestoringLink(name, changed.answer?.resetLink ?? undefined);
-      this.accessChanged.set({ name, hasEnded: !!endAccess });
       await Promise.all([
         this.rereadPrincipals(),
         this.read(this.home.affordances().passwordResets, this.resetLinks),
       ]);
     }
-    return undefined;
+    return changed;
   }
 
   /** Shows the link restoring `name`'s access, or drops the one their ended access stopped. */
@@ -315,12 +295,12 @@ export class InstallPrincipals {
     change: string,
     reread: () => Promise<void>,
     body?: object,
-  ): Promise<Problem | undefined> {
+  ): Promise<Change<unknown>> {
     const changed = await this.change(offered, change, body);
     if ('answer' in changed) {
       await reread();
     }
-    return 'problem' in changed ? changed.problem : undefined;
+    return changed;
   }
 
   private change<T>(offered: Affordance, change: string, body?: object): Promise<Change<T>> {

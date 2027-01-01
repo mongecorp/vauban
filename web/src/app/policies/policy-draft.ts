@@ -24,6 +24,12 @@ const UNAVAILABLE: Problem = {
   status: 503,
 };
 
+/** A save just made, with the version it put in force where the policy could be read again. */
+export interface SavedPolicy {
+  readonly version?: number;
+  readonly isUnchanged?: boolean;
+}
+
 /** The policy in force, a draft of it as text, and what the draft would refuse before it is saved. */
 @Injectable()
 export class PolicyDraft implements OnDestroy {
@@ -52,8 +58,6 @@ export class PolicyDraft implements OnDestroy {
     (this.inForce()?.rules ?? []).some((rule) => FINDING_KINDS.includes(rule.kind)),
   );
   readonly canSave = computed(() => !!this.inForce()?.affordances.save);
-  /** A save just made, with the version it put in force where the policy could be read again. */
-  readonly saved = signal<{ version?: number; isUnchanged?: boolean } | undefined>(undefined);
 
   /** Reads the policy in force; whether it was read. */
   async load(): Promise<boolean> {
@@ -82,7 +86,6 @@ export class PolicyDraft implements OnDestroy {
 
   /** What the draft would refuse, asked before it may be saved. */
   async preview(): Promise<void> {
-    this.saved.set(undefined);
     const offered = this.inForce()?.affordances.preview;
     if (!offered) {
       return;
@@ -118,11 +121,12 @@ export class PolicyDraft implements OnDestroy {
     }
   }
 
-  async save(): Promise<void> {
+  /** Saves the draft; nothing when that is refused, which the question then says. */
+  async save(): Promise<SavedPolicy | undefined> {
     const inForce = this.inForce();
     const offered = inForce?.affordances.save;
     if (!inForce || !offered) {
-      return;
+      return undefined;
     }
     try {
       const unchanged = await firstValueFrom(
@@ -131,12 +135,12 @@ export class PolicyDraft implements OnDestroy {
       this.dismiss();
       const isRead = await this.load();
       if (unchanged) {
-        this.saved.set({ version: unchanged.version, isUnchanged: true });
-        return;
+        return { version: unchanged.version, isUnchanged: true };
       }
-      this.saved.set(isRead ? { version: this.inForce()?.version } : {});
+      return isRead ? { version: this.inForce()?.version } : {};
     } catch (refusal) {
       this.saveRefusal.set(problemOf(refusal));
+      return undefined;
     }
   }
 

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { accessibilityViolations } from '../a11y/axe';
+import { toasts } from '../toasts';
 
 const PASSWORD = process.env['VAUBAN_BOOTSTRAP_PASSWORD'] ?? '';
 
@@ -24,12 +25,13 @@ test('an administrator invites a person, copies the link once, and withdraws the
   await expect(page.getByText(/http:\/\/localhost:4200\/join#/)).toBeVisible();
   await page.mouse.move(0, 0);
   expect(await accessibilityViolations(page), 'AXE violations on Principals').toEqual([]);
-  await page.getByRole('button', { name: `Withdraw the invitation for ${name}` }).click();
+  await page.getByRole('button', { name: `Withdraw the invitation for ${name}…` }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Withdraw' }).click();
   await expect(
-    page.getByRole('status').filter({ hasText: `${name}’s invitation is withdrawn.` }),
+    toasts(page).filter({ hasText: `${name}’s invitation is withdrawn.` }),
   ).toBeVisible();
   await expect(
-    page.getByRole('button', { name: `Withdraw the invitation for ${name}` }),
+    page.getByRole('button', { name: `Withdraw the invitation for ${name}…` }),
   ).toBeHidden();
 });
 

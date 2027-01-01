@@ -133,3 +133,4 @@
     - heading "Your tokens" [level=2]
     - list:
       - listitem: No token yet.
+- region "Notifications alt+T"

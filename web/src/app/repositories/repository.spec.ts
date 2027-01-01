@@ -5,6 +5,7 @@ import { withSigns } from '@shared/sign.testing';
 import { provideRouter, Router } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Repository } from './repository';
+import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
 
 const LIST = { method: 'GET', href: '/api/repositories' };
 const SELF = { method: 'GET', href: '/api/repositories/released/app' };
@@ -66,6 +67,8 @@ const NOT_FOUND = { status: 404, statusText: 'Not Found' };
 
 describe('Repository', () => {
   let server: HttpTestingController;
+
+  beforeEach(() => dismissToasts());
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
@@ -415,6 +418,26 @@ describe('Repository', () => {
     return fixture;
   }
 
+  it('says over the page why what enforcing would refuse could not be counted', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ isEnforcementEnabled: false, links: ENFORCEABLE }),
+    );
+
+    button('Enforce policy…')?.click();
+    server
+      .expectOne({ method: 'GET', url: IMPACT.href })
+      .flush(
+        { type: 'about:blank', detail: 'Work is behind.', status: 503 },
+        { status: 503, statusText: 'Service Unavailable' },
+      );
+    await settled(fixture);
+
+    expect(toasted()).toEqual([
+      'error: Could not count what enforcing policy on released/app would refuse. Work is behind.',
+    ]);
+  });
+
   it('offers adjusting the policy beside enforcing it, where the server links it', async () => {
     await previewed(impact(), ADJUSTABLE);
 
@@ -533,15 +556,8 @@ describe('Repository', () => {
     expect(setting(fixture, 'Enforcement')).toBe('Enforced');
   });
 
-  /** What the page announces of a change to its enforcement. */
-  function switched(fixture: ComponentFixture<Repository>): string {
-    const said = (fixture.nativeElement as HTMLElement).querySelector('#enforcement-switched');
-    return (said?.textContent ?? '').trim();
-  }
-
   it('announces that the repository now enforces policy, and moves focus to stopping it', async () => {
     const fixture = await previewed();
-    expect(switched(fixture)).toBe('');
 
     button('Enforce policy')?.click();
     server
@@ -551,8 +567,8 @@ describe('Repository', () => {
     server.expectOne({ method: 'GET', url: SELF.href }).flush(settings({ links: STOPPABLE }), OK);
     await settled(fixture);
 
-    expect([switched(fixture), document.activeElement?.textContent?.trim()]).toEqual([
-      'released/app now enforces policy.',
+    expect([toasted(), document.activeElement?.textContent?.trim()]).toEqual([
+      ['success: released/app now enforces policy.'],
       'Stop enforcing…',
     ]);
   });
@@ -623,8 +639,8 @@ describe('Repository', () => {
       .flush(settings({ isEnforcementEnabled: false, links: ENFORCEABLE }), OK);
     await settled(fixture);
 
-    expect([switched(fixture), document.activeElement?.textContent?.trim()]).toEqual([
-      'released/app no longer enforces policy.',
+    expect([toasted(), document.activeElement?.textContent?.trim()]).toEqual([
+      ['success: released/app no longer enforces policy.'],
       'Enforce policy…',
     ]);
   });

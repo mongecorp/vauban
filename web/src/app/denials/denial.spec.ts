@@ -5,6 +5,7 @@ import { provideRouter } from '@angular/router';
 import { Clipboard } from '@angular/cdk/clipboard';
 import { ApiHome } from '@core/api-home/api-home';
 import { Denial } from './denial';
+import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
 
 const TEMPLATE = { method: 'GET', href: '/api/denials/{reference}' };
 const REFERENCE = 'dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6';
@@ -54,6 +55,8 @@ const OK = { status: 200, statusText: 'OK' };
 
 describe('Denial', () => {
   let server: HttpTestingController;
+
+  beforeEach(() => dismissToasts());
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
@@ -1223,17 +1226,14 @@ describe('Denial', () => {
     expect(waiverRoute(fixture)?.textContent).toContain('Waiver granted.');
   });
 
-  it('says a waiver is granted where a screen reader was already listening', async () => {
+  it('says over the page that a waiver is granted', async () => {
     const fixture = await opened(waivable());
     justified(fixture);
     await reviewed(fixture);
-    const listening = Array.from(waiverRoute(fixture)!.querySelectorAll('[role="status"]')).at(-1);
-    expect(listening?.textContent?.trim()).toBe('');
 
     await granted(fixture);
 
-    expect(listening?.isConnected).toBe(true);
-    expect(listening?.textContent?.trim()).toBe('Waiver granted.');
+    expect(toasted()).toEqual(['success: Waiver granted.']);
   });
 
   it('keeps focus with the waiver once it is granted', async () => {

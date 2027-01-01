@@ -1,6 +1,7 @@
 import { Browser, Page } from '@playwright/test';
 import { signInAsOperator } from '../principal';
 import { expect, expectAccessible, test } from './scenario';
+import { toasts } from '../toasts';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const PRINCIPALS = '/supply/settings/principals';
@@ -50,9 +51,7 @@ test('an administrator ends a person’s access by keyboard, and restores it wit
   await expectAccessible(page, 'Principals, asked before ending access');
   await ending.getByRole('button', { name: 'End access' }).press('Enter');
 
-  await expect(page.getByRole('status').filter({ hasText: /\S/ })).toHaveText(
-    `${name}’s access has ended.`,
-  );
+  await expect(toasts(page)).toHaveText(`${name}’s access has ended.`);
   const restore = page.getByRole('button', { name: `Restore access for ${name}…` });
   await expect(restore).toBeFocused();
   await expectAccessible(page, 'Principals, access ended');
