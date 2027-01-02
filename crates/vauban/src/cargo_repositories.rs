@@ -7,7 +7,7 @@ use vauban_ecosystem::application::port::{
 };
 use vauban_ecosystem::contract::{CrateName, Ecosystem};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
-use vauban_policy_contract::Enforcement;
+use vauban_policy_contract::{Enforcement, EvaluationStep, Undecided};
 use vauban_registry::application::port::{
     AuditTrail, CrateUpstream, IndexFiles, PackageVersions, Repositories, RepositoryAccess,
     RepositoryReading,
@@ -123,9 +123,16 @@ where
                 size: blob.size,
                 content: blob.content,
             },
-            Downloaded::Refused(_) => CrateFile::Refused,
-            Downloaded::Undecided(undecided) => CrateFile::Undecided {
-                retry_after: undecided.retry_after(),
+            Downloaded::Refused(refusal) => CrateFile::Refused {
+                rule: refusal.rule,
+                denial: refusal.reference.as_str().to_owned(),
+                explanation: refusal.explanation.map(String::from),
+            },
+            Downloaded::Undecided(undecided) => match undecided {
+                Undecided::BeingEvaluated => CrateFile::BeingEvaluated,
+                Undecided::GivenUp(EvaluationStep::Composition) => CrateFile::CompositionGivenUp,
+                Undecided::GivenUp(EvaluationStep::Matching) => CrateFile::MatchingGivenUp,
+                Undecided::PolicyUnavailable => CrateFile::PolicyUnavailable,
             },
             Downloaded::NotKept => CrateFile::NotKept,
         })

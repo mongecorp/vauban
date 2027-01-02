@@ -2,9 +2,8 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
 
-use axum::body::{Body, Bytes};
+use axum::body::Bytes;
 use axum::extract::rejection::ExtensionRejection;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -15,15 +14,14 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use tokio_util::io::ReaderStream;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
 use vauban_public_origin::PublicOrigin;
-use vauban_telemetry::RefusedOnPurpose;
 
+use super::cargo_download::{answered, undecided};
 use crate::application::addressed_cargo;
 use crate::application::port::{
     CargoCrates, CargoIndex, CargoRepositories, CargoRepositoriesUnavailable, CargoRepository,
-    CrateFile, CratesUnavailable, FoundCargoRepository,
+    CratesUnavailable, FoundCargoRepository,
 };
 use crate::contract::CrateName;
 
@@ -103,7 +101,10 @@ async fn answer<I: Identity, R: CargoRepositories, X: CargoIndex, C: CargoCrates
             .crates
             .crate_file(&caller, &addressed.repository, name, version)
             .await;
-        return crate_file(file);
+        return match file {
+            Ok(file) => answered(file, &cargo.origin),
+            Err(failed) => crates_failed(&failed),
+        };
     }
     let Some(crate_name) = CrateName::filed_at(addressed.request) else {
         return StatusCode::NOT_FOUND.into_response();
@@ -144,24 +145,6 @@ fn download_request(request: &str) -> Option<(&str, &str)> {
     named.strip_suffix("/download")?.split_once('/')
 }
 
-/// The `.crate`, or why it may not pass.
-fn crate_file(file: Result<CrateFile, CratesUnavailable>) -> Response {
-    match file {
-        Ok(CrateFile::Served { size, content }) => (
-            [
-                (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
-                (header::CONTENT_LENGTH, size.to_string()),
-            ],
-            Body::from_stream(ReaderStream::new(content)),
-        )
-            .into_response(),
-        Ok(CrateFile::Refused) => StatusCode::FORBIDDEN.into_response(),
-        Ok(CrateFile::Undecided { retry_after }) => undecided(retry_after),
-        Ok(CrateFile::NotKept) => StatusCode::NOT_FOUND.into_response(),
-        Err(failed) => crates_failed(&failed),
-    }
-}
-
 /// The index file `content`, unless the client already holds it.
 fn index_file(content: Bytes, headers: &HeaderMap) -> Response {
     let entity_tag = format!("\"{}\"", STANDARD.encode(Sha256::digest(&content)));
@@ -187,24 +170,13 @@ fn crates_failed(failed: &CratesUnavailable) -> Response {
         }
         CratesUnavailable::UpstreamLimited { retry_after } => {
             tracing::warn!(%failed, "a Cargo request failed");
-            undecided(*retry_after)
+            undecided("The upstream limits requests; retry later", *retry_after)
         }
         CratesUnavailable::Unavailable(_) => {
             tracing::error!(%failed, "a Cargo request failed");
             StatusCode::SERVICE_UNAVAILABLE.into_response()
         }
     }
-}
-
-/// Unavailable on purpose, asked again after `retry_after`.
-fn undecided(retry_after: Option<Duration>) -> Response {
-    let mut response = StatusCode::SERVICE_UNAVAILABLE.into_response();
-    response.extensions_mut().insert(RefusedOnPurpose);
-    if let Some(retry_after) = retry_after {
-        let seconds = header::HeaderValue::from(retry_after.as_secs());
-        response.headers_mut().insert(header::RETRY_AFTER, seconds);
-    }
-    response
 }
 
 /// Who the token Cargo sends names, anonymous when it sends none; none for a token that is not

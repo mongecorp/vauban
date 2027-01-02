@@ -1,4 +1,5 @@
 pub mod cargo;
+mod cargo_download;
 mod compressed_json;
 pub mod maven;
 mod maven_deploy;
