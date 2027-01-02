@@ -1,6 +1,7 @@
 //! A remote Cargo repository, read by Cargo and filled from its upstream.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::extract::{Request, State};
@@ -10,6 +11,7 @@ use sha2::{Digest, Sha256};
 use vauban_registry::contract::CARGO_CRATE;
 
 use crate::cargo_protocol::declaring;
+use crate::rust_findings::{advisory, maintained, refusing_from_high};
 use crate::served_registry::ServedRegistry;
 
 const FIRST: &str = r#"{"name":"left-pad","vers":"1.0.0","deps":[],"cksum":"aa","features":{},"yanked":true,"pubtime":"2026-01-02T03:04:05Z"}
@@ -17,7 +19,7 @@ const FIRST: &str = r#"{"name":"left-pad","vers":"1.0.0","deps":[],"cksum":"aa",
 const PUBLISHED_SINCE: &str = r#"{"name":"left-pad","vers":"1.1.0","deps":[],"cksum":"bb","features":{},"yanked":false,"pubtime":"2026-02-03T04:05:06Z"}
 "#;
 const LEFT_PAD: &str = "/cargo/crates-io/le/ft/left-pad";
-const INFLECTOR: &[u8] = b"Inflector 0.11.4";
+const UNREADABLE: &[u8] = b"no crate at all";
 const DOWNLOADS: &str = "/cargo/crates-io/api/v1/crates";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -28,19 +30,45 @@ enum Serving {
     Limiting,
 }
 
-/// `Inflector` as an index files it: 0.11.4 with its crate's checksum, 0.11.5 with another's.
+/// `Inflector` 0.11.4 as Cargo packs it, but for the compression: its manifest, and nothing else.
+fn inflector_0_11_4() -> Vec<u8> {
+    let manifest = b"[package]\nname = \"Inflector\"\nversion = \"0.11.4\"\nlicense = \"MIT\"\n";
+    let mut archive = tar::Builder::new(Vec::new());
+    let mut header = tar::Header::new_gnu();
+    header.set_size(manifest.len() as u64);
+    header.set_mode(0o644);
+    archive
+        .append_data(
+            &mut header,
+            "Inflector-0.11.4/Cargo.toml",
+            manifest.as_slice(),
+        )
+        .expect("a file is archived");
+    archive.into_inner().expect("a crate")
+}
+
+fn checksum_of(packed: &[u8]) -> String {
+    Sha256::digest(packed)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// `Inflector` as an index files it: 0.11.3, which packs no manifest, 0.11.4, and 0.11.5 with the
+/// checksum of 0.11.4.
 fn inflector() -> String {
-    ["0.11.4", "0.11.5"]
-        .map(|version| {
-            let checksum = Sha256::digest(INFLECTOR)
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>();
-            format!(
-                r#"{{"name":"Inflector","vers":"{version}","deps":[],"cksum":"{checksum}","features":{{}},"yanked":false}}"#
-            ) + "\n"
-        })
-        .concat()
+    [
+        ("0.11.3", UNREADABLE.to_vec()),
+        ("0.11.4", inflector_0_11_4()),
+        ("0.11.5", inflector_0_11_4()),
+    ]
+    .map(|(version, packed)| {
+        let checksum = checksum_of(&packed);
+        format!(
+            r#"{{"name":"Inflector","vers":"{version}","deps":[],"cksum":"{checksum}","features":{{}},"yanked":false}}"#
+        ) + "\n"
+    })
+    .concat()
 }
 
 /// What an upstream index serves, and what it was asked: each path, with the entity tag sent.
@@ -134,7 +162,8 @@ async fn answer(State(upstream): State<Upstream>, request: Request) -> Response 
     match (path.as_str(), sent == tag) {
         ("/config.json", _) => axum::Json(serde_json::json!({ "dl": crates })).into_response(),
         ("/in/fl/inflector", _) => inflector().into_response(),
-        ("/crates/Inflector/0.11.4/download", _) => INFLECTOR.into_response(),
+        ("/crates/Inflector/0.11.3/download", _) => UNREADABLE.into_response(),
+        ("/crates/Inflector/0.11.4/download", _) => inflector_0_11_4().into_response(),
         ("/crates/Inflector/0.11.5/download", _) => b"rewritten".into_response(),
         ("/moved/Inflector/0.11.4/download", _) => {
             let private = upstream
@@ -308,7 +337,7 @@ async fn serves_a_crate_as_its_upstream_does_fetched_once_and_kept() {
 
     assert_eq!(
         downloaded,
-        [(200, INFLECTOR.to_vec()), (200, INFLECTOR.to_vec())]
+        [(200, inflector_0_11_4()), (200, inflector_0_11_4())]
     );
     assert_eq!((upstream.asked_for_crates(), held(&registry).await), (1, 1));
 }
@@ -377,7 +406,7 @@ async fn cargo_is_told_a_crate_s_length_and_downloads_none_without_a_token_it_ne
 
     assert_eq!(
         (refused, served.status, served.header("content-length")),
-        (401, 200, INFLECTOR.len().to_string().as_str())
+        (401, 200, inflector_0_11_4().len().to_string().as_str())
     );
 }
 
@@ -427,16 +456,62 @@ async fn ingests_a_crate_it_pulls_through_as_the_crate_it_is_held_as() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn refuses_a_crate_of_unknown_composition_where_the_repository_enforces_policy() {
-    let upstream = Upstream::listening().await;
+/// The remote enforcing a policy that refuses a finding of high severity, its feed holding one on
+/// the versions of `Inflector` below `fixed`.
+async fn enforcing_with_a_finding_below(fixed: &str, upstream: &Upstream) -> ServedRegistry {
     let registry = upstream.mirrored().await;
+    refusing_from_high(&registry).await;
+    let severe = serde_json::json!({ "database_specific": { "severity": "HIGH" } });
+    maintained(
+        &registry,
+        &[advisory("GHSA-9999-9999-9999", "Inflector", fixed, severe)],
+    );
     registry
         .database
         .as_superuser("UPDATE vauban.repository SET is_enforcement_enabled = true")
         .await;
+    registry
+}
 
-    let answer = registry.reads_anonymously(&format!("{DOWNLOADS}/Inflector/0.11.4/download"));
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crate_is_served_or_refused_on_the_advisories_of_its_version_where_policy_is_enforced() {
+    let upstream = Upstream::listening().await;
+    let path = format!("{DOWNLOADS}/Inflector/0.11.4/download");
+    let mut answered = Vec::new();
 
-    assert_eq!((answer.status, held(&registry).await), (403, 1));
+    for fixed in ["0.11.4", "0.11.5"] {
+        let registry = enforcing_with_a_finding_below(fixed, &upstream).await;
+        answered.push(registry.reads_anonymously(&path).status);
+    }
+
+    assert_eq!(answered, [200, 403]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crate_that_cannot_be_read_is_judged_unevaluable_for_want_of_its_composition() {
+    let upstream = Upstream::listening().await;
+    let registry = declaring(&format!(
+        "crates-io={};ecosystem=cargo;read=holder",
+        upstream.address
+    ))
+    .await;
+    refusing_from_high(&registry).await;
+    let checksum = checksum_of(UNREADABLE);
+    let verdicts = format!("/api/artefacts/sha256:{checksum}/verdicts");
+    registry.reads_as_cargo(&format!("{DOWNLOADS}/Inflector/0.11.3/download"));
+
+    let asked = Instant::now();
+    let mut judged = serde_json::Value::Null;
+    while judged["unevaluable"] != "composition-unknown"
+        && asked.elapsed() < Duration::from_secs(20)
+    {
+        judged = registry.reads_signed_in(&verdicts).json()["verdicts"][0].clone();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    assert_eq!(
+        (&judged["verdict"], &judged["unevaluable"]),
+        (&"unevaluable".into(), &"composition-unknown".into()),
+        "{judged}"
+    );
 }

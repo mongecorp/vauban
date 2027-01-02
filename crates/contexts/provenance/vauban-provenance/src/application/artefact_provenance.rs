@@ -1,7 +1,7 @@
 //! The provenances attached to an artefact, for a caller who may read it somewhere.
 
 use vauban_identity_contract::Caller;
-use vauban_registry::contract::{ArtefactPlacements, MAVEN_JAR, NPM_TARBALL, PlacementsError};
+use vauban_registry::contract::{ArtefactPlacements, PACKAGE_TYPES, PlacementsError};
 use vauban_storage::contract::{Digest, DigestError};
 
 use super::port::{KeptProvenance, KeptProvenances, ProvenanceSignature};
@@ -40,7 +40,7 @@ pub async fn artefact_provenance(
     }
     let is_a_package = readable
         .iter()
-        .any(|placement| [NPM_TARBALL, MAVEN_JAR].contains(&placement.media_type.as_str()));
+        .any(|placement| PACKAGE_TYPES.contains(&placement.media_type.as_str()));
     if is_a_package {
         return Ok(Some(ArtefactProvenance::NeverReadForThisKind));
     }
