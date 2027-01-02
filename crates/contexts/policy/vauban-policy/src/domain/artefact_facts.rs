@@ -137,6 +137,8 @@ pub struct Finding {
     /// Whether its component's version could be compared with the advisory's range; where it could
     /// not, the advisory may affect it.
     pub is_version_compared: bool,
+    /// Whether its advisory reports no vulnerability: it is shown, and refuses nothing.
+    pub is_informational: bool,
     pub scoring: Scoring,
     pub fixed_version: Option<String>,
 }

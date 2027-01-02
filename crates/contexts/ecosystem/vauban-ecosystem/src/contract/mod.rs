@@ -4,6 +4,7 @@ pub enum Ecosystem {
     Oci,
     Npm,
     Maven,
+    Cargo,
 }
 
 impl Ecosystem {
@@ -13,6 +14,7 @@ impl Ecosystem {
             Self::Oci => "oci",
             Self::Npm => "npm",
             Self::Maven => "maven",
+            Self::Cargo => "cargo",
         }
     }
 }
@@ -25,6 +27,7 @@ impl std::str::FromStr for Ecosystem {
             "oci" => Ok(Self::Oci),
             "npm" => Ok(Self::Npm),
             "maven" => Ok(Self::Maven),
+            "cargo" => Ok(Self::Cargo),
             unknown => Err(UnknownEcosystem(unknown.to_owned())),
         }
     }
@@ -64,6 +67,12 @@ mod tests {
     #[test]
     fn names_maven_as_a_declaration_spells_it() {
         assert_eq!(Ecosystem::Maven.as_str(), "maven");
+    }
+
+    #[test]
+    fn reads_cargo_from_the_name_a_declaration_spells() {
+        assert_eq!("cargo".parse::<Ecosystem>(), Ok(Ecosystem::Cargo));
+        assert_eq!(Ecosystem::Cargo.as_str(), "cargo");
     }
 
     #[test]

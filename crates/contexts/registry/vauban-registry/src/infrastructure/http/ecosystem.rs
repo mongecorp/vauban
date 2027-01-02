@@ -9,6 +9,7 @@ pub enum EcosystemView {
     Oci,
     Npm,
     Maven,
+    Cargo,
 }
 
 impl From<Ecosystem> for EcosystemView {
@@ -17,6 +18,7 @@ impl From<Ecosystem> for EcosystemView {
             Ecosystem::Oci => Self::Oci,
             Ecosystem::Npm => Self::Npm,
             Ecosystem::Maven => Self::Maven,
+            Ecosystem::Cargo => Self::Cargo,
         }
     }
 }

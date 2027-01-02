@@ -172,6 +172,7 @@ pub enum ClientEcosystemView {
     Oci,
     Npm,
     Maven,
+    Cargo,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -474,6 +475,7 @@ impl ReachableView {
                 ClientEcosystem::Oci => ClientEcosystemView::Oci,
                 ClientEcosystem::Npm => ClientEcosystemView::Npm,
                 ClientEcosystem::Maven => ClientEcosystemView::Maven,
+                ClientEcosystem::Cargo => ClientEcosystemView::Cargo,
             },
             kind: match reachable.shape {
                 RepositoryShape::Local => RepositoryKindView::Local,

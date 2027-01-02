@@ -1,3 +1,4 @@
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
@@ -175,7 +176,21 @@ pub trait RangesInForce: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RangesOfSet {
     pub advisory_set: i64,
-    pub ranges: Vec<FiledRange>,
+    pub ranges: Vec<RangeInForce>,
+}
+
+/// A filed range, with what its advisory's record says beside whom it affects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RangeInForce {
+    pub filed: FiledRange,
+    pub aliases: Vec<String>,
+    pub is_informational: bool,
+}
+
+impl Borrow<FiledRange> for RangeInForce {
+    fn borrow(&self) -> &FiledRange {
+        &self.filed
+    }
 }
 
 /// The committed advisory sets whose delta is still to be matched.

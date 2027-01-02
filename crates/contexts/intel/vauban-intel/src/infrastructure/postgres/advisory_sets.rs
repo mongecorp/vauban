@@ -238,12 +238,13 @@ async fn keep(
     let changed = sqlx::query_scalar!(
         "INSERT INTO advisory
                 (feed, id, modified, aliases, document, changed_in_set, severity, is_scored,
-                 score, changed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, clock_timestamp())
+                 score, is_informational, changed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9, clock_timestamp())
          ON CONFLICT (feed, id) DO UPDATE
            SET modified = EXCLUDED.modified, aliases = EXCLUDED.aliases,
                document = EXCLUDED.document, changed_in_set = EXCLUDED.changed_in_set,
                severity = EXCLUDED.severity, is_scored = true, score = EXCLUDED.score,
+               is_informational = EXCLUDED.is_informational,
                changed_at = EXCLUDED.changed_at,
                unlisted_in_set = NULL
            WHERE advisory.modified < EXCLUDED.modified
@@ -261,6 +262,7 @@ async fn keep(
         set,
         advisory.severity,
         advisory.score.map(BaseScore::value),
+        advisory.is_informational,
     )
     .fetch_optional(&mut **transaction)
     .await

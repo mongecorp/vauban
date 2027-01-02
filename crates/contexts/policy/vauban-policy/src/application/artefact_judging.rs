@@ -1026,6 +1026,7 @@ pub(super) fn judged_finding(published: PublishedFinding) -> Finding {
         },
         is_severity_stated: published.severity.is_some() || rated.is_some(),
         is_version_compared: published.is_version_compared,
+        is_informational: published.is_informational,
         scoring: published.scoring,
         fixed_version: published.fixed_version,
     }

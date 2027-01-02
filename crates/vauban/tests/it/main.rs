@@ -8,6 +8,7 @@ mod attachments_awaited;
 mod attachments_beside_their_image;
 mod attested_on_its_index;
 mod audited_registry;
+mod cargo_protocol;
 mod carried_bundle_age;
 mod components_not_compared;
 mod composition;

@@ -13,6 +13,9 @@ pub struct Advisory {
     pub severity: Option<String>,
     /// The highest base score of the CVSS vectors the record states.
     pub score: Option<BaseScore>,
+    /// Whether it reports no vulnerability, only that a package is no longer maintained or a notice
+    /// about it.
+    pub is_informational: bool,
     pub ranges: Vec<AdvisoryRange>,
     /// The record as the feed published it.
     pub document: Vec<u8>,
@@ -87,6 +90,13 @@ struct OsvAffected {
     package: Option<OsvPackage>,
     #[serde(default)]
     ranges: Vec<OsvRange>,
+    database_specific: Option<AffectedDatabaseSpecific>,
+}
+
+/// What RustSec says an advisory is where it reports no vulnerability.
+#[derive(Deserialize)]
+struct AffectedDatabaseSpecific {
+    informational: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -135,10 +145,23 @@ impl Advisory {
                 .database_specific
                 .and_then(|specific| specific.severity),
             score: highest_base_score(&record.severity),
+            is_informational: is_informational(&record.affected),
             ranges,
             document: document.to_vec(),
         })
     }
+}
+
+/// An unsound crate is a vulnerability yet to be exploited, so it does not count as informational.
+fn is_informational(affected: &[OsvAffected]) -> bool {
+    !affected.is_empty()
+        && affected.iter().all(|affected| {
+            affected
+                .database_specific
+                .as_ref()
+                .and_then(|specific| specific.informational.as_deref())
+                .is_some_and(|said| matches!(said, "unmaintained" | "notice"))
+        })
 }
 
 /// A vector that cannot be read states no score.

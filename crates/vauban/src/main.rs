@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use clap::Parser;
 
 mod admitted_requests;
+mod cargo_repositories;
 mod connections;
 mod contexts;
 mod database_pool;
