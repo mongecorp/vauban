@@ -66,6 +66,7 @@ fn running(mut command: Command) -> Running {
 /// What an answer says: its status and its body.
 pub struct Answer {
     pub status: u16,
+    pub head: String,
     pub body: String,
 }
 
@@ -128,6 +129,12 @@ impl ServedRegistry {
     /// A `GET` of `path` by nobody in particular.
     pub fn reads_anonymously(&self, path: &str) -> Answer {
         self.asks_with("Accept: */*", "GET", path, "application/json", b"")
+    }
+
+    /// A `GET` of `path` as Cargo asks it, which sends its token alone.
+    pub fn reads_as_cargo(&self, path: &str) -> Answer {
+        let credential = format!("Authorization: {}", self.bearer);
+        self.asks_with(&credential, "GET", path, "application/json", b"")
     }
 
     /// A `GET` of `path` as the holder signed in to the web interface asks it.
@@ -203,6 +210,7 @@ impl ServedRegistry {
         let status = head.split(' ').nth(1).expect("a status line");
         Answer {
             status: status.parse().expect("a status"),
+            head: head.to_owned(),
             body: body.to_owned(),
         }
     }
