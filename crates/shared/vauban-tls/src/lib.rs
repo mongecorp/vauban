@@ -5,9 +5,15 @@ use std::sync::Arc;
 use rustls::crypto::aws_lc_rs;
 use rustls::{ClientConfig, RootCertStore};
 
+/// How many connections to one host a client keeps for its next requests: each keeps the buffers its
+/// last answer filled, up to some hundreds of KiB, which no memory budget counts.
+const IDLE_CONNECTIONS: usize = 16;
+
 /// An HTTP client builder over that TLS, trusting the platform's roots.
 pub fn http_client() -> reqwest::ClientBuilder {
-    reqwest::Client::builder().use_preconfigured_tls(client_config())
+    reqwest::Client::builder()
+        .pool_max_idle_per_host(IDLE_CONNECTIONS)
+        .use_preconfigured_tls(client_config())
 }
 
 fn client_config() -> ClientConfig {
