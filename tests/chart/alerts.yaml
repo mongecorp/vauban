@@ -146,7 +146,7 @@ tests:
         exp_alerts: []
       - alertname: VaubanRequestsWaiting
         eval_time: 30m
-        exp_alerts: [{ exp_labels: { severity: ticket, pod: serve-1 }, exp_annotations: { summary: "serve-1 has had more requests than it handles at once for five minutes; those that wait 30 seconds are refused.", runbook_url: "https://monge.build/vauban/docs/operate/alerts#VaubanRequestsWaiting" } }]
+        exp_alerts: [{ exp_labels: { severity: ticket, pod: serve-1 }, exp_annotations: { summary: "serve-1 has had more requests than it handles at once for five minutes; those that wait 30 seconds are refused, an npm document after 80.", runbook_url: "https://monge.build/vauban/docs/operate/alerts#VaubanRequestsWaiting" } }]
       - alertname: VaubanRequestsWaiting
         eval_time: 35m
         exp_alerts: []
