@@ -7,6 +7,7 @@ type HeldPackageView = components['schemas']['HeldPackageView'];
 const NPM_TARBALL = 'application/vnd.vauban.npm.tarball+gzip';
 const MAVEN_JAR = 'application/java-archive';
 const MAVEN_POM = 'application/vnd.vauban.maven.pom+xml';
+const CARGO_CRATE = 'application/vnd.vauban.cargo.crate+gzip';
 const OCI_MANIFEST = 'application/vnd.oci.image.manifest.v1+json';
 const OCI_INDEX = 'application/vnd.oci.image.index.v1+json';
 const DOCKER_MANIFEST = 'application/vnd.docker.distribution.manifest.v2+json';
@@ -28,6 +29,8 @@ export function mediaTypeSaid(mediaType: string): string {
       return $localize`Maven archive`;
     case MAVEN_POM:
       return $localize`Maven pom`;
+    case CARGO_CRATE:
+      return $localize`Rust crate`;
     default:
       return mediaType;
   }
@@ -45,6 +48,7 @@ export function kindSaid(mediaType: string, ecosystem: string): string {
     case NPM_TARBALL:
     case MAVEN_JAR:
     case MAVEN_POM:
+    case CARGO_CRATE:
       return mediaTypeSaid(mediaType);
     default:
       return ecosystemSaid(ecosystem);

@@ -2,6 +2,7 @@ mod apk;
 mod component;
 mod composer;
 mod composition;
+pub(crate) mod crate_manifest;
 mod debian_copyright;
 mod distribution;
 mod dpkg;

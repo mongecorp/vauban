@@ -35,6 +35,12 @@ impl<S: BlobStore + 'static> LayerTraversal for StoredLayerTraversal<S> {
             .await
     }
 
+    async fn read_crate(&self, packed: &Digest) -> Result<PackageDatabases, TraversalError> {
+        let traversal = Traversal::of_crate(self.limits.clone());
+        self.traverse_with(traversal, std::slice::from_ref(packed))
+            .await
+    }
+
     async fn read_java_archive(
         &self,
         archive: &Digest,

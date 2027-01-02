@@ -1,7 +1,7 @@
 //! Why an artefact is not composed, told from what it is held as, its stored manifest, and what
 //! became of composing it.
 
-use vauban_registry::contract::{HeldMediaTypes, MAVEN_JAR, NPM_TARBALL, OCI_INDEX_TYPES};
+use vauban_registry::contract::{HeldMediaTypes, OCI_INDEX_TYPES, PACKAGE_TYPES};
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{
@@ -75,7 +75,7 @@ impl<H: HeldMediaTypes, M: ImageManifests, G: LearntComposability>
         if let Some(is_composable) = self.given_up.is_composable(digest, media_type).await? {
             return Ok(is_composable);
         }
-        let is_composed_whole = media_type == NPM_TARBALL || media_type == MAVEN_JAR;
+        let is_composed_whole = PACKAGE_TYPES.contains(&media_type);
         let is_composable = is_composed_whole || self.is_image(digest, media_type).await?;
         self.given_up
             .learn(digest, media_type, is_composable)

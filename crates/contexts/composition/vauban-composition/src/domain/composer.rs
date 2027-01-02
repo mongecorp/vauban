@@ -3,8 +3,8 @@
 use vauban_identity_contract::PrincipalId;
 use vauban_registry::contract::HeldMediaTypes;
 use vauban_registry::contract::{
-    ArtefactHeldAs, ArtefactIngested, HeldAs, HeldEcosystem, MAVEN_JAR, MavenSbomSupplied,
-    NPM_TARBALL,
+    ArtefactHeldAs, ArtefactIngested, CARGO_CRATE, HeldAs, HeldEcosystem, MAVEN_JAR,
+    MavenSbomSupplied, NPM_TARBALL,
 };
 use vauban_storage::contract::Digest;
 
@@ -146,6 +146,12 @@ where
                     .learn(digest, &ingested.media_type, true)
                     .await?;
                 self.extractor.extract_npm_tarball(digest).await?
+            }
+            CARGO_CRATE => {
+                self.records
+                    .learn(digest, &ingested.media_type, true)
+                    .await?;
+                self.extractor.extract_crate(digest).await?
             }
             media_type => match self.manifests.layers(digest, media_type).await {
                 Ok(Some(layers)) => {

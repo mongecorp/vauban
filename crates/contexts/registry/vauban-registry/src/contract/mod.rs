@@ -86,6 +86,9 @@ pub const MAVEN_POM: &str = "application/vnd.vauban.maven.pom+xml";
 /// The media type a crate is ingested as: Cargo registers none of its own.
 pub const CARGO_CRATE: &str = "application/vnd.vauban.cargo.crate+gzip";
 
+/// The media types of what one file packs whole: a package's version, never an image.
+pub const PACKAGE_TYPES: [&str; 3] = [NPM_TARBALL, MAVEN_JAR, CARGO_CRATE];
+
 /// The outbox topic of [`ArtefactIngested`].
 pub const ARTEFACT_INGESTED: &str = "artefact.ingested";
 
