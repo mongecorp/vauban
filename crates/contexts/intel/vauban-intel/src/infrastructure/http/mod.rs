@@ -14,7 +14,7 @@ pub use advisory_feeds::{
 };
 pub use affected::{AFFECTED, AffectedApi, AffectedView, affected_router};
 pub use artefact_findings::{
-    ARTEFACT_FINDINGS, ArtefactFindingsApi, ArtefactFindingsView, FindingView,
+    ARTEFACT_FINDINGS, ArtefactFindingsApi, ArtefactFindingsView, FindingView, ImageFindingsView,
     artefact_findings_router,
 };
 pub use findings_register::{

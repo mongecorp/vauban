@@ -17,7 +17,10 @@ type ArtefactProvenanceView = components['schemas']['ArtefactProvenanceView'];
       }
       @default {
         @if (provenance().attestations.length === 0) {
-          <p class="text-sm" i18n>No provenance attestation is attached to this digest.</p>
+          <p class="text-sm" i18n>
+            No provenance attestation is attached to this digest. One that a build tool only lists
+            inside a multi-arch image is not signed, and is not read.
+          </p>
         } @else {
           <ul class="flex flex-col ruled item-list divide-y border-b">
             @for (attestation of provenance().attestations; track attestation.digest) {

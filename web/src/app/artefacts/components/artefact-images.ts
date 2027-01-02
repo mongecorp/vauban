@@ -6,8 +6,10 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideDownload } from '@ng-icons/lucide';
 import { signCheck, signDash } from '@shared/signs';
 import { shortDigest } from '../listed-image';
+import { withoutHttps } from '@shared/upstream';
 
 type IndexedImageView = components['schemas']['IndexedImageView'];
+type LackingView = components['schemas']['LackingView'];
 
 /** Each image a multi-arch image lists, and where it is held, on one row each. */
 @Component({
@@ -61,13 +63,10 @@ type IndexedImageView = components['schemas']['IndexedImageView'];
                 <p class="text-muted-foreground flex items-center gap-1">
                   @if (lacking.isDownloadedWhenPulled) {
                     <ng-icon name="lucideDownload" aria-hidden="true" />
-                    <ng-container i18n
-                      >Not held in {{ lacking.repository }} yet: it is downloaded when it is first
-                      pulled</ng-container
-                    >
+                    {{ notHeldYet(lacking) }}
                   } @else {
                     <ng-icon name="signDash" aria-hidden="true" />
-                    <ng-container i18n>Not held in {{ lacking.repository }}</ng-container>
+                    <ng-container i18n>Not held locally in {{ lacking.repository }}</ng-container>
                   }
                 </p>
               }
@@ -88,6 +87,13 @@ export class ArtefactImages {
 
   protected heldIn(repositories: string[]): string {
     const all = this.joined.format(repositories);
-    return $localize`Held in ${all}:repositories:`;
+    return $localize`Held locally in ${all}:repositories:`;
+  }
+
+  /** A remote's name often reads as its upstream's, so both are said. */
+  protected notHeldYet({ repository, upstream }: LackingView): string {
+    return upstream
+      ? $localize`Not held locally in ${repository}:repository: yet: it is downloaded from ${withoutHttps(upstream)}:upstream: when it is first pulled`
+      : $localize`Not held locally in ${repository}:repository: yet: it is downloaded when it is first pulled`;
   }
 }

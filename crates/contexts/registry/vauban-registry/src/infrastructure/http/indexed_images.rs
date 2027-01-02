@@ -19,6 +19,7 @@ use crate::application::port::{
     JsonDocuments, ManifestHolders, Placements, Repositories, RepositoryReading,
 };
 use crate::application::{IndexedImage, IndexedImages, Lacking, Listing};
+use crate::domain::Upstream;
 
 pub const IMAGES: &str = "/api/artefacts/{digest}/images";
 
@@ -64,6 +65,10 @@ pub struct LackingView {
     repository: String,
     /// The repository downloads it from its upstream once it is pulled.
     is_downloaded_when_pulled: bool,
+    /// The upstream it would download it from; absent where it downloads nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "https://registry-1.docker.io/library/nginx")]
+    upstream: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -92,7 +97,8 @@ impl From<Lacking> for LackingView {
     fn from(lacking: Lacking) -> Self {
         Self {
             repository: lacking.repository,
-            is_downloaded_when_pulled: lacking.is_remote,
+            is_downloaded_when_pulled: lacking.downloads_from.is_some(),
+            upstream: lacking.downloads_from.as_ref().map(Upstream::shown),
         }
     }
 }
