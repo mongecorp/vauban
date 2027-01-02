@@ -2250,7 +2250,7 @@
       "id": 66,
       "type": "timeseries",
       "title": "Requests not answered yet",
-      "description": "Requests being handled by each serve, or waiting to be. It handles 1024 at once; the others wait, and are refused after 30 seconds.",
+      "description": "Requests being handled by each serve, or waiting to be. It handles 1024 at once, half of them npm documents at most; the others wait, and are refused after 30 seconds, an npm document after 80.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

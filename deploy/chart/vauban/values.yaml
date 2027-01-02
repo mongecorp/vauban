@@ -53,7 +53,8 @@ serve:
     # Transfers waiting for memory in each pod on average, above which another replica is added.
     waitingTransfersPerReplica: 1
     # Requests each pod has yet to answer on average, above which another replica is added. Each serve
-    # handles 1024 at once; the others wait, and are refused with a 503 after 30 seconds.
+    # handles 1024 at once, half of them npm documents at most; the others wait, and are refused with
+    # a 503 after 30 seconds, an npm document after 80.
     unansweredRequestsPerReplica: 512
     # Bytes each pod sends per second on average, above which another replica is added.
     bytesSentPerSecondPerReplica: 100M
