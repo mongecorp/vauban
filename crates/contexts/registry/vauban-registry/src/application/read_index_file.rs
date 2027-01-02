@@ -49,6 +49,15 @@ where
         else {
             return Ok(None);
         };
+        self.index_file_in(&repository, crate_name).await
+    }
+
+    /// The same, in a `repository` the caller may read.
+    pub(super) async fn index_file_in(
+        &self,
+        repository: &Repository,
+        crate_name: &CrateName,
+    ) -> Result<Option<Bytes>, PackageReadingUnavailable> {
         let kept = self
             .index_files
             .kept(repository.name(), crate_name)
@@ -56,11 +65,11 @@ where
             .map_err(unavailable)?;
         let file = match (kept, repository.fetches_from()) {
             (Some(kept), Some(upstream)) => {
-                self.brought_up_to_date(&repository, upstream, crate_name, kept)
+                self.brought_up_to_date(repository, upstream, crate_name, kept)
                     .await?
             }
             (None, Some(upstream)) => {
-                let Some(read) = self.read(&repository, upstream, crate_name).await? else {
+                let Some(read) = self.read(repository, upstream, crate_name).await? else {
                     return Ok(None);
                 };
                 read

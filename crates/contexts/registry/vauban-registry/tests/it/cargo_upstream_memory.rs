@@ -1,13 +1,14 @@
-//! An index file takes its share of the memory budget from before it is read, from the upstream or
-//! from what is kept, until its client has read it.
+//! An index file or a crate takes its share of the memory budget from before it is read, from the
+//! upstream or from what is kept, until it is dropped.
 
 use std::time::Duration;
 
 use axum::Router;
+use axum::routing::get;
 use vauban_ecosystem::contract::CrateName;
 use vauban_memory_budget::MemoryBudget;
 use vauban_registry::application::port::{CrateUpstream, IndexFile, IndexFiles, IndexRead};
-use vauban_registry::domain::{RepositoryName, Upstream};
+use vauban_registry::domain::{ListedCrate, RepositoryName, Upstream};
 use vauban_registry::infrastructure::cargo_upstream::HttpCrateUpstream;
 use vauban_registry::infrastructure::postgres::PostgresIndexFiles;
 
@@ -28,7 +29,10 @@ async fn an_upstream() -> Upstream {
         .await
         .expect("a local port");
     let address = listener.local_addr().expect("a bound address");
-    let router = Router::new().fallback(|| async { LINES.to_vec() });
+    let config = format!(r#"{{"dl":"http://{address}/crates"}}"#);
+    let router = Router::new()
+        .route("/config.json", get(|| async { config }))
+        .fallback(|| async { LINES.to_vec() });
     tokio::spawn(async move { axum::serve(listener, router).await });
     format!("http://{address}").parse().expect("an upstream")
 }
@@ -53,6 +57,23 @@ async fn is_waiting(asked: impl Future) -> bool {
     tokio::time::timeout(Duration::from_millis(500), asked)
         .await
         .is_err()
+}
+
+#[tokio::test]
+async fn a_crate_read_from_its_upstream_takes_its_size_until_it_is_dropped() {
+    let memory = MemoryBudget::of(4000);
+    let reading = HttpCrateUpstream::default().within(memory.clone());
+    let line = br#"{"name":"syn","vers":"1.0.0","cksum":"aa"}"#;
+    let syn = ListedCrate::listed_in(line, "syn", "1.0.0").expect("a listed crate");
+
+    let read = reading.crate_file(&an_upstream().await, &syn).await;
+
+    let Ok(Some(content)) = read else {
+        panic!("the upstream serves it: {read:?}");
+    };
+    assert_eq!((&content[..], used(&memory)), (&LINES[..], 1000.0));
+    drop(content);
+    assert_eq!(used(&memory), 0.0);
 }
 
 #[tokio::test]

@@ -83,6 +83,9 @@ pub const MAVEN_JAR: &str = "application/java-archive";
 /// The media type a Maven release that holds only its pom is listed as; never ingested nor judged.
 pub const MAVEN_POM: &str = "application/vnd.vauban.maven.pom+xml";
 
+/// The media type a crate is ingested as: Cargo registers none of its own.
+pub const CARGO_CRATE: &str = "application/vnd.vauban.cargo.crate+gzip";
+
 /// The outbox topic of [`ArtefactIngested`].
 pub const ARTEFACT_INGESTED: &str = "artefact.ingested";
 
@@ -132,6 +135,7 @@ pub struct HeldAs {
 pub enum HeldEcosystem {
     Npm,
     Maven,
+    Cargo,
 }
 
 impl HeldAs {
@@ -145,6 +149,16 @@ impl HeldAs {
             ecosystem: HeldEcosystem::Npm,
             namespace,
             name,
+            version: version.to_owned(),
+        }
+    }
+
+    /// A crate, by its name as published.
+    pub fn cargo(crate_name: &str, version: &str) -> Self {
+        Self {
+            ecosystem: HeldEcosystem::Cargo,
+            namespace: None,
+            name: crate_name.to_owned(),
             version: version.to_owned(),
         }
     }

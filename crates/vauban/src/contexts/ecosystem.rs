@@ -18,9 +18,9 @@ use vauban_intel::infrastructure::postgres::PostgresFiledAdvisories;
 use vauban_memory_budget::MemoryBudget;
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::{
-    DownloadPlaces, IndexReading, LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload,
-    MavenPullThrough, PackageDeprecation, PackageDownload, PackagePublication, PackageReading,
-    PackageTagging, WITHDRAWAL_WINDOW,
+    CrateDownload, DownloadPlaces, IndexReading, LARGEST_MAVEN_FILE, MavenDeployment,
+    MavenDownload, MavenPullThrough, PackageDeprecation, PackageDownload, PackagePublication,
+    PackageReading, PackageTagging, WITHDRAWAL_WINDOW,
 };
 use vauban_registry::infrastructure::cargo_upstream::HttpCrateUpstream;
 use vauban_registry::infrastructure::postgres::{
@@ -28,7 +28,9 @@ use vauban_registry::infrastructure::postgres::{
     PostgresRepositories,
 };
 
-use crate::cargo_repositories::{RegistryCargoIndex, RegistryCargoRepositories};
+use crate::cargo_repositories::{
+    RegistryCargoCrates, RegistryCargoIndex, RegistryCargoRepositories,
+};
 use crate::contexts::authorising;
 use crate::contexts::registry::NpmUpstreamSettings;
 use crate::contexts::registry::protocols::Protocols;
@@ -102,14 +104,27 @@ pub fn cargo_protocol(shared: &Protocols, memory: MemoryBudget, origin: PublicOr
     let pool = &shared.pool;
     let repositories =
         RegistryCargoRepositories::new(PostgresRepositories::new(pool.clone()), authorising(pool));
-    let index = RegistryCargoIndex(IndexReading {
+    let index = || IndexReading {
         repositories: PostgresRepositories::new(pool.clone()),
         access: shared.access(),
         upstream: HttpCrateUpstream::default().within(memory.clone()),
-        index_files: PostgresIndexFiles::new(pool.clone(), memory),
+        index_files: PostgresIndexFiles::new(pool.clone(), memory.clone()),
         fresh_for: INDEX_FILE_FRESH_FOR,
+    };
+    let crates = RegistryCargoCrates(CrateDownload {
+        index: index(),
+        versions: PostgresPackageVersions::new(pool.clone()),
+        store: shared.cache.clone(),
+        enforcement: shared.enforcement.clone(),
+        trail: shared.trail(),
     });
-    cargo::router(Cargo::new(shared.bearers(), repositories, index, origin))
+    cargo::router(Cargo::new(
+        shared.bearers(),
+        repositories,
+        RegistryCargoIndex(index()),
+        crates,
+        origin,
+    ))
 }
 
 pub fn maven_protocol(shared: &Protocols, proxies: TrustedProxies, origin: PublicOrigin) -> Router {
