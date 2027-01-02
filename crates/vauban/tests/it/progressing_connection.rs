@@ -46,6 +46,20 @@ async fn fails_a_download_the_client_stops_reading() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn sends_on_a_connection_the_system_sets_no_bound_on() {
+    let (mut connection, mut client) = tokio::net::UnixStream::pair().expect("a local connection");
+
+    stalled_connections::bound_what_is_unsent(socket2::SockRef::from(&connection));
+
+    let sent = connection.write_all(b"ok").await;
+    let mut received = [0; 2];
+    let read = client.read_exact(&mut received).await;
+    assert!(sent.is_ok() && read.is_ok());
+    assert_eq!(&received, b"ok");
+}
+
 #[tokio::test]
 async fn sends_the_pieces_of_an_answer_together_without_copying_them_first() {
     let (connection, _client) = duplex(64);
@@ -371,14 +385,46 @@ async fn fails_a_download_over_a_socket_the_client_stops_reading() {
     assert!(received < A_DOWNLOAD, "{received} bytes arrived");
 }
 
+/// A download without an end, and how many bytes of it were asked for so far.
+fn an_endless_download() -> (axum::Router, Arc<AtomicUsize>) {
+    let asked_for = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&asked_for);
+    let pieces = move || {
+        let counted = Arc::clone(&counted);
+        axum::body::Body::from_stream(futures_util::stream::repeat_with(move || {
+            counted.fetch_add(A_PIECE, Ordering::SeqCst);
+            Ok::<_, std::io::Error>(vec![7_u8; A_PIECE])
+        }))
+    };
+    let app =
+        axum::Router::new().route("/download", axum::routing::get(|| async move { pieces() }));
+    (app, asked_for)
+}
+
+const A_PIECE: usize = 16 * 1024;
+/// What the client's socket takes, the connection's own buffer, and room to spare.
+const LITTLE: usize = 256 * 1024;
+
+#[tokio::test]
+async fn holds_little_of_a_download_its_client_does_not_read() {
+    let (app, asked_for) = an_endless_download();
+    let address = served(app).await;
+    let _unread = requested(&address).await;
+
+    tokio::time::sleep(LIMIT / 2).await;
+
+    let held = asked_for.load(Ordering::SeqCst);
+    assert!((1..LITTLE).contains(&held), "{held} bytes are held");
+}
+
 const A_STOP_DURING_THE_DOWNLOAD: Duration = Duration::from_millis(200);
 const LONGER_THAN_THE_SLOW_READER_TAKES_FOR_WHAT_IS_IN_FLIGHT: Duration = Duration::from_secs(5);
 
 /// Reads the answer to its end as `received` does, counting into `so_far` as bytes arrive.
-async fn counted(mut stream: tokio::net::TcpStream, so_far: Arc<AtomicUsize>) {
+async fn counted(mut stream: tokio::net::TcpStream, pause: Duration, so_far: Arc<AtomicUsize>) {
     let mut buffer = vec![0; 4 * 1024];
     loop {
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        tokio::time::sleep(pause).await;
         match stream.read(&mut buffer).await {
             Ok(0) | Err(_) => return,
             Ok(read) => so_far.fetch_add(read, Ordering::SeqCst),
@@ -400,7 +446,12 @@ async fn stops_only_once_a_slow_client_has_read_the_last_bytes_of_a_download() {
         tokio::time::sleep(A_STOP_DURING_THE_DOWNLOAD),
     ));
     let so_far = Arc::new(AtomicUsize::new(0));
-    let client = tokio::spawn(counted(requested(&address).await, Arc::clone(&so_far)));
+    let pause = Duration::from_millis(20);
+    let client = tokio::spawn(counted(
+        requested(&address).await,
+        pause,
+        Arc::clone(&so_far),
+    ));
     server.await.expect("the server stops");
     let read_when_stopped = so_far.load(Ordering::SeqCst);
 
@@ -560,9 +611,17 @@ async fn waits_for_the_last_bytes_of_a_download_no_longer_than_the_limit() {
         .local_addr()
         .expect("the port is bound")
         .to_string();
-    let server = tokio::spawn(stopped_after(listener, a_large_download()));
+    let app = axum::Router::new().route(
+        "/download",
+        axum::routing::get(|| async { vec![7_u8; A_DOWNLOAD / 4] }),
+    );
+    let server = tokio::spawn(stopped_after(listener, app));
     let so_far = Arc::new(AtomicUsize::new(0));
-    let client = tokio::spawn(counted(requested(&address).await, Arc::clone(&so_far)));
+    let client = tokio::spawn(counted(
+        requested(&address).await,
+        WELL_UNDER_THE_LIMIT,
+        Arc::clone(&so_far),
+    ));
 
     server.await.expect("the server stops");
     let read_when_stopped = so_far.load(Ordering::SeqCst);
