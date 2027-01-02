@@ -4,6 +4,7 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use time::format_description::well_known::Rfc3339;
+use vauban_memory_budget::BodyRefused;
 use vauban_policy_contract::{EvaluationStep, Refusal, Undecided};
 use vauban_telemetry::RefusedOnPurpose;
 
@@ -50,6 +51,18 @@ pub(super) enum OciError {
     CouldNotBeEvaluated(EvaluationStep),
     /// A repository that enforces policy could not ask it.
     PolicyUnavailable,
+}
+
+impl From<BodyRefused> for OciError {
+    fn from(refused: BodyRefused) -> Self {
+        match refused {
+            BodyRefused::Unreadable(_) => Self::ManifestInvalid,
+            BodyRefused::OverBudget(refused) => {
+                tracing::warn!(%refused, "a manifest pushed found no memory left");
+                Self::Unavailable
+            }
+        }
+    }
 }
 
 impl OciError {

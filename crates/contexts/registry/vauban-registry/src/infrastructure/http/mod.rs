@@ -50,6 +50,7 @@ use futures_util::TryStreamExt;
 use tokio::io::AsyncRead;
 use tokio_util::io::StreamReader;
 use vauban_ecosystem::contract::Ecosystem;
+use vauban_memory_budget::MemoryBudget;
 use vauban_policy_contract::{Enforcement, PullDecision};
 use vauban_public_origin::PublicOrigin;
 use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
@@ -154,6 +155,7 @@ pub struct Oci<R, M, S, T, G, E = Unenforced> {
     origin: PublicOrigin,
     /// The tags of remotes, followed before a pull is answered; never when none.
     followed_tags: Option<Arc<dyn FollowedTags>>,
+    memory: MemoryBudget,
 }
 
 impl<R, M, S, T, G, E> Oci<R, M, S, T, G, E> {
@@ -176,6 +178,11 @@ impl<R, M, S, T, G, E> Oci<R, M, S, T, G, E> {
             followed_tags: Some(tags),
             ..self
         }
+    }
+
+    /// The same protocol, holding the manifests clients push within `memory`.
+    pub fn within(self, memory: MemoryBudget) -> Self {
+        Self { memory, ..self }
     }
 
     /// The page of the denial under `reference`, where people reach Vauban.
@@ -211,6 +218,7 @@ impl<R: Clone, M: Clone, S, T, G> Oci<R, M, S, T, G> {
             public_url: None,
             origin: PublicOrigin::default(),
             followed_tags: None,
+            memory: MemoryBudget::of_this_container(),
         }
     }
 
@@ -233,6 +241,7 @@ impl<R: Clone, M: Clone, S, T, G> Oci<R, M, S, T, G> {
             public_url: self.public_url,
             origin: self.origin,
             followed_tags: self.followed_tags,
+            memory: self.memory,
         }
     }
 }

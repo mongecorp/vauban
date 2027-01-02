@@ -12,6 +12,8 @@ use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
 use vauban_public_origin::{PublicOrigin, TrustedProxies};
 
 use crate::logged::Logged;
+use vauban_memory_budget::{MIB, MemoryBudget};
+
 use crate::support::{
     Advisories, Answer, Answering, Packages, TOKEN, Tokens, UNANSWERED, answered, declared,
 };
@@ -350,4 +352,26 @@ async fn compresses_a_packument_for_a_client_that_takes_gzip() {
         serde_json::from_reader(flate2::read::GzDecoder::new(compressed.as_ref()))
             .expect("a packument");
     assert_eq!(packument["name"], "left-pad");
+}
+
+#[tokio::test]
+async fn a_packument_holds_its_share_of_memory_until_its_client_has_read_it() {
+    let memory = MemoryBudget::of(MIB);
+    let used = || memory.samples()[1].value;
+    let request = Request::get("/npm/team/js/left-pad")
+        .header("host", "vauban.example")
+        .header("authorization", format!("Bearer {TOKEN}"))
+        .body(Body::empty())
+        .expect("a request");
+
+    let response = router(npm(holding_left_pad()).within(memory.clone()))
+        .oneshot(request)
+        .await
+        .expect("an answer");
+    assert!(used() > 0.0);
+
+    to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    assert_eq!(used(), 0.0);
 }

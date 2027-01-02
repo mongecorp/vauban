@@ -1,13 +1,11 @@
 //! The npm registry a remote repository pulls through from, spoken to as npm's own client does.
 
-use std::sync::Arc;
-
 use bytes::Bytes;
 use futures_util::StreamExt;
 use reqwest::redirect::{Attempt, Policy};
 use reqwest::{StatusCode, header};
 use serde::de::IgnoredAny;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use vauban_memory_budget::{MemoryBudget, Share};
 
 use super::upstream::retry_after_seconds;
 use crate::application::port::{PackageUpstream, PackageUpstreamError};
@@ -17,8 +15,6 @@ use crate::domain::{Upstream, UpstreamPackument};
 pub const MAX_UPSTREAM_PACKUMENT_BYTES: usize = 64 * 1024 * 1024;
 /// The largest tarball read from an upstream: as large as one a client may publish.
 pub const MAX_UPSTREAM_TARBALL_BYTES: usize = 64 * 1024 * 1024;
-/// The memory the tarballs being pulled through take together: two of the largest.
-const TARBALL_MEMORY: usize = 2 * MAX_UPSTREAM_TARBALL_BYTES;
 const MOST_REDIRECTS: usize = 10;
 /// The longest a request to an upstream lasts: well within the lease a refresh is claimed for.
 const LONGEST_REQUEST: std::time::Duration = std::time::Duration::from_secs(2 * 60);
@@ -27,13 +23,13 @@ const LONGEST_REQUEST: std::time::Duration = std::time::Duration::from_secs(2 * 
 pub struct HttpPackageUpstream {
     client: reqwest::Client,
     tokens: Tokens,
-    tarball_memory: Arc<Semaphore>,
+    memory: MemoryBudget,
 }
 
-/// A tarball, and its share of the memory tarballs take, given back once it is dropped.
+/// A tarball, and its share of the memory budget, given back once it is dropped.
 struct HeldTarball {
     content: Vec<u8>,
-    _share: OwnedSemaphorePermit,
+    _share: Share,
 }
 
 impl AsRef<[u8]> for HeldTarball {
@@ -63,8 +59,13 @@ impl HttpPackageUpstream {
                 .build()
                 .expect("the TLS configuration builds a client"),
             tokens: Tokens::of(npmrc),
-            tarball_memory: Arc::new(Semaphore::new(TARBALL_MEMORY)),
+            memory: MemoryBudget::of_this_container(),
         }
+    }
+
+    /// Takes the memory tarballs are held in from `memory`.
+    pub fn within(self, memory: MemoryBudget) -> Self {
+        Self { memory, ..self }
     }
 
     /// What upstream answers at `url`, still to be read; none when it holds nothing there.
@@ -131,22 +132,15 @@ impl PackageUpstream for HttpPackageUpstream {
         let Some(answer) = self.answer(url, "*/*").await? else {
             return Ok(None);
         };
+        let limit = MAX_UPSTREAM_TARBALL_BYTES.min(self.memory.largest_to_store());
         // One of unknown length may turn out as large as any.
-        let length = answer
-            .content_length()
-            .unwrap_or(MAX_UPSTREAM_TARBALL_BYTES as u64);
-        if length > MAX_UPSTREAM_TARBALL_BYTES as u64 {
-            return Err(PackageUpstreamError::TooLarge);
+        let bytes = answer.content_length().unwrap_or(limit as u64);
+        if bytes > limit as u64 {
+            return Err(PackageUpstreamError::TooLarge { bytes, limit });
         }
-        let share = self
-            .tarball_memory
-            .clone()
-            .acquire_many_owned(length as u32)
-            .await
-            .expect("the tarballs' memory is never closed");
-        let content = bounded(answer, MAX_UPSTREAM_TARBALL_BYTES).await?;
+        let share = self.memory.share_to_store(bytes as usize).await?;
         Ok(Some(Bytes::from_owner(HeldTarball {
-            content,
+            content: bounded(answer, limit).await?,
             _share: share,
         })))
     }
@@ -169,18 +163,20 @@ async fn bounded(
     response: reqwest::Response,
     bound: usize,
 ) -> Result<Vec<u8>, PackageUpstreamError> {
-    if response
-        .content_length()
-        .is_some_and(|length| length > bound as u64)
-    {
-        return Err(PackageUpstreamError::TooLarge);
+    let too_large = |bytes| PackageUpstreamError::TooLarge {
+        bytes,
+        limit: bound,
+    };
+    let length = response.content_length().unwrap_or_default();
+    if length > bound as u64 {
+        return Err(too_large(length));
     }
-    let mut body = Vec::with_capacity(response.content_length().unwrap_or_default() as usize);
+    let mut body = Vec::with_capacity(length as usize);
     let mut chunks = response.bytes_stream();
     while let Some(chunk) = chunks.next().await {
         let chunk = chunk.map_err(unreachable)?;
         if body.len() + chunk.len() > bound {
-            return Err(PackageUpstreamError::TooLarge);
+            return Err(too_large((body.len() + chunk.len()) as u64));
         }
         body.extend_from_slice(&chunk);
     }

@@ -12,6 +12,7 @@ use vauban_identity::infrastructure::postgres::{
 use vauban_identity::infrastructure::registry_token::TokenBasicCredentials;
 use vauban_intel::application::AdvisoriesAffecting;
 use vauban_intel::infrastructure::postgres::PostgresFiledAdvisories;
+use vauban_memory_budget::MemoryBudget;
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::{
     DownloadPlaces, LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, MavenPullThrough,
@@ -34,10 +35,11 @@ pub fn npm_protocol(
     shared: &Protocols,
     upstream: &NpmUpstreamSettings,
     places: DownloadPlaces,
+    memory: MemoryBudget,
     origin: PublicOrigin,
 ) -> Result<Router, Box<dyn std::error::Error>> {
     let pool = &shared.pool;
-    let pull_through = upstream.pull_through(pool, places)?;
+    let pull_through = upstream.pull_through(pool, places, memory.clone())?;
     let packages = RegistryNpmPackages {
         publication: PackagePublication {
             repositories: PostgresRepositories::new(pool.clone()),
@@ -83,7 +85,7 @@ pub fn npm_protocol(
             pool.clone(),
         ))),
     );
-    Ok(npm::router(npm.reached_through(origin)))
+    Ok(npm::router(npm.reached_through(origin).within(memory)))
 }
 
 pub fn maven_protocol(shared: &Protocols, proxies: TrustedProxies, origin: PublicOrigin) -> Router {

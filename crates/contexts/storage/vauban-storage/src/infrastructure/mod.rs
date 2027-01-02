@@ -1,5 +1,6 @@
 mod authorised_administration;
 pub mod blob_ledger;
+pub mod budgeted;
 mod cache_signal_log;
 mod content;
 pub mod custody;

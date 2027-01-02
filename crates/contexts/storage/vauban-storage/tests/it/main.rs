@@ -2,6 +2,7 @@
 mod support;
 #[macro_use]
 mod upload_support;
+mod budgeted_store;
 mod cache_signals_api;
 mod custody;
 mod filesystem_store;

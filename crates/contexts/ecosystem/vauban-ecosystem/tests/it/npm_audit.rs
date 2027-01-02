@@ -8,8 +8,11 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use serde_json::{Value, json};
 use vauban_intel_contract::{AffectedRange, AffectedUpTo, AskedPackage, PackageAdvisory};
+use vauban_memory_budget::MemoryBudget;
 
-use crate::support::{Advisories, Answer, Answering, Packages, TOKEN, audited, declared};
+use crate::support::{
+    Advisories, Answer, Answering, Packages, TOKEN, answered_within, audited, declared,
+};
 
 const BULK: &str = "/npm/team/js/-/npm/v1/security/advisories/bulk";
 
@@ -303,4 +306,18 @@ async fn asks_a_token_of_an_anonymous_audit() {
     .await;
 
     assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn refuses_for_now_an_audit_that_finds_no_memory_left() {
+    let memory = MemoryBudget::of(1024);
+    let _held = memory.share(1024).await.expect("the budget is free");
+    let request = Request::post(BULK)
+        .header("authorization", format!("Bearer {TOKEN}"))
+        .body(Body::from(json!({ "left-pad": ["1.0.0"] }).to_string()))
+        .expect("a request");
+
+    let answer = answered_within(memory, Packages::answering(Answering::Kept), request).await;
+
+    assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
 }

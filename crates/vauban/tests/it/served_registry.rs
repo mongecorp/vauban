@@ -159,6 +159,19 @@ impl ServedRegistry {
         }
     }
 
+    /// A `GET` of `path` whose answer is left for the spec to read.
+    #[allow(dead_code, reason = "each test binary uses part of the module")]
+    pub fn starts_reading(&self, path: &str) -> TcpStream {
+        let mut stream = TcpStream::connect(&self.serve.address).expect("serve accepts");
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nConnection: close\r\n\r\n",
+            self.serve.address, self.bearer
+        )
+        .expect("the request is sent");
+        stream
+    }
+
     fn asks_with(
         &self,
         credential: &str,

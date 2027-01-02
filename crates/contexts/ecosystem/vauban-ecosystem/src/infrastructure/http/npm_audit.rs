@@ -1,17 +1,19 @@
 //! `npm audit`'s bulk advisories request: the advisories affecting each version it names.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io::Read;
 
 use axum::Json;
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use flate2::read::GzDecoder;
 use serde_json::{Map, Value, json};
 use vauban_intel_contract::{AskedPackage, PackageAdvisory};
+use vauban_memory_budget::MemoryBudget;
 
-use super::npm::{error, unavailable};
+use super::npm::{body_refused, error, unavailable};
 use crate::application::port::NpmAdvisories;
 use crate::domain::{told_severity, vulnerable_versions};
 
@@ -20,6 +22,8 @@ pub const MAX_AUDIT_BYTES: usize = 4 * 1024 * 1024;
 
 /// The most versions one audit may name, all its packages together.
 pub const MAX_AUDIT_VERSIONS: usize = 10_000;
+
+const TOO_LARGE: &str = "The audit is too large";
 
 /// Why an audit was not read.
 enum Unread {
@@ -31,7 +35,7 @@ enum Unread {
 impl Unread {
     fn answer(self) -> Response {
         match self {
-            Self::TooLarge => error(StatusCode::PAYLOAD_TOO_LARGE, "The audit is too large"),
+            Self::TooLarge => error(StatusCode::PAYLOAD_TOO_LARGE, TOO_LARGE),
             Self::NotGzip => error(StatusCode::BAD_REQUEST, "The audit is not gzip"),
             Self::NotNamesAndVersions => error(
                 StatusCode::BAD_REQUEST,
@@ -43,13 +47,19 @@ impl Unread {
 
 pub(super) async fn audit(
     advisories: &impl NpmAdvisories,
+    memory: &MemoryBudget,
     headers: &HeaderMap,
     body: Body,
 ) -> Response {
-    let asked = match asked(headers, body).await {
+    let sent = match memory.hold(body, MAX_AUDIT_BYTES, |size| size).await {
+        Ok(sent) => sent,
+        Err(refused) => return body_refused(&refused, TOO_LARGE),
+    };
+    let asked = match asked(headers, &sent) {
         Ok(asked) => asked,
         Err(unread) => return unread.answer(),
     };
+    drop(sent);
     match advisories.affecting(&asked).await {
         Ok(affecting) => Json(answer(affecting.into_iter().collect())).into_response(),
         Err(failed) => {
@@ -60,13 +70,10 @@ pub(super) async fn audit(
 }
 
 /// The packages and versions an audit names, read within its bounds.
-async fn asked(headers: &HeaderMap, body: Body) -> Result<Vec<AskedPackage>, Unread> {
-    let sent = to_bytes(body, MAX_AUDIT_BYTES)
-        .await
-        .map_err(|_| Unread::TooLarge)?;
+fn asked(headers: &HeaderMap, sent: &[u8]) -> Result<Vec<AskedPackage>, Unread> {
     let document = match is_gzipped(headers) {
-        true => inflated(&sent).ok_or(Unread::NotGzip)?,
-        false => sent.to_vec(),
+        true => Cow::Owned(inflated(sent).ok_or(Unread::NotGzip)?),
+        false => Cow::Borrowed(sent),
     };
     if document.len() > MAX_AUDIT_BYTES {
         return Err(Unread::TooLarge);

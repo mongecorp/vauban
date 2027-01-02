@@ -7,6 +7,7 @@ use futures_util::future::BoxFuture;
 use time::OffsetDateTime;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_memory_budget::{MIB, ShareRefused};
 use vauban_policy_contract::DenialReference;
 use vauban_storage::contract::{Blob, Digest, UploadId};
 
@@ -964,8 +965,10 @@ pub enum PackageUpstreamError {
     /// The upstream limits requests, asking for a wait where it gave one.
     #[error("the upstream limits requests")]
     Limited { retry_after: Option<Duration> },
-    #[error("the upstream answered more than this registry reads")]
-    TooLarge,
+    #[error("the upstream's file is {} MiB, more than the {} MiB this registry reads", .bytes.div_ceil(MIB as u64), .limit / MIB)]
+    TooLarge { bytes: u64, limit: usize },
+    #[error(transparent)]
+    OverBudget(#[from] ShareRefused),
     #[error("the upstream names a tarball on another origin")]
     ElsewhereServed,
 }

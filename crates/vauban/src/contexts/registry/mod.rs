@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
+use vauban_memory_budget::MemoryBudget;
 use vauban_outbox::Worker;
 use vauban_policy::application::PULLS_WAITING_AT_ONCE;
 use vauban_registry::application::{DownloadPlaces, PackagePullThrough};
@@ -72,12 +73,14 @@ impl NpmUpstreamSettings {
         &self,
         pool: &PgPool,
         places: DownloadPlaces,
+        memory: MemoryBudget,
     ) -> Result<PackagePullThrough<HttpPackageUpstream, PostgresUpstreamPackuments>, std::io::Error>
     {
         let upstream = match &self.npm_upstream_credentials {
             Some(path) => HttpPackageUpstream::with_npmrc(&std::fs::read_to_string(path)?),
             None => HttpPackageUpstream::new(),
-        };
+        }
+        .within(memory);
         Ok(PackagePullThrough {
             upstream,
             packuments: PostgresUpstreamPackuments::new(pool.clone()),
@@ -207,7 +210,11 @@ pub fn subscribed(
             UpstreamPackumentStaleHandler::new(
                 PostgresRepositories::new(pool.clone()),
                 PostgresPackageVersions::new(pool.clone()),
-                npm_upstream.pull_through(pool, DownloadPlaces::new(1))?,
+                npm_upstream.pull_through(
+                    pool,
+                    DownloadPlaces::new(1),
+                    MemoryBudget::of_this_container(),
+                )?,
             ),
         );
     Ok(worker)
