@@ -23,6 +23,7 @@ mod openapi;
 mod outbound;
 mod overview;
 mod rebuild_room;
+mod retried_requests;
 mod serve;
 mod signed_artefacts;
 mod stalled_connections;
