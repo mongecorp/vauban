@@ -1,0 +1,33 @@
+{{- with .Values.work.autoscaling }}
+{{- if and .enabled $.Values.serve.databaseSecret.name $.Values.registry.enabled }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $.Release.Name }}-work
+  labels:
+    {{- include "vauban.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: work
+spec:
+  scaleTargetRef:
+    name: {{ $.Release.Name }}-work
+  minReplicaCount: {{ .minReplicas }}
+  maxReplicaCount: {{ .maxReplicas }}
+  # Every work exports the same backlog: the largest is taken, never the sum over the pods.
+  triggers:
+    - type: prometheus
+      name: outbox-depth
+      metadata:
+        serverAddress: {{ include "vauban.prometheusUrl" $ }}
+        query: sum(max by (subscriber) (vauban_outbox_depth{namespace={{ $.Release.Namespace | quote }}}))
+        threshold: {{ .depthPerReplica | quote }}
+        ignoreNullValues: "false"
+    - type: prometheus
+      name: outbox-oldest-age
+      metricType: Value
+      metadata:
+        serverAddress: {{ include "vauban.prometheusUrl" $ }}
+        query: max(vauban_outbox_oldest_age_seconds{namespace={{ $.Release.Namespace | quote }}})
+        threshold: {{ .oldestAgeSeconds | quote }}
+        ignoreNullValues: "false"
+{{- end }}
+{{- end }}

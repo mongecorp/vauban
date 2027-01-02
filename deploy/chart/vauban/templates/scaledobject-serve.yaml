@@ -1,0 +1,46 @@
+{{- with .Values.serve.autoscaling }}
+{{- if .enabled }}
+{{- if lt (int .minReplicas) 2 }}
+{{- fail "serve.autoscaling.minReplicas must be at least 2: one replica is an outage on every rollout" }}
+{{- end }}
+{{- $pods := printf "namespace=%q,pod=~%q" $.Release.Namespace (printf "%s-serve-.+" $.Release.Name) }}
+{{- $memory := printf "container_memory_rss{%s,container=\"serve\"}" $pods }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $.Release.Name }}-serve
+  labels:
+    {{- include "vauban.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: serve
+spec:
+  scaleTargetRef:
+    name: {{ $.Release.Name }}-serve
+  minReplicaCount: {{ .minReplicas }}
+  maxReplicaCount: {{ .maxReplicas }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 600
+  triggers:
+    # The most each pod used in two minutes, as a burst may come and go between two scrapes. A pod that is gone counts
+    # no more.
+    - type: prometheus
+      name: memory
+      metadata:
+        serverAddress: {{ include "vauban.prometheusUrl" $ }}
+        query: sum(max by (pod) (max_over_time({{ $memory }}[2m]) and {{ $memory }}))
+        threshold: {{ .memoryPerReplica | default (include "vauban.halfOfServeMemory" $) | include "vauban.bytes" | quote }}
+        ignoreNullValues: "false"
+    - type: prometheus
+      name: bytes-sent
+      metadata:
+        serverAddress: {{ include "vauban.prometheusUrl" $ }}
+        query: sum(rate(container_network_transmit_bytes_total{{ printf "{%s}" $pods }}[2m]))
+        threshold: {{ include "vauban.bytes" .bytesSentPerSecondPerReplica | quote }}
+        ignoreNullValues: "false"
+{{- end }}
+{{- end }}

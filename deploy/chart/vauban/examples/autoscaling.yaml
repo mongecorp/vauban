@@ -1,0 +1,24 @@
+# serve and work scaled on what they have to do, over your own values: add it with a second --values.
+# The cluster must run KEDA first: this chart's README, Autoscaling.
+
+serve:
+  autoscaling:
+    enabled: true
+  # A new pod reserves the memory it may use, so that it goes where there is room for it.
+  resources:
+    requests: { memory: 512Mi }
+
+work:
+  autoscaling:
+    enabled: true
+
+# What they scale on comes from Prometheus, which scrapes Vauban and the kubelets.
+monitoring:
+  # Your Prometheus; this is the Service the Prometheus Operator creates.
+  prometheusUrl: http://prometheus-operated.monitoring.svc:9090
+  podMonitor:
+    enabled: true
+
+# At their most, three serve and four work need 285: set PostgreSQL's own max_connections to this first.
+database:
+  maxConnections: 300

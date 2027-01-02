@@ -93,6 +93,7 @@ The migrate hook's preflight refuses to migrate until all of it is there, and na
 PostgreSQL must take 200 connections: set its `max_connections`, 100 by default. More replicas, or
 autoscaling, need more: the chart refuses an install that needs more than `database.maxConnections` says, and
 keeps `database.otherConnections` of them for your administration, monitoring and backups.
+[Autoscaling](#autoscaling), which is recommended, needs 285.
 
 **2. Create the Secrets.** Each database Secret holds that role's URL under the key `uri`; add
 `?sslmode=verify-full` to check the server's certificate:
@@ -951,6 +952,71 @@ kubectl -n vauban create secret generic vauban-metrics --from-literal=token=…
 That token can also pull from those repositories: keep it as you would any other. When it expires or is revoked,
 the scrape goes on, and the names stop.
 
+## Autoscaling
+
+**Turn it on, for `serve` and for `work`.** With a fixed number of pods, a burst of downloads fills the memory of
+the `serve` you have, and a burst of pushes leaves images waiting for `work` to read and judge them. It's off by
+default only because it needs KEDA, which your cluster may not run yet.
+
+| | Adds a pod when | From, to |
+| --- | --- | --- |
+| `serve` | its pods use more than half of their memory limit, on average | 2 to 3 |
+| | each pod sends more than 100 MB/s | |
+| `work` | more than 100 events per pod wait in the outbox | 2 to 4 |
+| | the oldest event has waited more than 5 minutes | |
+
+Half of the limit is what keeps room for a burst: as much memory is free as is used, so one pod's worth of two, and
+two of four. A new pod takes about a minute to help, and that room is what serves the requests until then. At
+`maxReplicas` nothing more is added: raise it if `serve` stays there.
+
+**1. Install KEDA.** [KEDA](https://keda.sh) asks Prometheus how much there is to do, and sets the number of pods
+by it. You need both, and Prometheus must scrape Vauban and the kubelets.
+
+```sh
+helm upgrade --install keda keda --repo https://kedacore.github.io/charts --version 2.21.2 \
+  --namespace keda --create-namespace
+```
+
+A cluster has one server of external metrics. Where prometheus-adapter serves them already, take its `external` rules
+out before you install KEDA; its other rules may stay.
+
+**2. Make room in PostgreSQL.** Each `serve` may open 31 connections and each `work` 8, and the chart counts them
+twice, as a stopping `serve` keeps its own until its downloads end. Set `max_connections` in PostgreSQL first, then
+`database.maxConnections` here:
+
+| Most `serve` | Most `work` | Connections |
+| --- | --- | --- |
+| 3 | 4 | 285 |
+| 4 | 4 | 347 |
+| 6 | 8 | 535 |
+
+**3. Turn it on.** `examples/autoscaling.yaml` goes over your own values. Name your Prometheus in it first:
+
+```sh
+helm upgrade --install vauban oci://ghcr.io/mongecorp/charts/vauban --version <version> \
+  --namespace vauban --values values.yaml --values vauban/examples/autoscaling.yaml
+```
+
+**4. Check it.** Both are `READY` and every target shows a value a minute or two later. Where one doesn't, its
+events say what Prometheus didn't answer: nothing scales on that value, and while one is missing no pod is taken away
+either.
+
+```sh
+kubectl -n vauban get scaledobject,hpa
+kubectl -n vauban describe scaledobject vauban-serve
+```
+
+KEDA creates and owns the two `HorizontalPodAutoscaler`: change the values here, never them, and add none of your own
+for `serve` or `work`.
+
+`serve` goes back down one pod every ten minutes, once five have passed with less to do. The pod that stops takes no
+new request and has `serve.terminationGracePeriodSeconds`, 30 minutes, to finish its downloads. A `work` that stops
+hands what it was doing to another at once.
+
+The target follows `serve.resources.limits.memory`. Keep more or less of it free with
+`serve.autoscaling.memoryPerReplica`, and count what `registry.cacheMemorySize` holds for good: a cache of
+half the limit would keep `serve` at its most.
+
 ## Confining the network
 
 On a cluster that enforces network policies, `networkPolicy.enabled` ships one for Vauban. Off, each
@@ -980,8 +1046,8 @@ or use your CNI's own hostname policy beside this one. Cluster DNS stays allowed
 ## Configuring
 
 Every value is described where it is set, in `values.yaml` (`helm show values
-oci://ghcr.io/mongecorp/charts/vauban`). Beside it, `examples/` holds a first install, a policy showing every
-kind of rule, and a declaration of whom a repository trusts. The rest is in the documentation:
+oci://ghcr.io/mongecorp/charts/vauban`). Beside it, `examples/` holds a first install, autoscaling, a policy
+showing every kind of rule, and a declaration of whom a repository trusts. The rest is in the documentation:
 
 | To read about | Go to |
 | --- | --- |
