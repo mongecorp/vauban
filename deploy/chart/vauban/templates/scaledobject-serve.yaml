@@ -4,6 +4,7 @@
 {{- fail "serve.autoscaling.minReplicas must be at least 2: one replica is an outage on every rollout" }}
 {{- end }}
 {{- $pods := printf "namespace=%q,pod=~%q" $.Release.Namespace (printf "%s-serve-.+" $.Release.Name) }}
+{{- $waiting := printf "vauban_memory_budget_waiting{namespace=%q}" $.Release.Namespace }}
 {{- $memory := printf "container_memory_rss{%s,container=\"serve\"}" $pods }}
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -34,6 +35,13 @@ spec:
         serverAddress: {{ include "vauban.prometheusUrl" $ }}
         query: sum(max by (pod) (max_over_time({{ $memory }}[2m]) and {{ $memory }}))
         threshold: {{ .memoryPerReplica | default (include "vauban.halfOfServeMemory" $) | include "vauban.bytes" | quote }}
+        ignoreNullValues: "false"
+    - type: prometheus
+      name: waiting-transfers
+      metadata:
+        serverAddress: {{ include "vauban.prometheusUrl" $ }}
+        query: sum(max by (pod) (max_over_time({{ $waiting }}[2m]) and {{ $waiting }}))
+        threshold: {{ .waitingTransfersPerReplica | quote }}
         ignoreNullValues: "false"
     - type: prometheus
       name: bytes-sent

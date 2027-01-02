@@ -961,13 +961,15 @@ default only because it needs KEDA, which your cluster may not run yet.
 | | Adds a pod when | From, to |
 | --- | --- | --- |
 | `serve` | its pods use more than half of their memory limit, on average | 2 to 3 |
+| | more than one transfer per pod waits for memory | |
 | | each pod sends more than 100 MB/s | |
 | `work` | more than 100 events per pod wait in the outbox | 2 to 4 |
 | | the oldest event has waited more than 5 minutes | |
 
 Half of the limit is what keeps room for a burst: as much memory is free as is used, so one pod's worth of two, and
-two of four. A new pod takes about a minute to help, and that room is what serves the requests until then. At
-`maxReplicas` nothing more is added: raise it if `serve` stays there.
+two of four. A new pod takes about a minute to help, and that room is what serves the requests until then. A transfer
+waits 30 seconds at most, so the pod a wait adds serves those that follow, not the one that waited. At `maxReplicas`
+nothing more is added: raise it if `serve` stays there.
 
 **1. Install KEDA.** [KEDA](https://keda.sh) asks Prometheus how much there is to do, and sets the number of pods
 by it. You need both, and Prometheus must scrape Vauban and the kubelets.
