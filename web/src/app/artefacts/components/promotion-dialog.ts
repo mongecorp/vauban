@@ -13,6 +13,7 @@ import {
   listedImageSaid,
   missingImagesSaid,
 } from '../listed-image';
+import { Sending } from '@shared/sending';
 
 type Problem = components['schemas']['Problem'];
 
@@ -39,6 +40,7 @@ export type PromotionRefusal = Problem &
     HlmLabelImports,
     RefusalFacts,
     RouterLink,
+    Sending,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -93,7 +95,14 @@ export type PromotionRefusal = Problem &
               <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>
-              <button hlmBtn type="button" [disabled]="!tag()" (click)="confirmed.emit(tag())" i18n>
+              <button
+                hlmBtn
+                type="button"
+                [disabled]="!tag()"
+                [vbSending]="isPromoting()"
+                (click)="confirmed.emit(tag())"
+                i18n
+              >
                 Promote
               </button>
             </hlm-dialog-footer>
@@ -108,6 +117,8 @@ export class PromotionDialog {
   readonly target = input.required<string>();
   readonly isAsking = input(false);
   readonly refusal = input<PromotionRefusal | undefined>();
+  /** Whether the promotion is on its way. */
+  readonly isPromoting = input(false);
 
   readonly confirmed = output<string>();
   readonly cancelled = output();

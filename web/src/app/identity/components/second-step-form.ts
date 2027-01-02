@@ -12,7 +12,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { SecondStep } from '../second-step.service';
-import { Sending } from '@shared/sending';
+import { InFlight, Sending } from '@shared/sending';
 
 @Component({
   selector: 'vb-second-step-form',
@@ -119,7 +119,14 @@ import { Sending } from '@shared/sending';
           </hlm-field>
         </form>
         <hlm-field>
-          <button hlmBtn variant="ghost" type="button" (click)="secondStep.signOut()" i18n>
+          <button
+            hlmBtn
+            variant="ghost"
+            type="button"
+            [vbSending]="inFlight.has('sign-out')"
+            (click)="inFlight.once('sign-out', () => secondStep.signOut())"
+            i18n
+          >
             Sign out
           </button>
         </hlm-field>
@@ -129,6 +136,7 @@ import { Sending } from '@shared/sending';
 })
 export class SecondStepForm {
   protected readonly secondStep = inject(SecondStep);
+  protected readonly inFlight = new InFlight();
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   constructor() {

@@ -26,7 +26,7 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { Factor, OwnFactors } from '../own-factors.service';
 import { Refusal } from '@shared/refusal';
-import { Sending } from '@shared/sending';
+import { InFlight, Sending } from '@shared/sending';
 import {
   removalOutcome,
   removeConsequence,
@@ -90,6 +90,7 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
           hlmTooltip="Remove…"
           i18n-hlmTooltip
           [attr.aria-label]="said.remove(label())"
+          [vbSending]="inFlight.has('remove')"
           (click)="isAskingToRemove.set(true)"
         >
           <ng-icon name="signCross" aria-hidden="true" />
@@ -176,6 +177,7 @@ export class FactorRow {
   protected readonly label = computed(() => this.factor().name ?? this.kind());
   protected readonly isRenaming = signal(false);
   protected readonly isAskingToRemove = signal(false);
+  protected readonly inFlight = new InFlight();
   protected readonly isLast = computed(() => {
     const factors = this.own.factors();
     return (factors?.totp.length ?? 0) + (factors?.passkeys.length ?? 0) === 1;
@@ -220,9 +222,10 @@ export class FactorRow {
     this.isAskingToRemove.set(false);
     const outcome = removalOutcome(this.label());
     const next = this.leavesFocusTo();
-    this.toasts.settle(await this.own.remove(this.factor(), this.change()), outcome, () =>
-      next.focus(),
+    const removed = await this.inFlight.once('remove', () =>
+      this.own.remove(this.factor(), this.change()),
     );
+    this.toasts.settle(removed, outcome, () => next.focus());
   }
 
   private change(): string {

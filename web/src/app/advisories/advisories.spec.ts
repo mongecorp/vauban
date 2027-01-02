@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Advisories } from './advisories';
+import { pressWhileBusy } from '@shared/sending.testing';
 
 const ADVISORIES = { method: 'GET', href: '/api/advisories' };
 const TOTAL = { method: 'GET', href: '/api/advisories/total' };
@@ -173,6 +174,16 @@ describe('Advisories', () => {
 
     expect(element(fixture).querySelectorAll('tbody tr').length).toBe(2);
     expect(button(fixture, 'Show more')).toBeUndefined();
+  });
+
+  it('reads the next page once while it waits, and says so on its button', async () => {
+    const fixture = await opened(page({ next: NEXT }));
+
+    button(fixture, 'Show more')!.click();
+    await settled(fixture);
+    pressWhileBusy(button(fixture, 'Show more'));
+    server.expectOne(NEXT.href).flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
   });
 
   it('keeps the rows shown when the next page is refused', async () => {

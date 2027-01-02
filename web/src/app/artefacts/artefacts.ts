@@ -21,6 +21,7 @@ import { AvailableArtefacts, NO_FILTERS } from './available-artefacts';
 import { ArtefactFilters } from './components/artefact-filters';
 import { ArtefactRows } from './components/artefact-rows';
 import { Page } from '@shared/page';
+import { InFlight, Sending } from '@shared/sending';
 
 /** Artefacts: what is available in Vauban. */
 @Component({
@@ -37,6 +38,7 @@ import { Page } from '@shared/page';
     RouterLink,
     Refusal,
     Snippet,
+    Sending,
   ],
   providers: [AvailableArtefacts],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -126,9 +128,16 @@ import { Page } from '@shared/page';
             </div>
             <vb-drawing name="road" class="mt-auto ml-auto w-full max-w-190" />
           }
-          @if (available.more()) {
+          @if (available.more(); as more) {
             <div>
-              <button hlmBtn variant="outline" type="button" (click)="available.showMore()" i18n>
+              <button
+                hlmBtn
+                variant="outline"
+                type="button"
+                [vbSending]="inFlight.has(more.href)"
+                (click)="inFlight.once(more.href, () => available.showMore())"
+                i18n
+              >
                 Show more
               </button>
             </div>
@@ -151,6 +160,7 @@ export class Artefacts implements OnInit {
   private readonly statement = viewChild.required(ListStatement);
 
   protected readonly available = inject(AvailableArtefacts);
+  protected readonly inFlight = new InFlight();
 
   protected readonly placeholders = [1, 2, 3, 4, 5];
 

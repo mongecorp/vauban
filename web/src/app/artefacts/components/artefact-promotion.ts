@@ -16,6 +16,7 @@ import {
   missingImagesSaid,
   unpromotableBecause,
 } from '../listed-image';
+import { InFlight, Sending } from '@shared/sending';
 
 type PromotionPreviewView = components['schemas']['PromotionPreviewView'];
 type PromotionTargetView = components['schemas']['PromotionTargetView'];
@@ -23,7 +24,7 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
 /** Where the artefact could be promoted from one repository, and what policy would say now. */
 @Component({
   selector: 'vb-artefact-promotion',
-  imports: [HlmButtonImports],
+  imports: [HlmButtonImports, Sending],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-2 text-sm">
@@ -38,6 +39,7 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
               size="sm"
               type="button"
               [attr.aria-label]="previewInto(target.repository)"
+              [vbSending]="inFlight().has(target.links.preview.href)"
               (click)="preview.emit(target)"
               i18n
             >
@@ -80,6 +82,8 @@ export class ArtefactPromotion {
   public readonly explanation = input<string | null>();
   /** What policy said of each target previewed so far, by its repository. */
   public readonly previews = input.required<Readonly<Record<string, PromotionPreviewView>>>();
+  /** The previews on their way, by where each is asked. */
+  public readonly inFlight = input.required<InFlight>();
   public readonly preview = output<PromotionTargetView>();
   public readonly promote = output<PromotionTargetView>();
 

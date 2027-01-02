@@ -10,6 +10,7 @@ import { AffectedAnswer, causeSaid } from './affected-answer';
 import { AdvisoryQuestion } from './components/advisory-question';
 import { HeldAs } from './components/held-as';
 import { Page } from '@shared/page';
+import { InFlight, Sending } from '@shared/sending';
 
 /** Find affected: what an advisory affects across every held artefact the person reads. */
 @Component({
@@ -25,6 +26,7 @@ import { Page } from '@shared/page';
     Refusal,
     RouterLink,
     Sign,
+    Sending,
   ],
   providers: [AffectedAnswer],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -149,13 +151,14 @@ import { Page } from '@shared/page';
                   </li>
                 }
               </ul>
-              @if (page.moreAffected()) {
+              @if (page.moreAffected(); as more) {
                 <div>
                   <button
                     hlmBtn
                     variant="outline"
                     type="button"
-                    (click)="page.showMoreAffected()"
+                    [vbSending]="inFlight.has(more.href)"
+                    (click)="inFlight.once(more.href, () => page.showMoreAffected())"
                     i18n
                   >
                     Show more affected
@@ -184,13 +187,14 @@ import { Page } from '@shared/page';
                   </li>
                 }
               </ul>
-              @if (page.moreUndetermined()) {
+              @if (page.moreUndetermined(); as more) {
                 <div>
                   <button
                     hlmBtn
                     variant="outline"
                     type="button"
-                    (click)="page.showMoreUndetermined()"
+                    [vbSending]="inFlight.has(more.href)"
+                    (click)="inFlight.once(more.href, () => page.showMoreUndetermined())"
                     i18n
                   >
                     Show more undetermined
@@ -206,6 +210,7 @@ import { Page } from '@shared/page';
 })
 export class Affected {
   protected readonly page = inject(AffectedAnswer);
+  protected readonly inFlight = new InFlight();
 
   public readonly id = input.required<string>();
 

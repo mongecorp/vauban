@@ -8,11 +8,21 @@ import { AuditRecords } from './audit-record.service';
 import { AuditFilters } from './components/audit-filters';
 import { AuditTable } from './components/audit-table';
 import { Page } from '@shared/page';
+import { InFlight, Sending } from '@shared/sending';
 
 /** Audit: who did what, on whose authority, and how it ended. */
 @Component({
   selector: 'vb-audit',
-  imports: [Page, AuditFilters, AuditTable, HlmButtonImports, HlmSkeletonImports, NoMatch, Refusal],
+  imports: [
+    Page,
+    AuditFilters,
+    AuditTable,
+    HlmButtonImports,
+    HlmSkeletonImports,
+    NoMatch,
+    Refusal,
+    Sending,
+  ],
   providers: [AuditRecords],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -38,9 +48,16 @@ import { Page } from '@shared/page';
         } @else if (record.records(); as records) {
           @if (records.length > 0) {
             <vb-audit-table [records]="records" />
-            @if (record.older()) {
+            @if (record.older(); as more) {
               <div>
-                <button hlmBtn variant="outline" type="button" (click)="record.showOlder()" i18n>
+                <button
+                  hlmBtn
+                  variant="outline"
+                  type="button"
+                  [vbSending]="inFlight.has(more.href)"
+                  (click)="inFlight.once(more.href, () => record.showOlder())"
+                  i18n
+                >
                   Show older records
                 </button>
               </div>
@@ -68,6 +85,7 @@ import { Page } from '@shared/page';
 })
 export class Audit implements OnInit {
   protected readonly record = inject(AuditRecords);
+  protected readonly inFlight = new InFlight();
   private readonly route = inject(ActivatedRoute);
 
   protected readonly placeholders = [1, 2, 3, 4, 5];

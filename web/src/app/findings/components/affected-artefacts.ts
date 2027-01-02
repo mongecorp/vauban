@@ -6,13 +6,14 @@ import { Refusal } from '@shared/refusal';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { AffectedArtefactsReading } from './affected-artefacts-reading';
+import { InFlight, Sending } from '@shared/sending';
 
 type Affordance = components['schemas']['Affordance'];
 
 /** Where one advisory is found: each artefact it affects, released first, linking to its page. */
 @Component({
   selector: 'vb-affected-artefacts',
-  imports: [HlmButtonImports, HlmSkeletonImports, Refusal, RouterLink],
+  imports: [HlmButtonImports, HlmSkeletonImports, Refusal, RouterLink, Sending],
   providers: [AffectedArtefactsReading],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -45,14 +46,15 @@ type Affordance = components['schemas']['Affordance'];
         @if (reading.refusal(); as refusal) {
           <vb-refusal [problem]="refusal" />
         }
-        @if (reading.more()) {
+        @if (reading.more(); as more) {
           <div>
             <button
               hlmBtn
               variant="outline"
               size="sm"
               type="button"
-              (click)="reading.showMore()"
+              [vbSending]="inFlight.has(more.href)"
+              (click)="inFlight.once(more.href, () => reading.showMore())"
               i18n
             >
               Show more affected
@@ -78,6 +80,7 @@ type Affordance = components['schemas']['Affordance'];
 export class AffectedArtefacts implements OnInit {
   public readonly link = input.required<Affordance>();
   protected readonly reading = inject(AffectedArtefactsReading);
+  protected readonly inFlight = new InFlight();
   protected readonly repositoriesOf = repositoriesOf;
 
   ngOnInit(): Promise<void> {

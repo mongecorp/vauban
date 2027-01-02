@@ -17,6 +17,7 @@ import { FindingFilters } from './components/finding-filters';
 import { FindingsTotal } from './components/findings-total';
 import { FindingsRegister } from './findings-register';
 import { Page } from '@shared/page';
+import { InFlight, Sending } from '@shared/sending';
 
 /** Findings: each advisory found where something is held, the most released first. */
 @Component({
@@ -36,6 +37,7 @@ import { Page } from '@shared/page';
     RouterLink,
     SeverityScale,
     TableImports,
+    Sending,
   ],
   providers: [FindingsRegister, provideIcons({ signCheck, signDash })],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -214,15 +216,23 @@ import { Page } from '@shared/page';
                 hlmBtn
                 variant="outline"
                 type="button"
-                (click)="register.readFromTheStart()"
+                [vbSending]="inFlight.has('start')"
+                (click)="inFlight.once('start', () => register.readFromTheStart())"
                 i18n
               >
                 Read from the start, as of advisory set {{ newerSet }}
               </button>
             </div>
-          } @else if (register.more()) {
+          } @else if (register.more(); as more) {
             <div>
-              <button hlmBtn variant="outline" type="button" (click)="register.showMore()" i18n>
+              <button
+                hlmBtn
+                variant="outline"
+                type="button"
+                [vbSending]="inFlight.has(more.href)"
+                (click)="inFlight.once(more.href, () => register.showMore())"
+                i18n
+              >
                 Show more
               </button>
             </div>
@@ -242,6 +252,7 @@ import { Page } from '@shared/page';
 })
 export class Findings implements OnInit {
   protected readonly register = inject(FindingsRegister);
+  protected readonly inFlight = new InFlight();
   protected readonly placeholders = [1, 2, 3, 4, 5];
   protected readonly noLongerSyncedSaid = noLongerSyncedSaid;
   protected readonly scoreSaid = scoreSaid;

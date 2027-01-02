@@ -8,6 +8,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Findings } from './findings';
+import { pressWhileBusy } from '@shared/sending.testing';
 
 const FINDINGS = { method: 'GET', href: '/api/findings' };
 const OVERVIEW = { method: 'GET', href: '/api/overview' };
@@ -300,6 +301,22 @@ describe('Findings', () => {
     ]);
   });
 
+  it('reads from the start once while it waits, and says so on its button', async () => {
+    const fixture = await opened(page({ next: NEXT }));
+    button('Show more')?.click();
+    server.expectOne(NEXT.href).flush(page({ advisorySet: 43 }), OK);
+    await settled(fixture);
+    const fromTheStart = 'Read from the start, as of advisory set 43';
+
+    button(fromTheStart)?.click();
+    await settled(fixture);
+    pressWhileBusy(button(fromTheStart));
+    server.expectOne(FINDINGS.href).flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect(button(fromTheStart)?.hasAttribute('aria-busy')).toBe(false);
+  });
+
   it('reads the next page once, however often it is asked while reading', async () => {
     const fixture = await opened(page({ next: NEXT }));
 
@@ -310,6 +327,16 @@ describe('Findings', () => {
     asked[0].flush(page({ advisories: [advisory('GHSA-0003')] }), OK);
     await settled(fixture);
     expect(asked.length).toBe(1);
+  });
+
+  it('reads the next page once while it waits, and says so on its button', async () => {
+    const fixture = await opened(page({ next: NEXT }));
+
+    button('Show more')!.click();
+    await settled(fixture);
+    pressWhileBusy(button('Show more'));
+    server.expectOne(NEXT.href).flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
   });
 
   it('keeps the advisories shown when the next page cannot be read', async () => {

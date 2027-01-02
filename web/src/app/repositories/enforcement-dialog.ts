@@ -4,6 +4,7 @@ import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { FitsTheWindow, StaysInView } from '@shared/dialog-fit';
+import { Sending } from '@shared/sending';
 
 type EnforcementImpactView = components['schemas']['EnforcementImpactView'];
 type Problem = components['schemas']['Problem'];
@@ -11,7 +12,7 @@ type Problem = components['schemas']['Problem'];
 /** What enforcing policy on a repository would refuse, shown before it is enforced. */
 @Component({
   selector: 'vb-enforcement-dialog',
-  imports: [ImpactFigures, FitsTheWindow, StaysInView, HlmButtonImports, HlmDialogImports],
+  imports: [ImpactFigures, FitsTheWindow, StaysInView, HlmButtonImports, HlmDialogImports, Sending],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="impact() ? 'open' : 'closed'" (closed)="cancelled.emit()">
@@ -57,7 +58,15 @@ type Problem = components['schemas']['Problem'];
                   Adjust policy
                 </button>
               }
-              <button hlmBtn type="button" (click)="confirmed.emit()" i18n>Enforce policy</button>
+              <button
+                hlmBtn
+                type="button"
+                [vbSending]="isEnforcing()"
+                (click)="confirmed.emit()"
+                i18n
+              >
+                Enforce policy
+              </button>
             </hlm-dialog-footer>
           </hlm-dialog-content>
         }
@@ -69,6 +78,8 @@ export class EnforcementDialog {
   readonly repository = input.required<string>();
   readonly impact = input<EnforcementImpactView | undefined>();
   readonly refusal = input<Problem | undefined>();
+  /** Whether the switch is on its way. */
+  readonly isEnforcing = input(false);
   /** Whether the server offers adjusting the policy before enforcing it. */
   readonly isAdjustable = input(false);
 
