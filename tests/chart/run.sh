@@ -158,6 +158,11 @@ expect "and half of a larger limit" "$serve_memory" 1073741824 --set serve.resou
 expect "or what an install says" "$serve_memory" 314572800 --set serve.autoscaling.memoryPerReplica=300Mi
 refuses "serve cannot keep half of no limit free" "serve.autoscaling needs serve.resources.limits.memory" \
   --set serve.resources.limits.memory=null
+expect "serve scales out on the transfers waiting for memory in each pod in place" \
+  "$(trigger "$serve_scaling" waiting-transfers) | .metadata.query" \
+  'sum(max by (pod) (max_over_time(vauban_memory_budget_waiting{namespace="registry"}[2m]) and vauban_memory_budget_waiting{namespace="registry"}))' \
+  --namespace registry
+expect "as soon as more than one waits for each" "$(trigger "$serve_scaling" waiting-transfers) | .metadata.threshold" 1
 expect "serve scales out on the bytes it sends" "$(trigger "$serve_scaling" bytes-sent) | .metadata.query" \
   'sum(rate(container_network_transmit_bytes_total{namespace="registry",pod=~"vauban-serve-.+"}[2m]))' \
   --namespace registry

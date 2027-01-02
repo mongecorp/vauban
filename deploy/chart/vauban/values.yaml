@@ -34,9 +34,10 @@ serve:
   # Seconds a stopping pod has to finish its transfers before it is killed: sized to a large
   # layer over a slow client, about 2 GiB at 10 Mbit/s, not to an API call.
   terminationGracePeriodSeconds: 1800
-  # Recommended (this chart's README, Autoscaling). Scales serve out on the memory it uses and on the
-  # bytes it sends, never on CPU: every blob goes through it. Needs KEDA in the cluster, and the
-  # kubelets' cAdvisor metrics in monitoring.prometheusUrl. Scales in by one pod every ten minutes,
+  # Recommended (this chart's README, Autoscaling). Scales serve out on the memory it uses, the
+  # transfers waiting for some and the bytes it sends, never on CPU: every blob goes through it.
+  # Needs KEDA in the cluster, and in monitoring.prometheusUrl the kubelets' cAdvisor metrics and
+  # serve's own /metrics, labelled with its namespace and pod. Scales in by one pod every ten minutes,
   # as a stopping serve keeps its connections to PostgreSQL until its downloads end.
   autoscaling:
     enabled: false
@@ -45,6 +46,8 @@ serve:
     # Memory each pod uses on average, such as 300Mi, above which another replica is added. Empty:
     # half of resources.limits.memory, so that as much is free as is used, one pod's worth of two.
     memoryPerReplica: ""
+    # Transfers waiting for memory in each pod on average, above which another replica is added.
+    waitingTransfersPerReplica: 1
     # Bytes each pod sends per second on average, above which another replica is added.
     bytesSentPerSecondPerReplica: 100M
   # How long a web session lives, read by serve to end it and by maintain to purge it. Unset:
