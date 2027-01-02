@@ -681,6 +681,65 @@ describe('GetSetUp', () => {
     expect(control('Copy the distributionManagement for pom.xml')).toBeUndefined();
   });
 
+  function reachedCargo(repository: string, kind: string) {
+    const clientUrl = `sparse+https://vauban.example/cargo/${repository}/`;
+    return reached(repository, 'cargo', kind, { clientUrl });
+  }
+
+  it('gives the config.toml with which Cargo reads a remote repository in place of crates.io', async () => {
+    await opened(tokens({ reachable: [reachedCargo('crates-io', 'remote')] }));
+
+    expect(snippet('the crates.io replacement')).toBe(
+      '[registries.vauban]\n' +
+        'index = "sparse+https://vauban.example/cargo/crates-io/"\n' +
+        'credential-provider = "cargo:token"\n' +
+        '\n' +
+        '[source.crates-io]\n' +
+        'replace-with = "vauban"',
+    );
+  });
+
+  it('gives the config.toml that names a local Cargo repository, and none that replaces crates.io by it', async () => {
+    await opened(tokens({ reachable: [reachedCargo('team/crates', 'local')] }));
+
+    expect(snippet('the named registry')).toBe(
+      '[registries.vauban-private]\n' +
+        'index = "sparse+https://vauban.example/cargo/team/crates/"\n' +
+        'credential-provider = "cargo:token"',
+    );
+    expect(control('Copy the crates.io replacement')).toBeUndefined();
+  });
+
+  it('says private crates belong in the named registry, never in the one that replaces crates.io', async () => {
+    const fixture = await opened(tokens({ reachable: [reachedCargo('crates-io', 'remote')] }));
+
+    expect(text(fixture).replace(/\s+/g, ' ')).toContain(
+      'Private crates belong in a registry of their own name, never in the one that replaces crates.io.',
+    );
+  });
+
+  it('says which variables Cargo reads the token from, and not that it reads VAUBAN_TOKEN', async () => {
+    const fixture = await opened(tokens({ reachable: [reachedCargo('crates-io', 'remote')] }));
+
+    const said = text(fixture);
+    expect(said).toContain('CARGO_REGISTRIES_VAUBAN_TOKEN');
+    expect(said).toContain('CARGO_REGISTRIES_VAUBAN_PRIVATE_TOKEN');
+    expect(said).not.toContain('These read the token from VAUBAN_TOKEN');
+    expect(said).not.toContain('This token reaches no repository a client can be pointed at.');
+  });
+
+  it('offers each Cargo repository a token reaches, with its kind, for Cargo to read the one chosen', async () => {
+    const fixture = await opened(
+      tokens({ reachable: [reachedCargo('crates-io', 'remote'), reachedCargo('team', 'local')] }),
+    );
+    expect(options('Cargo repository')).toEqual(['crates-io — remote', 'team — local']);
+
+    choose('Cargo repository', 'team');
+    await settled(fixture);
+
+    expect(snippet('the named registry')).toContain('/cargo/team/"');
+  });
+
   it('points clients at what a token narrowed as ticked would reach', async () => {
     const fixture = await opened(
       tokens({
