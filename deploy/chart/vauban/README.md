@@ -11,7 +11,7 @@ path. This chart installs one release of it:
 | `maintain` | CronJob | garbage collection, retention, session purge and advisory feeds, while the registry is on |
 | `migrate` | Job, a `pre-install` and `pre-upgrade` hook | checks the database, then migrates it, before any pod starts |
 
-The two `serve` of 512 MiB it installs by default take up to 50 CI jobs at once. As load tested, each job
+The two `serve` of 512 MiB it installs by default take up to 20 CI jobs at once. As load tested, each job
 installs about 800 npm packages and 300 Maven libraries, pulls an image and pushes one, and 30% of what
 it asks for was never asked before.
 
