@@ -163,6 +163,11 @@ expect "serve scales out on the transfers waiting for memory in each pod in plac
   'sum(max by (pod) (max_over_time(vauban_memory_budget_waiting{namespace="registry"}[2m]) and vauban_memory_budget_waiting{namespace="registry"}))' \
   --namespace registry
 expect "as soon as more than one waits for each" "$(trigger "$serve_scaling" waiting-transfers) | .metadata.threshold" 1
+expect "serve scales out on the requests each pod in place has yet to answer" \
+  "$(trigger "$serve_scaling" unanswered-requests) | .metadata.query" \
+  'sum(max by (pod) (max_over_time(vauban_requests_unanswered{namespace="registry"}[2m]) and vauban_requests_unanswered{namespace="registry"}))' \
+  --namespace registry
+expect "at half of what each handles at once" "$(trigger "$serve_scaling" unanswered-requests) | .metadata.threshold" 512
 expect "serve scales out on the bytes it sends" "$(trigger "$serve_scaling" bytes-sent) | .metadata.query" \
   'sum(rate(container_network_transmit_bytes_total{namespace="registry",pod=~"vauban-serve-.+"}[2m]))' \
   --namespace registry

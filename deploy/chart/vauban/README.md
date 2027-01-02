@@ -969,6 +969,7 @@ default only because it needs KEDA, which your cluster may not run yet.
 | --- | --- | --- |
 | `serve` | its pods use more than half of their memory limit, on average | 2 to 3 |
 | | more than one transfer per pod waits for memory | |
+| | each pod has more than 512 requests to answer, half of what it handles at once | |
 | | each pod sends more than 100 MB/s | |
 | `work` | more than 100 events per pod wait in the outbox | 2 to 4 |
 | | the oldest event has waited more than 5 minutes | |
