@@ -5,13 +5,13 @@
 #[path = "../../src/stalled_connections.rs"]
 mod stalled_connections;
 
-use std::io::{ErrorKind, IoSlice};
+use std::io::ErrorKind;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use stalled_connections::{Progressing, SendsAtOnce};
-use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, duplex};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
 
 const LIMIT: Duration = Duration::from_millis(200);
 const WELL_UNDER_THE_LIMIT: Duration = Duration::from_millis(50);
@@ -39,37 +39,6 @@ async fn fails_a_download_the_client_stops_reading() {
     let mut connection = Progressing::new(connection, LIMIT);
 
     let written = connection.write_all(&[7; 1024]).await;
-
-    assert_eq!(
-        written.map_err(|error| error.kind()),
-        Err(ErrorKind::TimedOut)
-    );
-}
-
-#[tokio::test]
-async fn sends_the_pieces_of_an_answer_together_without_copying_them_first() {
-    let (connection, _client) = duplex(64);
-    let mut connection = Progressing::new(connection, LIMIT);
-
-    let sent = connection
-        .write_vectored(&[IoSlice::new(b"head"), IoSlice::new(b"body")])
-        .await;
-
-    assert_eq!((connection.is_write_vectored(), sent.ok()), (true, Some(8)));
-}
-
-#[tokio::test]
-async fn fails_an_answer_in_pieces_the_client_stops_reading() {
-    let (connection, _client) = duplex(64);
-    let mut connection = Progressing::new(connection, LIMIT);
-    connection
-        .write_all(&[7; 64])
-        .await
-        .expect("what fits is sent");
-
-    let written = connection
-        .write_vectored(&[IoSlice::new(b"head"), IoSlice::new(b"body")])
-        .await;
 
     assert_eq!(
         written.map_err(|error| error.kind()),

@@ -248,3 +248,48 @@ impl<S: AsyncRead + Unpin> Progressing<S> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::AsyncWriteExt;
+
+    use super::*;
+
+    const LIMIT: Duration = Duration::from_millis(200);
+
+    /// A connection held to the limit, and its client, which reads nothing.
+    async fn connected() -> (Progressing<TcpStream>, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").await;
+        let listener = listener.expect("a local port is free");
+        let address = listener.local_addr().expect("the port is bound");
+        let client = TcpStream::connect(address).await;
+        let (connection, _) = listener.accept().await.expect("the client connects");
+        let connection = Progressing::new(connection, LIMIT);
+        (connection, client.expect("the port listens"))
+    }
+
+    #[tokio::test]
+    async fn sends_the_pieces_of_an_answer_together_without_copying_them_first() {
+        let (mut connection, _client) = connected().await;
+
+        let sent = connection
+            .write_vectored(&[IoSlice::new(b"head"), IoSlice::new(b"body")])
+            .await;
+
+        assert_eq!((connection.is_write_vectored(), sent.ok()), (true, Some(8)));
+    }
+
+    #[tokio::test]
+    async fn fails_an_answer_in_pieces_the_client_stops_reading() {
+        let (mut connection, _client) = connected().await;
+        let pieces = [IoSlice::new(&[7; 64 * 1024]), IoSlice::new(b"end")];
+
+        let failed = loop {
+            if let Err(failed) = connection.write_vectored(&pieces).await {
+                break failed;
+            }
+        };
+
+        assert_eq!(failed.kind(), io::ErrorKind::TimedOut);
+    }
+}
