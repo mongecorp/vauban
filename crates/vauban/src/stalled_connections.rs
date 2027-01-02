@@ -2,7 +2,7 @@
 //! the limit without a byte moving fails, and the connection closes. The client is read only when
 //! its bytes are needed.
 
-use std::io;
+use std::io::{self, IoSlice};
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
@@ -170,21 +170,22 @@ impl<S: AsyncRead + AsyncWrite + SendsAtOnce + Unpin> AsyncWrite for Progressing
     ) -> Poll<io::Result<usize>> {
         let this = &mut *self;
         let polled = Pin::new(&mut this.inner).poll_write(context, buffer);
-        if polled.is_ready() {
-            this.writing.end();
-            return polled;
-        }
-        if !this.writing.has_run_out(this.limit, context) {
-            return Poll::Pending;
-        }
-        match this.inner.send_at_once(buffer) {
-            Ok(sent) if sent > 0 => {
-                this.writing.end();
-                Poll::Ready(Ok(sent))
-            }
-            Err(error) if error.kind() != io::ErrorKind::WouldBlock => Poll::Ready(Err(error)),
-            _ => Poll::Ready(Err(stalled())),
-        }
+        this.after_writing(polled, buffer, context)
+    }
+
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffers: &[IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        let this = &mut *self;
+        let polled = Pin::new(&mut this.inner).poll_write_vectored(context, buffers);
+        let first = buffers.iter().find(|buffer| !buffer.is_empty());
+        this.after_writing(polled, first.map_or(&[], |buffer| &**buffer), context)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.inner.is_write_vectored()
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -205,6 +206,33 @@ impl<S: AsyncRead + AsyncWrite + SendsAtOnce + Unpin> AsyncWrite for Progressing
     }
 }
 
+impl<S: SendsAtOnce> Progressing<S> {
+    /// Notes how sending ended: once it has waited past the limit, `next` is tried at once before
+    /// the connection is called stalled.
+    fn after_writing(
+        &mut self,
+        polled: Poll<io::Result<usize>>,
+        next: &[u8],
+        context: &mut Context<'_>,
+    ) -> Poll<io::Result<usize>> {
+        if polled.is_ready() {
+            self.writing.end();
+            return polled;
+        }
+        if !self.writing.has_run_out(self.limit, context) {
+            return Poll::Pending;
+        }
+        match self.inner.send_at_once(next) {
+            Ok(sent) if sent > 0 => {
+                self.writing.end();
+                Poll::Ready(Ok(sent))
+            }
+            Err(error) if error.kind() != io::ErrorKind::WouldBlock => Poll::Ready(Err(error)),
+            _ => Poll::Ready(Err(stalled())),
+        }
+    }
+}
+
 impl<S: AsyncRead + Unpin> Progressing<S> {
     fn poll_peer_closed(&mut self, context: &mut Context<'_>) -> Poll<io::Result<()>> {
         let mut discarded = [0; 512];
@@ -218,5 +246,50 @@ impl<S: AsyncRead + Unpin> Progressing<S> {
                 return Poll::Ready(Ok(()));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::AsyncWriteExt;
+
+    use super::*;
+
+    const LIMIT: Duration = Duration::from_millis(200);
+
+    /// A connection held to the limit, and its client, which reads nothing.
+    async fn connected() -> (Progressing<TcpStream>, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").await;
+        let listener = listener.expect("a local port is free");
+        let address = listener.local_addr().expect("the port is bound");
+        let client = TcpStream::connect(address).await;
+        let (connection, _) = listener.accept().await.expect("the client connects");
+        let connection = Progressing::new(connection, LIMIT);
+        (connection, client.expect("the port listens"))
+    }
+
+    #[tokio::test]
+    async fn sends_the_pieces_of_an_answer_together_without_copying_them_first() {
+        let (mut connection, _client) = connected().await;
+
+        let sent = connection
+            .write_vectored(&[IoSlice::new(b"head"), IoSlice::new(b"body")])
+            .await;
+
+        assert_eq!((connection.is_write_vectored(), sent.ok()), (true, Some(8)));
+    }
+
+    #[tokio::test]
+    async fn fails_an_answer_in_pieces_the_client_stops_reading() {
+        let (mut connection, _client) = connected().await;
+        let pieces = [IoSlice::new(&[7; 64 * 1024]), IoSlice::new(b"end")];
+
+        let failed = loop {
+            if let Err(failed) = connection.write_vectored(&pieces).await {
+                break failed;
+            }
+        };
+
+        assert_eq!(failed.kind(), io::ErrorKind::TimedOut);
     }
 }
