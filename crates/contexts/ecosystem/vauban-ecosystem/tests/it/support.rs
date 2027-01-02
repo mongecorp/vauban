@@ -27,6 +27,7 @@ use vauban_identity_contract::{
     BasicCredentials, BasicSignIn, Caller, Identity, IdentityError, PrincipalId, PrincipalNames,
 };
 use vauban_intel_contract::{AskedPackage, PackageAdvisoriesUnavailable, PackageAdvisory};
+use vauban_memory_budget::MemoryBudget;
 
 /// A reader's token: it may write `writable` too, and nothing else.
 pub const TOKEN: &str = "a-reader-s-token";
@@ -727,6 +728,16 @@ pub async fn audited(
         request,
     )
     .await
+}
+
+/// The protocol over `packages`, holding what it is sent within `memory`, answering `request`.
+pub async fn answered_within(
+    memory: MemoryBudget,
+    packages: Packages,
+    request: Request<Body>,
+) -> Answer {
+    let npm = Npm::new(Tokens, Tokens, declared(), packages, Advisories::default());
+    answered(router(npm.within(memory)), request).await
 }
 
 /// `router` answering `request`.

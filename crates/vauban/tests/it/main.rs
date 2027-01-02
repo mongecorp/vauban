@@ -93,6 +93,7 @@ mod stalled_connections;
 mod tags_follow_upstream;
 mod telemetry;
 mod termination;
+mod transfers_within_a_memory_budget;
 mod trivy_claims_found;
 mod trusted_keys_rewritten;
 mod unaccounted;

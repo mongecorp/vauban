@@ -1,3 +1,6 @@
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
@@ -48,18 +51,20 @@ pub enum InvalidPublication {
 }
 
 #[derive(Deserialize)]
-struct Document {
+struct Document<'a> {
     name: String,
     versions: Map<String, Value>,
-    #[serde(rename = "_attachments")]
-    attachments: Option<Map<String, Value>>,
+    #[serde(rename = "_attachments", borrow)]
+    attachments: Option<BTreeMap<String, Attachment<'a>>>,
     #[serde(rename = "dist-tags", default)]
     tags: Map<String, Value>,
 }
 
 #[derive(Deserialize)]
-struct Attachment {
-    data: String,
+struct Attachment<'a> {
+    /// Read in place: a copy of it would be as large as the document.
+    #[serde(borrow)]
+    data: Cow<'a, str>,
     length: usize,
 }
 
@@ -110,16 +115,14 @@ fn tags_of(tags: &Map<String, Value>, version: &str) -> Result<Vec<String>, Inva
         .collect()
 }
 
-fn one(entries: Map<String, Value>) -> Option<[(String, Value); 1]> {
+fn one<T>(entries: impl IntoIterator<Item = T>) -> Option<[T; 1]> {
     let entries: Vec<_> = entries.into_iter().collect();
     entries.try_into().ok()
 }
 
-fn tarball(attachment: Value) -> Result<Vec<u8>, InvalidPublication> {
-    let attachment: Attachment =
-        serde_json::from_value(attachment).map_err(|_| InvalidPublication::NotADocument)?;
+fn tarball(attachment: Attachment<'_>) -> Result<Vec<u8>, InvalidPublication> {
     let tarball = STANDARD
-        .decode(attachment.data)
+        .decode(attachment.data.as_bytes())
         .map_err(|_| InvalidPublication::NotADocument)?;
     match tarball.len() == attachment.length {
         true => Ok(tarball),

@@ -4,8 +4,9 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use serde_json::{Value, json};
 use vauban_ecosystem::infrastructure::http::npm::MAX_PUBLICATION_BYTES;
+use vauban_memory_budget::MemoryBudget;
 
-use crate::support::{Answer, Answering, Packages, TOKEN, declared, send};
+use crate::support::{Answer, Answering, Packages, TOKEN, answered_within, declared, send};
 
 const HELLO_INTEGRITY: &str = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
 
@@ -229,6 +230,22 @@ async fn refuses_a_publication_larger_than_it_accepts() {
 
     assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
     assert!(answer.body["error"].is_string());
+}
+
+#[tokio::test(start_paused = true)]
+async fn refuses_for_now_a_publication_that_finds_no_memory_left() {
+    let memory = MemoryBudget::of(1024);
+    let _held = memory.share(1024).await.expect("the budget is free");
+    let packages = Packages::answering(Answering::Kept);
+    let request = Request::put("/npm/team/js/left-pad")
+        .header("authorization", format!("Bearer {TOKEN}"))
+        .body(Body::from(left_pad().to_string()))
+        .expect("a request");
+
+    let answer = answered_within(memory, packages.clone(), request).await;
+
+    assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(packages.kept().is_empty());
 }
 
 /// What `npm publish` sends for `@team/left-pad@1.0.0`, whose tarball is `hello`.

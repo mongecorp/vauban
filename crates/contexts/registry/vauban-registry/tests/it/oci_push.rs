@@ -1,9 +1,12 @@
 //! The push half of the OCI distribution specification, spoken over HTTP.
 
+use std::time::Duration;
+
 use crate::oci;
 
 use axum::http::{Method, StatusCode, header};
 use oci::{OCI_INDEX, OCI_MANIFEST, Registry, blob};
+use vauban_memory_budget::{MIB, MemoryBudget};
 
 #[tokio::test]
 async fn answers_the_version_check_to_a_client_holding_a_token() {
@@ -586,4 +589,19 @@ async fn refuses_a_push_to_an_npm_repository_as_to_one_nobody_declared() {
 
     assert_eq!(response.status, StatusCode::NOT_FOUND);
     assert_eq!(response.error_code(), Some("NAME_UNKNOWN".to_owned()));
+}
+
+#[tokio::test]
+async fn a_manifest_waits_for_its_share_of_the_memory_others_hold() {
+    let memory = MemoryBudget::of(MIB);
+    let registry = Registry::start().await.within(memory.clone());
+    let held = memory.share(MIB).await.expect("the budget is free");
+    let pushing = registry.pushed_manifest("latest");
+    tokio::pin!(pushing);
+
+    let early = tokio::time::timeout(Duration::from_millis(500), &mut pushing).await;
+    assert!(early.is_err(), "the manifest was read without a share");
+
+    drop(held);
+    pushing.await;
 }

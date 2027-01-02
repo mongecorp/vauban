@@ -16,6 +16,7 @@ use serde_json::json;
 use tokio::sync::Semaphore;
 use tokio_util::io::ReaderStream;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
+use vauban_memory_budget::{BodyRefused, MemoryBudget, ShareRefused};
 use vauban_public_origin::PublicOrigin;
 use vauban_telemetry::RefusedOnPurpose;
 
@@ -83,6 +84,7 @@ pub struct Npm<I, N, R, P, A> {
     /// Where a client reached this install, as the tarballs it is pointed at are addressed.
     origin: PublicOrigin,
     packument_places: Semaphore,
+    memory: MemoryBudget,
 }
 
 impl<I, N, R, P, A> Npm<I, N, R, P, A> {
@@ -95,12 +97,18 @@ impl<I, N, R, P, A> Npm<I, N, R, P, A> {
             advisories,
             origin: PublicOrigin::default(),
             packument_places: Semaphore::new(PACKUMENTS_AT_ONCE),
+            memory: MemoryBudget::of_this_container(),
         }
     }
 
     /// The same protocol, pointing tarballs where `origin` says the client reached it.
     pub fn reached_through(self, origin: PublicOrigin) -> Self {
         Self { origin, ..self }
+    }
+
+    /// The same protocol, holding what clients send it within `memory`.
+    pub fn within(self, memory: MemoryBudget) -> Self {
+        Self { memory, ..self }
     }
 }
 
@@ -165,7 +173,7 @@ async fn answer<
         };
     };
     if method == Method::POST && addressed.request == BULK_ADVISORIES {
-        return audit(&npm.advisories, &headers, body).await;
+        return audit(&npm.advisories, &npm.memory, &headers, body).await;
     }
     if is_revision_write(&method, addressed.request) {
         return error(StatusCode::METHOD_NOT_ALLOWED, IMMUTABLE);
@@ -204,7 +212,11 @@ async fn answer<
                 .await
             {
                 Ok(true) => {
-                    publish(&npm.packages, &caller, &addressed.repository, package, body).await
+                    let sent = Sent {
+                        body,
+                        memory: &npm.memory,
+                    };
+                    publish(&npm.packages, &caller, &addressed.repository, package, sent).await
                 }
                 Ok(false) if is_anonymous(&caller) => unauthorized(),
                 Ok(false) => error(
@@ -230,10 +242,40 @@ async fn answer<
                 package: &package,
                 headers: &headers,
             };
-            serve_packument(&npm.packages, &npm.packument_places, asked, &tarballs).await
+            serve_packument(
+                &npm.packages,
+                &npm.packument_places,
+                &npm.memory,
+                asked,
+                &tarballs,
+            )
+            .await
         }
         _ => not_found(),
     }
+}
+
+/// A body a client sends, and the memory it is held within.
+struct Sent<'a> {
+    body: Body,
+    memory: &'a MemoryBudget,
+}
+
+/// What a publication of `size` bytes takes: the document, and its tarball decoded from base64.
+fn publishing(size: usize) -> usize {
+    size / 4 * 7
+}
+
+pub(super) fn body_refused(refused: &BodyRefused, too_large: &str) -> Response {
+    match refused {
+        BodyRefused::Unreadable(_) => error(StatusCode::PAYLOAD_TOO_LARGE, too_large),
+        BodyRefused::OverBudget(refused) => no_memory_left(refused),
+    }
+}
+
+fn no_memory_left(refused: &ShareRefused) -> Response {
+    tracing::warn!(%refused, "an npm request found no memory left");
+    unavailable()
 }
 
 /// Keeps the version a publication carries, once its tarball matches its integrity.
@@ -242,13 +284,14 @@ async fn publish(
     caller: &Caller,
     repository: &NpmRepository,
     package: PackageName,
-    body: Body,
+    sent: Sent<'_>,
 ) -> Response {
-    let Ok(document) = to_bytes(body, MAX_PUBLICATION_BYTES).await else {
-        return error(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "The publication is too large",
-        );
+    let held = sent
+        .memory
+        .hold(sent.body, MAX_PUBLICATION_BYTES, publishing);
+    let document = match held.await {
+        Ok(document) => document,
+        Err(refused) => return body_refused(&refused, "The publication is too large"),
     };
     let publication = match Publication::read(&package.to_string(), &document) {
         Ok(publication) => publication,
@@ -522,6 +565,7 @@ struct Asked<'a> {
 async fn serve_packument(
     packages: &impl NpmPackages,
     places: &Semaphore,
+    memory: &MemoryBudget,
     asked: Asked<'_>,
     tarballs: &str,
 ) -> Response {
@@ -529,49 +573,55 @@ async fn serve_packument(
         log_failed(&failed, "the npm packages failed a packument");
         packages_failed(&failed)
     };
-    let package = asked.package.to_string();
     // The tags come first: a remote that never read the package waits on its upstream for them,
     // and no such wait may take a place.
     let tags = match packages
-        .tags(asked.caller, asked.repository, &package)
+        .tags(asked.caller, asked.repository, &asked.package.to_string())
         .await
     {
         Ok(tags) => tags,
         Err(error) => return failed(error),
     };
     let _place = places.acquire().await;
-    let versions = match packages
-        .versions(asked.caller, asked.repository, &package)
-        .await
-    {
-        Ok(versions) => versions,
-        Err(error) => return failed(error),
+    let content_type = match accepts_abbreviated(asked.headers) {
+        true => ABBREVIATED,
+        false => JSON,
     };
-    let (served, content_type) = match accepts_abbreviated(asked.headers) {
-        true => (
-            abbreviated_packument(asked.package, &versions, &tags, tarballs),
-            ABBREVIATED,
-        ),
-        false => (packument(asked.package, &versions, &tags, tarballs), JSON),
-    };
-    let Some(served) = served else {
-        return not_found();
-    };
-    let served = match CompressedJson::of(&served) {
-        Ok(served) => served,
-        Err(error) => {
+    let served = match assembled(packages, &asked, &tags, tarballs).await {
+        Ok(Some(Ok(served))) => served,
+        Ok(None) => return not_found(),
+        Ok(Some(Err(error))) => {
             tracing::error!(%error, "a version's metadata is no JSON");
             return unavailable();
         }
+        Err(error) => return failed(error),
     };
-    (
-        [
-            (header::CONTENT_TYPE, content_type),
-            (header::VARY, "Accept, Accept-Encoding"),
-        ],
-        served.answering(asked.headers),
-    )
-        .into_response()
+    let headers = [
+        (header::CONTENT_TYPE, content_type),
+        (header::VARY, "Accept, Accept-Encoding"),
+    ];
+    match served.answering(asked.headers, memory).await {
+        Ok(answer) => (headers, answer).into_response(),
+        Err(refused) => no_memory_left(&refused),
+    }
+}
+
+/// The packument as it is sent, the versions it was assembled from let go; none for a package
+/// with no version the caller may read.
+async fn assembled(
+    packages: &impl NpmPackages,
+    asked: &Asked<'_>,
+    tags: &BTreeMap<String, String>,
+    tarballs: &str,
+) -> Result<Option<serde_json::Result<CompressedJson>>, NpmPackagesUnavailable> {
+    let versions = packages
+        .versions(asked.caller, asked.repository, &asked.package.to_string())
+        .await?;
+    let packument = match accepts_abbreviated(asked.headers) {
+        true => abbreviated_packument(asked.package, &versions, tags, tarballs),
+        false => packument(asked.package, &versions, tags, tarballs),
+    };
+    Ok(packument.as_ref().map(CompressedJson::of))
 }
 
 fn accepts_abbreviated(headers: &HeaderMap) -> bool {
@@ -677,7 +727,8 @@ pub(super) fn unavailable() -> Response {
 /// Logs `failed`: a warning where the upstream limits requests, an error otherwise.
 fn log_failed(failed: &NpmPackagesUnavailable, what: &str) {
     match failed {
-        NpmPackagesUnavailable::UpstreamLimited { .. } => tracing::warn!(%failed, "{what}"),
+        NpmPackagesUnavailable::UpstreamLimited { .. }
+        | NpmPackagesUnavailable::UpstreamTooLarge(_) => tracing::warn!(%failed, "{what}"),
         _ => tracing::error!(%failed, "{what}"),
     }
 }
@@ -685,6 +736,9 @@ fn log_failed(failed: &NpmPackagesUnavailable, what: &str) {
 fn packages_failed(failed: &NpmPackagesUnavailable) -> Response {
     match failed {
         NpmPackagesUnavailable::UpstreamFailed(_) => error(StatusCode::BAD_GATEWAY, "Bad gateway"),
+        NpmPackagesUnavailable::UpstreamTooLarge(_) => {
+            error(StatusCode::UNPROCESSABLE_ENTITY, &failed.to_string())
+        }
         NpmPackagesUnavailable::UpstreamLimited { retry_after } => {
             undecided("the upstream limits requests; retry later", *retry_after)
         }
@@ -701,6 +755,13 @@ mod tests {
         let refused = undecided("the version could not be evaluated", None);
 
         assert!(refused.extensions().get::<RefusedOnPurpose>().is_some());
+    }
+
+    #[test]
+    fn a_package_too_large_to_pull_through_is_refused_as_one_no_retry_passes() {
+        let refused = packages_failed(&NpmPackagesUnavailable::UpstreamTooLarge("80 MiB".into()));
+
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
     }
 
     #[test]

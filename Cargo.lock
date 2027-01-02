@@ -5968,6 +5968,7 @@ dependencies = [
  "vauban-identity-contract",
  "vauban-intel",
  "vauban-long-reads",
+ "vauban-memory-budget",
  "vauban-openapi",
  "vauban-outbox",
  "vauban-policy",
@@ -6083,6 +6084,7 @@ dependencies = [
  "uuid",
  "vauban-identity-contract",
  "vauban-intel-contract",
+ "vauban-memory-budget",
  "vauban-public-origin",
  "vauban-telemetry",
 ]
@@ -6192,6 +6194,17 @@ dependencies = [
  "sqlx",
  "thiserror 2.0.24",
  "tokio",
+]
+
+[[package]]
+name = "vauban-memory-budget"
+version = "1.0.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "thiserror 2.0.24",
+ "tokio",
+ "vauban-telemetry",
 ]
 
 [[package]]
@@ -6341,6 +6354,7 @@ dependencies = [
  "vauban-identity-contract",
  "vauban-intel-contract",
  "vauban-long-reads",
+ "vauban-memory-budget",
  "vauban-outbox",
  "vauban-policy-contract",
  "vauban-public-origin",
@@ -6380,6 +6394,7 @@ dependencies = [
  "utoipa",
  "uuid",
  "vauban-identity-contract",
+ "vauban-memory-budget",
  "vauban-storage-contract",
  "vauban-telemetry",
 ]

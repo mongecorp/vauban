@@ -10,6 +10,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
+use vauban_memory_budget::MemoryBudget;
 use vauban_registry::application::port::{PackageUpstream, PackageUpstreamError};
 use vauban_registry::domain::Upstream;
 use vauban_registry::infrastructure::npm_upstream::{
@@ -148,7 +149,10 @@ async fn refuses_a_document_larger_than_any_it_reads() {
         .packument(&served.upstream, "huge")
         .await;
 
-    assert!(matches!(packument, Err(PackageUpstreamError::TooLarge)));
+    assert!(matches!(
+        packument,
+        Err(PackageUpstreamError::TooLarge { .. })
+    ));
 }
 
 #[tokio::test]
@@ -174,13 +178,18 @@ async fn refuses_a_tarball_larger_than_any_it_reads() {
         .tarball(&served.upstream, &served.url("/huge/-/huge-1.0.0.tgz"))
         .await;
 
-    assert!(matches!(tarball, Err(PackageUpstreamError::TooLarge)));
+    let refused = tarball.expect_err("the tarball is refused");
+    assert_eq!(
+        refused.to_string(),
+        "the upstream's file is 65 MiB, more than the 64 MiB this registry reads"
+    );
 }
 
 #[tokio::test]
 async fn reads_a_third_of_the_largest_tarballs_once_one_of_two_is_let_go() {
     let served = served().await;
-    let upstream = HttpPackageUpstream::new();
+    let upstream =
+        HttpPackageUpstream::new().within(MemoryBudget::of(4 * MAX_UPSTREAM_TARBALL_BYTES));
     let url = served.url("/largest/-/largest-1.0.0.tgz");
     let read = || async {
         upstream

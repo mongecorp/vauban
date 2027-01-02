@@ -21,6 +21,9 @@ use tower_service::Service;
 /// How long `serve` keeps a connection that makes no progress, unless set otherwise.
 pub const DEFAULT_STALL_LIMIT: Duration = Duration::from_secs(120);
 
+/// The most bytes a connection holds of what it reads, and of what it has yet to send.
+const CONNECTION_BUFFER: usize = 64 * 1024;
+
 /// Serves `app` on `listener` until `stopping` resolves, then refuses new connections and lets the
 /// open ones finish;
 /// each connection closes once it stalls past `limit`, or takes longer to send a request's head.
@@ -34,6 +37,7 @@ pub async fn serve_until(
     let mut connections = http1::Builder::new();
     connections
         .half_close(true)
+        .max_buf_size(CONNECTION_BUFFER)
         .timer(TokioTimer::new())
         .header_read_timeout(limit);
     let open = GracefulShutdown::new();

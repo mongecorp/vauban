@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use aws_sdk_s3::Client;
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
+use aws_sdk_s3::error::ProvideErrorMetadata;
 use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
 use tokio::io::AsyncRead;
 
-use super::content::{read_up_to, verify_without_storing};
+use super::content::{read_up_to, verify_the_rest, verify_without_storing};
 use crate::contract::Digest;
 use crate::contract::{Blob, BlobStore, BlobStoreError, Stored};
 use crate::domain::ContentVerifier;
@@ -20,7 +21,7 @@ mod uploads;
 pub use requests::StoreRequests;
 
 /// Above S3's 5 MiB minimum for every multipart part but the last.
-const PART_SIZE: usize = 8 * 1024 * 1024;
+pub(super) const PART_SIZE: usize = 8 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct S3Settings {
@@ -120,7 +121,7 @@ impl S3BlobStore {
         first_part: Vec<u8>,
         content: impl AsyncRead + Unpin,
         verifier: ContentVerifier,
-    ) -> Result<(), BlobStoreError> {
+    ) -> Result<Stored, BlobStoreError> {
         let key = Self::key_of(digest);
         let upload_id = self
             .client
@@ -133,7 +134,7 @@ impl S3BlobStore {
             .upload_id
             .ok_or_else(|| unavailable_because("no upload id in the multipart response"))?;
         let uploaded = self
-            .upload_parts(&key, &upload_id, first_part, content, verifier)
+            .upload_parts(digest, &key, &upload_id, first_part, content, verifier)
             .await;
         if uploaded.is_err() {
             let _ = self
@@ -150,12 +151,13 @@ impl S3BlobStore {
 
     async fn upload_parts(
         &self,
+        digest: &Digest,
         key: &str,
         upload_id: &str,
         mut part: Vec<u8>,
         mut content: impl AsyncRead + Unpin,
         mut verifier: ContentVerifier,
-    ) -> Result<(), BlobStoreError> {
+    ) -> Result<Stored, BlobStoreError> {
         let mut completed = Vec::new();
         while !part.is_empty() {
             let part_number = completed.len() as i32 + 1;
@@ -168,8 +170,15 @@ impl S3BlobStore {
                 .part_number(part_number)
                 .body(ByteStream::from(std::mem::take(&mut part)))
                 .send()
-                .await
-                .map_err(unavailable)?;
+                .await;
+            let uploaded = match uploaded {
+                Ok(uploaded) => uploaded,
+                Err(error) if is_superseded(&error) => {
+                    verify_the_rest(content, verifier).await?;
+                    return self.stored_by_another(digest, error).await;
+                }
+                Err(error) => return Err(unavailable(error)),
+            };
             completed.push(
                 CompletedPart::builder()
                     .set_e_tag(uploaded.e_tag)
@@ -179,7 +188,8 @@ impl S3BlobStore {
             read_up_to(&mut content, &mut verifier, &mut part, PART_SIZE).await?;
         }
         verifier.finish()?;
-        self.client
+        let finished = self
+            .client
             .complete_multipart_upload()
             .bucket(&self.bucket)
             .key(key)
@@ -190,9 +200,25 @@ impl S3BlobStore {
                     .build(),
             )
             .send()
-            .await
-            .map_err(unavailable)?;
-        Ok(())
+            .await;
+        match finished {
+            Ok(_) => Ok(Stored::Written),
+            Err(error) if is_superseded(&error) => self.stored_by_another(digest, error).await,
+            Err(error) => Err(unavailable(error)),
+        }
+    }
+
+    /// Verified content whose upload the store dropped: stored all the same when another upload of
+    /// it ended first.
+    async fn stored_by_another(
+        &self,
+        digest: &Digest,
+        dropped: impl std::error::Error + Send + Sync + 'static,
+    ) -> Result<Stored, BlobStoreError> {
+        match self.exists(digest).await? {
+            true => Ok(Stored::AlreadyPresent),
+            false => Err(unavailable(dropped)),
+        }
     }
 }
 
@@ -212,11 +238,10 @@ impl BlobStore for S3BlobStore {
         if first_part.len() < PART_SIZE {
             verifier.finish()?;
             self.put_whole(digest, first_part).await?;
-        } else {
-            self.put_in_parts(digest, first_part, content, verifier)
-                .await?;
+            return Ok(Stored::Written);
         }
-        Ok(Stored::Written)
+        self.put_in_parts(digest, first_part, content, verifier)
+            .await
     }
 
     async fn get(&self, digest: &Digest) -> Result<Option<Blob>, BlobStoreError> {
@@ -268,6 +293,11 @@ impl BlobStore for S3BlobStore {
             .map_err(unavailable)?;
         Ok(())
     }
+}
+
+/// Whether the store no longer knows the upload, as once another of the same blob ended.
+fn is_superseded(error: &impl ProvideErrorMetadata) -> bool {
+    error.code() == Some("NoSuchUpload")
 }
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> BlobStoreError {

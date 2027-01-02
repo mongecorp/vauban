@@ -41,8 +41,9 @@ COPY --from=build /parts /
 COPY --from=build /src/target/release/vauban /usr/local/bin/vauban
 
 # Freed memory goes back to the system at once: kept a second, as by default, that of large npm
-# documents adds up past the container's limit.
-ENV PATH=/usr/local/bin VAUBAN_LISTEN=0.0.0.0:8080 MIMALLOC_PURGE_DELAY=0
+# documents adds up past the container's limit. Huge pages are off for the same reason: memory in them
+# is only given back 2 MiB at a time.
+ENV PATH=/usr/local/bin VAUBAN_LISTEN=0.0.0.0:8080 MIMALLOC_PURGE_DELAY=0 MIMALLOC_ALLOW_THP=0
 
 USER 65532:65532
 EXPOSE 8080

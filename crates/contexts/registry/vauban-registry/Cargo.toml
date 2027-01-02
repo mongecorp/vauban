@@ -35,6 +35,7 @@ vauban-long-reads.workspace = true
 vauban-outbox.workspace = true
 vauban-policy-contract.workspace = true
 vauban-storage.workspace = true
+vauban-memory-budget.workspace = true
 vauban-telemetry.workspace = true
 vauban-tls.workspace = true
 time = { version = "0.3", features = ["formatting"] }

@@ -93,6 +93,7 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
         let _place = self.places.taken_for(upstream.registry()).await;
         let read = self.upstream.packument(upstream, package).await;
         record(repositories, repository, read.is_ok()).await;
+        warn_if_too_large(&read, name, package);
         let Some(packument) = read? else {
             return Ok(None);
         };
@@ -131,7 +132,9 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
         };
         let _place = self.places.taken_for(upstream.registry()).await;
         let read = self.upstream.tarball(upstream, &listed.tarball).await;
-        record(repositories, repository, read.is_ok()).await;
+        let is_reached = matches!(read, Ok(_) | Err(PackageUpstreamError::OverBudget(_)));
+        record(repositories, repository, is_reached).await;
+        warn_if_too_large(&read, repository.name(), package);
         let Some(tarball) = read? else {
             return Ok(PulledThrough::Unlisted);
         };
@@ -248,6 +251,17 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
         if let Err(error) = asked {
             tracing::warn!(%error, "a refresh of a remote's upstream document could not be asked");
         }
+    }
+}
+
+/// Tells the operator which package can never be pulled through, and why.
+fn warn_if_too_large<T>(
+    read: &Result<T, PackageUpstreamError>,
+    name: &RepositoryName,
+    package: &str,
+) {
+    if let Err(error @ PackageUpstreamError::TooLarge { .. }) = read {
+        tracing::warn!(%error, repository = %name, package, "a package is too large to pull through");
     }
 }
 

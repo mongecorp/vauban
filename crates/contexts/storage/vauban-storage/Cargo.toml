@@ -24,6 +24,7 @@ utoipa = { version = "6.0.0", features = ["axum_extras"] }
 uuid.workspace = true
 vauban-identity-contract.workspace = true
 vauban-storage-contract.workspace = true
+vauban-memory-budget.workspace = true
 vauban-telemetry.workspace = true
 
 [dev-dependencies]
