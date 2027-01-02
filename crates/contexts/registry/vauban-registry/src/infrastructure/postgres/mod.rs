@@ -3,6 +3,7 @@
 mod artefact_holdings;
 mod declaration_turns;
 mod holdings_changes;
+mod index_files;
 mod manifests;
 mod maven_files;
 mod package_versions;
@@ -17,6 +18,7 @@ mod usage;
 
 pub use artefact_holdings::PostgresArtefactHoldings;
 pub use declaration_turns::PostgresDeclarationTurns;
+pub use index_files::PostgresIndexFiles;
 pub use manifests::PostgresManifests;
 pub use maven_files::PostgresMavenFiles;
 pub use package_versions::PostgresPackageVersions;

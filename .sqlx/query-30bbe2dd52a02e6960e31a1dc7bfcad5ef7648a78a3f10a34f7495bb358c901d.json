@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT octet_length(f.content) AS \"size!\"\n                 FROM upstream_index_file f\n                 JOIN repository r ON r.id = f.repository_id\n                WHERE r.name = $1 AND f.crate_name = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "size!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "30bbe2dd52a02e6960e31a1dc7bfcad5ef7648a78a3f10a34f7495bb358c901d"
+}

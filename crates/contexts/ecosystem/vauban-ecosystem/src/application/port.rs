@@ -3,11 +3,13 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
+use bytes::Bytes;
 use time::OffsetDateTime;
 use tokio::io::AsyncRead;
 use vauban_identity_contract::Caller;
 use vauban_intel_contract::{AskedPackage, PackageAdvisoriesUnavailable, PackageAdvisory};
 
+use crate::contract::CrateName;
 use crate::domain::{
     ChecksumAlgorithm, Deprecation, MavenPath, MavenPlugin, NpmVersion, Publication,
     SnapshotVersions, TagName,
@@ -39,6 +41,28 @@ pub trait CargoRepositories: Send + Sync {
         caller: &Caller,
         name: &str,
     ) -> impl Future<Output = Result<Option<FoundCargoRepository>, CargoRepositoriesUnavailable>> + Send;
+}
+
+/// The index files Cargo reads a repository's crates from.
+pub trait CargoIndex: Send + Sync {
+    /// None alike for a crate the repository does not know and a repository the caller may not read.
+    fn index_file(
+        &self,
+        caller: &Caller,
+        repository: &CargoRepository,
+        crate_name: &CrateName,
+    ) -> impl Future<Output = Result<Option<Bytes>, CratesUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CratesUnavailable {
+    #[error("the crates are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("the upstream failed: {0}")]
+    UpstreamFailed(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The upstream limits requests, asking for a wait where it gave one.
+    #[error("the upstream limits requests")]
+    UpstreamLimited { retry_after: Option<Duration> },
 }
 
 /// A declared Cargo repository, as the caller asking for it may use it.
