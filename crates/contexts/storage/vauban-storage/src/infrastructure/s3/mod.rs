@@ -4,10 +4,13 @@ use std::fmt;
 use std::sync::Arc;
 
 use aws_sdk_s3::Client;
-use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
+use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region, SharedHttpClient};
 use aws_sdk_s3::error::ProvideErrorMetadata;
 use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
+use aws_smithy_http_client::Builder;
+use aws_smithy_http_client::tls::Provider;
+use aws_smithy_http_client::tls::rustls_provider::CryptoMode;
 use tokio::io::AsyncRead;
 
 use super::content::{read_up_to, verify_the_rest, verify_without_storing};
@@ -22,6 +25,10 @@ pub use requests::StoreRequests;
 
 /// Above S3's 5 MiB minimum for every multipart part but the last.
 pub(super) const PART_SIZE: usize = 8 * 1024 * 1024;
+
+/// How many connections to the store wait for their next request: each keeps the buffers its last
+/// one filled, some hundreds of KiB, which no budget counts.
+const IDLE_CONNECTIONS: usize = 64;
 
 #[derive(Clone)]
 pub struct S3Settings {
@@ -43,6 +50,13 @@ impl fmt::Debug for S3Settings {
             .field("secret_access_key", &"<redacted>")
             .finish()
     }
+}
+
+fn http_client() -> SharedHttpClient {
+    Builder::new()
+        .pool_max_idle_per_host(IDLE_CONNECTIONS)
+        .tls_provider(Provider::Rustls(CryptoMode::AwsLc))
+        .build_https()
 }
 
 pub struct S3BlobStore {
@@ -79,6 +93,7 @@ impl S3BlobStore {
             .region(Region::new(settings.region))
             .credentials_provider(credentials)
             .force_path_style(true)
+            .http_client(http_client())
             .interceptor(requests::Counting(requests))
             .build();
         Self {
