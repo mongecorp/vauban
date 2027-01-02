@@ -37,6 +37,10 @@ impl LayerTraversal for OneDatabase<'_> {
     async fn read_npm_tarball(&self, _: &Digest) -> Result<PackageDatabases, TraversalError> {
         Ok(PackageDatabases::default())
     }
+
+    async fn read_crate(&self, _: &Digest) -> Result<PackageDatabases, TraversalError> {
+        Ok(PackageDatabases::default())
+    }
 }
 
 /// Gives the whole file as one header, so the bytes reach the header's reader and not SQLite.
