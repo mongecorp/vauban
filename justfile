@@ -59,7 +59,8 @@ coverage: coverage-rust coverage-web
 coverage-rust:
     mkdir -p target/coverage
     {{ just_executable() }} empty-outbox
-    cargo llvm-cov --workspace --locked --lcov --output-path target/coverage/rust.lcov
+    cargo llvm-cov --workspace --locked --no-default-ignore-filename-regex \
+        --ignore-filename-regex '/(registry/src|rustc|target)/' --lcov --output-path target/coverage/rust.lcov
     cargo test --workspace --locked --doc
     sed -i "s|^SF:$PWD/|SF:|" target/coverage/rust.lcov
 
