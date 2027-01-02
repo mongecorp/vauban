@@ -1,3 +1,4 @@
+mod cargo_download;
 mod logged;
 mod maven;
 mod maven_basic;

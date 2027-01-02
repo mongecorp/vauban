@@ -1,10 +1,11 @@
 """What the load test's remote repositories pull through from, all made up: an npm registry, alike in
-number and sizes to what a large front-end project locks, an OCI registry holding one image, and a
-Maven repository. Most npm documents are small, a few weigh tens of megabytes, and so do a few
-tarballs and a few jars. Each answer takes the time a registry across the Internet takes.
+number and sizes to what a large front-end project locks, an OCI registry holding one image, a Maven
+repository, and a Cargo registry, alike to what a large Rust workspace locks. Most npm documents are
+small, a few weigh tens of megabytes, and so do a few tarballs and a few jars. Each answer takes the
+time a registry across the Internet takes.
 
-A package, a library or the image asked for as `<name>-of-<job>` is that job's own: alike in size to
-`<name>`, yet with bytes of its own, so that nothing of it was ever kept.
+A package, a library, a crate or the image asked for as `<name>-of-<job>` is that job's own: alike in
+size to `<name>`, yet with bytes of its own, so that nothing of it was ever kept.
 
 Usage: upstream.py <port> <directory>, which also receives `packages`, a line `<package> <own|common>`
 for each, once everything is made: the packages with the largest documents are common to every job."""
@@ -29,6 +30,12 @@ TARBALL_SIZES = [1 * KB, 2 * KB, 5 * KB, 15 * KB, 60 * KB, 200 * KB, 400 * KB, 2
 LARGEST_TARBALLS = [size * MB for size in (60, 30, 20, 12, 8, 5, 5, 4, 3, 3)]
 LIBRARIES = 300
 LARGEST_JARS = [size * MB for size in (60, 30, 15, 8)]
+CRATES = 624
+# What a workspace of as many crates locks: its crates, then their index files.
+CRATE_SIZES = [2 * KB, 10 * KB, 16 * KB, 33 * KB, 90 * KB, 214 * KB, 476 * KB, 2_000 * KB]
+LARGEST_CRATES = [size * MB for size in (10, 9, 3, 3, 3, 3)]
+INDEX_FILE_SIZES = [1 * KB, 2 * KB, 8 * KB, 24 * KB, 65 * KB, 151 * KB, 254 * KB, 900 * KB]
+LARGEST_INDEX_FILES = [5 * MB, 1_500 * KB, 1_200 * KB]
 LAYER_SIZES = [size * MB for size in (80, 40, 20, 5, 1)]
 MANIFEST_TYPE = "application/vnd.oci.image.manifest.v1+json"
 SECONDS_TO_ANSWER = 0.05
@@ -143,6 +150,32 @@ def pom(library):
     ).encode()
 
 
+def index_line(crate, version, checksum):
+    dependencies = [
+        {"name": f"{crate}-needs-{n}", "req": f"^{n}", "features": [], "optional": False,
+         "default_features": True, "target": None, "kind": "normal"}
+        for n in range(5)
+    ]
+    line = {"name": crate, "vers": version, "deps": dependencies, "cksum": checksum, "features": {}, "yanked": False}
+    return json.dumps(line) + "\n"
+
+
+def make_crates(directory, origin):
+    chance = random.Random(624)
+    crates = spread(CRATES, CRATE_SIZES, LARGEST_CRATES, chance)
+    index_files = spread(CRATES, INDEX_FILE_SIZES, LARGEST_INDEX_FILES, chance)
+    for number, (crate_size, index_file_size) in enumerate(zip(crates, index_files)):
+        crate = f"crate-{number}"
+        content = chance.randbytes(crate_size)
+        HASHED[f"{crate}-1.0.0.crate"] = hashlib.sha256(content)
+        (directory / f"{crate}-1.0.0.crate").write_bytes(content)
+        older = index_line(crate, "VERSION", "0" * 64)
+        lines = [older.replace("VERSION", f"0.{n}.0") for n in range(index_file_size // len(older))]
+        lines.append(index_line(crate, "1.0.0", HASHED[f"{crate}-1.0.0.crate"].hexdigest()))
+        (directory / crate).write_text("".join(lines))
+    (directory / "config.json").write_text(json.dumps({"dl": f"{origin}/crates/{{crate}}-{{version}}.crate"}))
+
+
 def integrity_of(digest):
     return "sha512-" + base64.b64encode(digest.digest()).decode()
 
@@ -183,6 +216,11 @@ def asked_for(directory, path):
     common, rest = name.split(OWN, 1)
     job, version, kind = rest.partition("-1.0.0")
     file, ending = f"{common}-1.0.0{kind.removesuffix('.sha1')}", job.encode()
+    if not version and common.startswith("crate-"):
+        crate = f"{common}-1.0.0.crate"
+        checksum, own = HASHED[crate].hexdigest(), hashed_with(crate, ending).hexdigest()
+        index_file = (directory / common).read_bytes()
+        return None, index_file.replace(checksum.encode(), own.encode()).replace(common.encode(), name.encode())
     if not version:
         integrity = integrity_of(HASHED[f"{common}-1.0.0.tgz"]).encode()
         own = integrity_of(hashed_with(f"{common}-1.0.0.tgz", ending)).encode()
@@ -245,5 +283,6 @@ server = Server(("127.0.0.1", port), Registry)
 make_packages(directory, f"http://127.0.0.1:{port}")
 make_image(directory)
 make_libraries(directory)
+make_crates(directory, f"http://127.0.0.1:{port}")
 (directory / "packages.part").rename(directory / "packages")
 server.serve_forever()

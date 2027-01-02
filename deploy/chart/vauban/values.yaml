@@ -203,8 +203,9 @@ registry:
   # being evaluated before it is refused as such. Keep it under what every client and proxy in
   # front of serve waits for an answer: Docker and containerd give up after 30.
   pullEvaluationTimeoutSeconds: 20
-  # Pulls each serve holds so at once; one more is refused at once, to be retried.
-  pullsWaitingAtOnce: 64
+  # Pulls each serve holds so at once; one more is refused at once, to be retried. serve handles 1,024
+  # requests at once, those held among them: what is left is for every other request.
+  pullsWaitingAtOnce: 768
 
 web:
   repository: vauban-web
