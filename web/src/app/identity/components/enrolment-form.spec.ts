@@ -9,7 +9,7 @@ import { Enrolment } from '../enrolment.service';
 import { PASSKEYS } from '@core/passkeys/passkeys';
 import { SecondStep } from '../second-step.service';
 import { EnrolmentForm } from './enrolment-form';
-import { expectFocusedAndBusy } from '@shared/sending.testing';
+import { expectFocusedAndBusy, pressWhileBusy } from '@shared/sending.testing';
 
 @Component({ template: '' })
 class Screen {}
@@ -352,6 +352,16 @@ describe('EnrolmentForm', () => {
     expect(element(fixture).querySelector('[role="alert"]')?.textContent).toContain(
       'The passkey did not answer.',
     );
+  });
+
+  it('signs out once while it waits, and says so on its button', async () => {
+    const fixture = await opened();
+
+    button(fixture, 'Sign out')!.click();
+    await settled(fixture);
+    pressWhileBusy(button(fixture, 'Sign out'));
+
+    server.expectOne({ method: 'DELETE', url: SIGN_OUT.href });
   });
 
   it('signs out as the server offered', async () => {

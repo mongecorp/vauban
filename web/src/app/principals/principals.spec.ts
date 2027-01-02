@@ -996,6 +996,104 @@ describe('Principals', () => {
     await settled(fixture);
   }
 
+  it('reads what a person’s access holds once, however often its button is pressed, and says it waits', async () => {
+    await served();
+    const fixture = await opened({ principals: { principals: [CI, CAN_END] } });
+    const ending = 'End access for jordan…';
+
+    for (let press = 0; press < 25; press += 1) {
+      control(ending)!.click();
+    }
+    await settled(fixture);
+
+    expect(control(ending)!.getAttribute('aria-busy')).toBe('true');
+    answer({ method: 'GET', url: ACCESS }, HELD);
+    await settled(fixture);
+    expect(control(ending)!.hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('says an access is ending on its button until the list is read again', async () => {
+    await served();
+    const fixture = await opened({ principals: { principals: [CI, CAN_END] } });
+    await considered(fixture, 'End access for jordan…');
+
+    control('End access')!.click();
+    await settled(fixture);
+    answer({ method: 'DELETE', url: ACCESS }, null, NO_CONTENT);
+    await settled(fixture);
+
+    expect(control('End access for jordan…')!.getAttribute('aria-busy')).toBe('true');
+    answer(PRINCIPALS, { principals: [CI, ENDED] });
+    answer(RESETS, { resetLinks: [], issue: ISSUE_RESET });
+    await settled(fixture);
+    expect(control('Restore access for jordan…')!.hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it.each([
+    { pressed: 'Approve robin', request: { method: 'POST', url: ROBIN.approve.href } },
+    { pressed: 'Require of everyone', request: { method: 'PUT', url: CHANGE_POLICY.href } },
+    { pressed: 'Open sign-up', request: { method: 'PUT', url: SWITCH.href } },
+    {
+      pressed: 'Issue a password reset link for jordan',
+      request: { method: 'POST', url: ISSUE_RESET.href },
+    },
+    { pressed: 'More principals', request: { method: 'GET', url: '/api/principals?after=jordan' } },
+  ])(
+    'sends “$pressed” once while it waits, and may send it again',
+    async ({ pressed, request }) => {
+      await served();
+      const next = { method: 'GET', href: '/api/principals?after=jordan' };
+      const fixture = await opened({ principals: { principals: [CI, JORDAN], next } });
+
+      control(pressed)!.click();
+      control(pressed)!.click();
+      await settled(fixture);
+
+      expect(control(pressed)!.getAttribute('aria-busy')).toBe('true');
+      answer(request, { detail: 'Not now.' }, FORBIDDEN);
+      await settled(fixture);
+      expect(control(pressed)!.hasAttribute('aria-busy')).toBe(false);
+    },
+  );
+
+  it.each([
+    { ...WITHDRAW_SAM, request: { method: 'DELETE', url: SAM.withdraw.href } },
+    { ...WITHDRAW_RESET, request: { method: 'DELETE', url: WAITING_RESET.withdraw.href } },
+    { ...DECLINE_ROBIN, request: { method: 'DELETE', url: ROBIN.decline.href } },
+    {
+      pressed: 'Reset second factors of jordan…',
+      action: 'Reset second factors',
+      request: { method: 'DELETE', url: JORDAN.affordances.resetFactors.href },
+    },
+  ])('says on “$pressed” that it waits once confirmed', async ({ pressed, action, request }) => {
+    await served();
+    const fixture = await opened({ resets: { resetLinks: [WAITING_RESET], issue: ISSUE_RESET } });
+
+    await confirmed(fixture, { pressed, action });
+
+    expect(control(pressed)!.getAttribute('aria-busy')).toBe('true');
+    answer(request, { detail: 'Not now.' }, FORBIDDEN);
+    await settled(fixture);
+    expect(control(pressed)!.hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('sends an invitation once, however often it is submitted', async () => {
+    await served();
+    const fixture = await opened();
+    control('Invite a person')!.click();
+    await settled(fixture);
+    type('Name of the person to invite', 'alex');
+
+    control('Invite')!.click();
+    control('Invite')!.click();
+    await settled(fixture);
+
+    expect(control('Invite')!.getAttribute('aria-busy')).toBe('true');
+    answer(INVITE, { detail: 'Not now.' }, FORBIDDEN);
+    await settled(fixture);
+    expect(control('Invite')!.hasAttribute('aria-busy')).toBe(false);
+  });
+
   it('asks before ending a person’s access, saying what stops and what they administer', async () => {
     await served();
     const fixture = await opened({ principals: { principals: [CI, CAN_END] } });

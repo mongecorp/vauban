@@ -9,7 +9,7 @@ import { Session } from '@core/session/session';
 import { PASSKEYS } from '@core/passkeys/passkeys';
 import { SecondStep } from '../second-step.service';
 import { SecondStepForm } from './second-step-form';
-import { expectFocusedAndBusy } from '@shared/sending.testing';
+import { expectFocusedAndBusy, pressWhileBusy } from '@shared/sending.testing';
 
 type SecondFactorAffordances = components['schemas']['SecondFactorAffordances'];
 
@@ -384,6 +384,16 @@ describe('SecondStepForm', () => {
       'The passkey did not answer. It works only at the address where it was added.',
     );
     expect(TestBed.inject(Session).state().status).toBe('pending');
+  });
+
+  it('signs out once while it waits, and says so on its button', async () => {
+    const fixture = await openedWith({});
+
+    button(fixture, 'Sign out')!.click();
+    await settled(fixture);
+    pressWhileBusy(button(fixture, 'Sign out'));
+
+    server.expectOne({ method: 'DELETE', url: SIGN_OUT.href });
   });
 
   it('signs out as the server offered', async () => {

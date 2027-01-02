@@ -6,6 +6,7 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import { ApiHome } from '@core/api-home/api-home';
 import { Policies } from './policies';
 import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
+import { pressWhileBusy } from '@shared/sending.testing';
 
 const POLICY = { method: 'GET', href: '/api/policy' };
 const PREVIEW = { method: 'POST', href: '/api/policy-previews' };
@@ -324,6 +325,35 @@ describe('Policies', () => {
     expect(saved.request.body).toBe(DRAFT);
     expect(saved.request.headers.get('If-Match')).toBe('"3"');
     expect(textPane(fixture).value).toBe(DRAFT);
+  });
+
+  it('sends the save once while it waits, and says so on its button', async () => {
+    const fixture = await opened();
+    await drafted(fixture);
+
+    button('Save policy')?.click();
+    await settled(fixture);
+    pressWhileBusy(button('Save policy'));
+    server
+      .expectOne({ method: 'PUT', url: SAVE.href })
+      .flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect(button('Save policy')?.hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('asks what the draft would refuse once while it waits, and says so on Save…', async () => {
+    const fixture = await opened();
+
+    button('Save…')?.click();
+    await settled(fixture);
+    pressWhileBusy(button('Save…'));
+    server
+      .expectOne({ method: PREVIEW.method, url: PREVIEW.href })
+      .flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect(button('Save…')?.hasAttribute('aria-busy')).toBe(false);
   });
 
   it('announces once that the policy is saved, with the version now in force', async () => {

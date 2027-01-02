@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ApiHome } from '@core/api-home/api-home';
 import { Waivers } from './waivers';
 import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
+import { pressWhileBusy } from '@shared/sending.testing';
 
 const REGISTER = { method: 'GET', href: '/api/waivers' };
 const ENDED = { method: 'GET', href: '/api/waivers?ended=true' };
@@ -640,6 +641,21 @@ describe('Waivers', () => {
     expect(toasted()).toEqual([
       'error: Could not revoke the waiver of CVE-2026-5678. You may not waive here.',
     ]);
+  });
+
+  it('says on a waiver’s Revoke… that its revocation waits, and asks nothing again meanwhile', async () => {
+    const fixture = await opened();
+
+    control(REVOKE)!.click();
+    await settled(fixture);
+    control('Revoke waiver')!.click();
+    await settled(fixture);
+    pressWhileBusy(control(REVOKE));
+    await settled(fixture);
+
+    expect(control('Revoke waiver')).toBeUndefined();
+    server.expectOne({ method: 'DELETE', url: IN_FORCE.revoke.href }).flush(null, NO_CONTENT);
+    await settled(fixture);
   });
 
   it('revokes a waiver as offered', async () => {

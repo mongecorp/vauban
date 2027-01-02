@@ -72,6 +72,7 @@ import {
   withdrawSaid,
 } from './words';
 import { Page } from '@shared/page';
+import { InFlight, Sending } from '@shared/sending';
 
 type InvitationView = components['schemas']['InvitationView'];
 type PrincipalView = components['schemas']['PrincipalView'];
@@ -108,6 +109,7 @@ interface AskedChange {
     HlmLabelImports,
     KeepsSecret,
     Refusal,
+    Sending,
     Snippet,
   ],
   providers: [
@@ -181,7 +183,14 @@ interface AskedChange {
         >
           <h2 id="second-factor-policy" class="section-title" i18n>Second factors</h2>
           <p>{{ said.policy(policy.isRequired) }}</p>
-          <button hlmBtn variant="outline" size="sm" type="button" (click)="changePolicy(policy)">
+          <button
+            hlmBtn
+            variant="outline"
+            size="sm"
+            type="button"
+            [vbSending]="inFlight.has('policy')"
+            (click)="changePolicy(policy)"
+          >
             {{ said.policyChange(policy.isRequired) }}
           </button>
         </section>
@@ -273,6 +282,7 @@ interface AskedChange {
                               hlmTooltip="Issue a password reset link"
                               i18n-hlmTooltip
                               [attr.aria-label]="said.issueResetLink(principal.name)"
+                              [vbSending]="inFlight.has('reset link of ' + principal.name)"
                               (click)="issueResetLink(principal)"
                             >
                               <ng-icon name="signKey" aria-hidden="true" />
@@ -287,6 +297,7 @@ interface AskedChange {
                               hlmTooltip="Reset second factors…"
                               i18n-hlmTooltip
                               [attr.aria-label]="said.resetFactors(principal.name)"
+                              [vbSending]="inFlight.has('factors of ' + principal.name)"
                               (click)="install.factorsAtStake.set(principal)"
                             >
                               <ng-icon name="signReset" aria-hidden="true" />
@@ -303,6 +314,7 @@ interface AskedChange {
                               i18n-hlmTooltip
                               [attr.data-of]="principal.name"
                               [attr.aria-label]="said.endAccess(principal.name)"
+                              [vbSending]="inFlight.has('access of ' + principal.name)"
                               (click)="considerAccess(principal)"
                             >
                               <ng-icon name="signRevoke" aria-hidden="true" />
@@ -318,6 +330,7 @@ interface AskedChange {
                               i18n-hlmTooltip
                               [attr.data-of]="principal.name"
                               [attr.aria-label]="said.restoreAccess(principal.name)"
+                              [vbSending]="inFlight.has('access of ' + principal.name)"
                               (click)="considerAccess(principal)"
                             >
                               <ng-icon name="signRestore" aria-hidden="true" />
@@ -337,13 +350,14 @@ interface AskedChange {
                   }
                 </tbody>
               </table>
-              @if (install.nextPrincipals()) {
+              @if (install.nextPrincipals(); as next) {
                 <button
                   hlmBtn
                   variant="outline"
                   type="button"
                   class="self-start"
-                  (click)="install.morePrincipals()"
+                  [vbSending]="inFlight.has(next.href)"
+                  (click)="inFlight.once(next.href, () => install.morePrincipals())"
                   i18n
                 >
                   More principals
@@ -387,6 +401,7 @@ interface AskedChange {
                           hlmTooltip="Withdraw…"
                           i18n-hlmTooltip
                           [attr.aria-label]="said.withdraw(invitation.name)"
+                          [vbSending]="inFlight.has('withdraw invitation of ' + invitation.name)"
                           (click)="askToWithdraw(invitation)"
                         >
                           <ng-icon name="signCross" aria-hidden="true" />
@@ -422,6 +437,7 @@ interface AskedChange {
                   variant="outline"
                   size="sm"
                   type="button"
+                  [vbSending]="inFlight.has('sign-up')"
                   (click)="switchSignUp(signUp)"
                 >
                   {{ said.signUpSwitch(signUp.isOpen) }}
@@ -488,6 +504,7 @@ interface AskedChange {
                             [attr.aria-describedby]="
                               request.granted.length ? 'gives-' + request.name : null
                             "
+                            [vbSending]="inFlight.has('approve ' + request.name)"
                             (click)="approve(request)"
                             i18n
                           >
@@ -502,6 +519,7 @@ interface AskedChange {
                             hlmTooltip="Decline…"
                             i18n-hlmTooltip
                             [attr.aria-label]="said.decline(request.name)"
+                            [vbSending]="inFlight.has('decline ' + request.name)"
                             (click)="askToDecline(request)"
                           >
                             <ng-icon name="signCross" aria-hidden="true" />
@@ -554,6 +572,7 @@ interface AskedChange {
                           hlmTooltip="Withdraw…"
                           i18n-hlmTooltip
                           [attr.aria-label]="said.withdrawResetLink(link.name)"
+                          [vbSending]="inFlight.has('withdraw reset link of ' + link.name)"
                           (click)="askToWithdrawResetLink(link)"
                         >
                           <ng-icon name="signCross" aria-hidden="true" />
@@ -586,7 +605,15 @@ interface AskedChange {
                 @if (inviteRefusal(); as refusal) {
                   <vb-refusal [problem]="refusal" />
                 }
-                <button hlmBtn type="submit" class="self-start" i18n>Invite</button>
+                <button
+                  hlmBtn
+                  type="submit"
+                  class="self-start"
+                  [vbSending]="inFlight.has('invite')"
+                  i18n
+                >
+                  Invite
+                </button>
               </form>
             </hlm-dialog-content>
           </ng-template>
@@ -642,6 +669,7 @@ interface AskedChange {
 })
 export class Principals implements OnInit, ShowsASecret {
   protected readonly install = inject(InstallPrincipals);
+  protected readonly inFlight = new InFlight();
 
   /** What leaving asks while an invitation or a reset link is on screen. */
   readonly leavingQuestion = computed(() => {
@@ -734,7 +762,7 @@ export class Principals implements OnInit, ShowsASecret {
     const name = (field as HTMLInputElement | null)?.value.trim() ?? '';
     if (name) {
       const shown = this.install.issued();
-      this.inviteRefusal.set(await this.install.invite(name));
+      this.inviteRefusal.set(await this.inFlight.once('invite', () => this.install.invite(name)));
       if (this.install.issued() !== shown) {
         this.isInviting.set(false);
         afterNextRender(() => this.invitationLink()?.focusCopy(), { injector: this.injector });
@@ -748,7 +776,9 @@ export class Principals implements OnInit, ShowsASecret {
 
   /** Issues a reset link, then moves focus to copying it. */
   protected async issueResetLink(principal: PrincipalView): Promise<void> {
-    const issued = await this.install.issueResetLink(principal);
+    const issued = await this.inFlight.once(`reset link of ${principal.name}`, () =>
+      this.install.issueResetLink(principal),
+    );
     if (issued && 'problem' in issued) {
       this.toasts.refuse(resetLinkNotIssuedSaid(principal.name), issued.problem);
     } else if (issued && 'answer' in issued) {
@@ -758,7 +788,9 @@ export class Principals implements OnInit, ShowsASecret {
 
   /** Asks before a person's access ends or is restored, once what it holds is read. */
   protected async considerAccess(principal: PrincipalView): Promise<void> {
-    const read = await this.install.considerAccess(principal);
+    const read = await this.inFlight.once(`access of ${principal.name}`, () =>
+      this.install.considerAccess(principal),
+    );
     if (read && 'problem' in read) {
       const { refused } = accessOutcome(principal.name, principal.accessEnded);
       this.toasts.refuse(refused, read.problem);
@@ -767,25 +799,30 @@ export class Principals implements OnInit, ShowsASecret {
 
   /** Ends or restores the access asked about, then moves focus to what the change leaves. */
   protected async changeAccess({ name, accessEnded }: PrincipalView): Promise<void> {
-    this.toasts.settle(await this.install.changeAccess(), accessOutcome(name, accessEnded), () =>
+    const changed = await this.inFlight.once(`access of ${name}`, () =>
+      this.install.changeAccess(),
+    );
+    this.toasts.settle(changed, accessOutcome(name, accessEnded), () =>
       this.focusAfterChange(name, !accessEnded),
     );
   }
 
   protected async resetFactors({ name }: PrincipalView): Promise<void> {
-    this.toasts.settle(await this.install.resetFactors(), factorsResetOutcome(name));
+    const reset = await this.inFlight.once(`factors of ${name}`, () => this.install.resetFactors());
+    this.toasts.settle(reset, factorsResetOutcome(name));
   }
 
   protected async switchSignUp(signUp: SignUpRequestsView): Promise<void> {
-    this.toasts.settle(await this.install.switchSignUp(signUp), signUpOutcome(!signUp.isOpen));
+    const switched = await this.inFlight.once('sign-up', () => this.install.switchSignUp(signUp));
+    this.toasts.settle(switched, signUpOutcome(!signUp.isOpen));
   }
 
   protected async changePolicy(policy: SecondFactorPolicyView): Promise<void> {
     const isRequired = !policy.isRequired;
-    this.toasts.settle(
-      await this.install.changePolicy(policy, isRequired),
-      policyOutcome(isRequired),
+    const changed = await this.inFlight.once('policy', () =>
+      this.install.changePolicy(policy, isRequired),
     );
+    this.toasts.settle(changed, policyOutcome(isRequired));
   }
 
   protected askToWithdraw(invitation: InvitationView): void {
@@ -817,7 +854,9 @@ export class Principals implements OnInit, ShowsASecret {
   private withdraw(invitation: InvitationView): Promise<void> {
     const place = this.install.invitations()?.invitations.indexOf(invitation) ?? 0;
     return this.leaveRow(
-      this.install.withdraw(invitation),
+      this.inFlight.once(`withdraw invitation of ${invitation.name}`, () =>
+        this.install.withdraw(invitation),
+      ),
       invitationWithdrawalOutcome(invitation.name),
       () => this.withdrawButtons().at(place) ?? this.invitationsHeading(),
     );
@@ -826,7 +865,9 @@ export class Principals implements OnInit, ShowsASecret {
   private withdrawResetLink(link: ResetLinkView): Promise<void> {
     const place = this.install.resetLinks()?.resetLinks.indexOf(link) ?? 0;
     return this.leaveRow(
-      this.install.withdrawResetLink(link),
+      this.inFlight.once(`withdraw reset link of ${link.name}`, () =>
+        this.install.withdrawResetLink(link),
+      ),
       resetLinkWithdrawalOutcome(link.name),
       () => this.withdrawResetLinkButtons().at(place) ?? this.resetsHeading(),
     );
@@ -835,7 +876,7 @@ export class Principals implements OnInit, ShowsASecret {
   protected approve(request: SignUpRequestView): Promise<void> {
     const place = this.install.signUp()?.requests.indexOf(request) ?? 0;
     return this.leaveRow(
-      this.install.approve(request),
+      this.inFlight.once(`approve ${request.name}`, () => this.install.approve(request)),
       approvalOutcome(request.name, request.granted.length > 0),
       () => this.approveButtons().at(place) ?? this.signUpHeading(),
     );
@@ -844,7 +885,7 @@ export class Principals implements OnInit, ShowsASecret {
   private decline(request: SignUpRequestView): Promise<void> {
     const place = this.install.signUp()?.requests.indexOf(request) ?? 0;
     return this.leaveRow(
-      this.install.decline(request),
+      this.inFlight.once(`decline ${request.name}`, () => this.install.decline(request)),
       decliningOutcome(request.name),
       () => this.declineButtons().at(place) ?? this.signUpHeading(),
     );
@@ -852,7 +893,7 @@ export class Principals implements OnInit, ShowsASecret {
 
   /** Once `change` has taken its row away, moves focus to `next`, then says so. */
   private async leaveRow(
-    change: Promise<Change<unknown>>,
+    change: Promise<Change<unknown> | undefined>,
     outcome: Outcome,
     next: () => ElementRef<HTMLElement> | undefined,
   ): Promise<void> {

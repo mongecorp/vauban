@@ -11,7 +11,7 @@ import { form, FormRoot, pattern, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { FirstCodeField } from '@shared/first-code-field';
 import { RecoveryCodes } from '@shared/recovery-codes';
-import { Sending } from '@shared/sending';
+import { InFlight, Sending } from '@shared/sending';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { Enrolment } from '../enrolment.service';
@@ -110,7 +110,14 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
           }
         }
         <hlm-field>
-          <button hlmBtn variant="ghost" type="button" (click)="enrolment.signOut()" i18n>
+          <button
+            hlmBtn
+            variant="ghost"
+            type="button"
+            [vbSending]="inFlight.has('sign-out')"
+            (click)="inFlight.once('sign-out', () => enrolment.signOut())"
+            i18n
+          >
             Sign out
           </button>
         </hlm-field>
@@ -120,6 +127,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
 })
 export class EnrolmentForm {
   protected readonly enrolment = inject(Enrolment);
+  protected readonly inFlight = new InFlight();
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   constructor() {

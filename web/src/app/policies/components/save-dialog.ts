@@ -5,6 +5,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { FitsTheWindow, StaysInView } from '@shared/dialog-fit';
 import { UndeclaredRepositories } from './undeclared-repositories';
+import { Sending } from '@shared/sending';
 
 type PolicyPreviewView = components['schemas']['PolicyPreviewView'];
 type Problem = components['schemas']['Problem'];
@@ -19,6 +20,7 @@ type Problem = components['schemas']['Problem'];
     HlmDialogImports,
     StaysInView,
     UndeclaredRepositories,
+    Sending,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -99,7 +101,9 @@ type Problem = components['schemas']['Problem'];
               <button hlmBtn variant="outline" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>
-              <button hlmBtn type="button" (click)="confirmed.emit()" i18n>Save policy</button>
+              <button hlmBtn type="button" [vbSending]="isSaving()" (click)="confirmed.emit()" i18n>
+                Save policy
+              </button>
             </hlm-dialog-footer>
           </hlm-dialog-content>
         }
@@ -111,6 +115,8 @@ export class SaveDialog {
   readonly impact = input<PolicyPreviewView | undefined>();
   readonly refusal = input<Problem | undefined>();
   readonly stoppedBy = input<Problem | undefined>();
+  /** Whether the save is on its way. */
+  readonly isSaving = input(false);
 
   /** How far the counts have come, as one sentence, so that a change to it is announced once. */
   protected readonly progressSaid = computed(() => {

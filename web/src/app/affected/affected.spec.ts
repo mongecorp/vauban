@@ -6,6 +6,7 @@ import { provideRouter, Router } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Affected } from './affected';
 import { FindAffected } from './find-affected';
+import { pressWhileBusy } from '@shared/sending.testing';
 
 const TEMPLATE = { method: 'GET', href: '/api/advisories/{id}/affected' };
 const ADDRESS = '/api/advisories/CVE-2026-1234/affected';
@@ -338,6 +339,18 @@ describe('Affected', () => {
 
     expect(section(fixture, 'affected')).toMatch(/released\/app.*team\/app/);
     expect(button(fixture, 'affected')).toBeNull();
+  });
+
+  it('reads the next affected once while it waits, and says so on its button', async () => {
+    const fixture = await opened();
+
+    button(fixture, 'affected')?.click();
+    await settled(fixture);
+    pressWhileBusy(button(fixture, 'affected') ?? undefined);
+    server
+      .expectOne({ method: 'GET', url: `${ADDRESS}?affectedAfter=released:${RELEASED}` })
+      .flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
   });
 
   it('breaks the undetermined down by cause, those not yet analysed included', async () => {

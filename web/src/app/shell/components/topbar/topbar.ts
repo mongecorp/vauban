@@ -9,11 +9,20 @@ import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmSidebarImports } from '@spartan-ng/helm/sidebar';
 import { QUESTIONS, WORKING_SURFACES } from '../../navigation';
 import { Trail } from '../trail/trail';
+import { InFlight, Sending } from '@shared/sending';
 
 /** The standalone stand-in for the platform's chrome: product, trail, jump. */
 @Component({
   selector: 'vb-topbar',
-  imports: [HlmButtonImports, HlmDropdownMenuImports, HlmSidebarImports, NgIcon, RouterLink, Trail],
+  imports: [
+    HlmButtonImports,
+    HlmDropdownMenuImports,
+    HlmSidebarImports,
+    NgIcon,
+    RouterLink,
+    Trail,
+    Sending,
+  ],
   providers: [provideIcons({ lucideChevronDown, lucideCircleUser, vaubanMark })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -57,6 +66,7 @@ import { Trail } from '../trail/trail';
           variant="ghost"
           size="sm"
           [attr.aria-label]="signedInAs(signedIn.principal.name)"
+          [vbSending]="inFlight.has('sign-out')"
           [hlmDropdownMenuTrigger]="principalMenu"
         >
           <span class="flex sm:hidden"><ng-icon name="lucideCircleUser" aria-hidden="true" /></span>
@@ -92,6 +102,7 @@ export class Topbar {
   private readonly router = inject(Router);
 
   protected readonly screens = [...QUESTIONS, ...WORKING_SURFACES];
+  protected readonly inFlight = new InFlight();
 
   protected readonly signedIn = computed(() => {
     const state = this.session.state();
@@ -103,7 +114,9 @@ export class Topbar {
   }
 
   protected async signOut(): Promise<void> {
-    await this.session.signOut();
-    await this.router.navigateByUrl('/login');
+    await this.inFlight.once('sign-out', async () => {
+      await this.session.signOut();
+      await this.router.navigateByUrl('/login');
+    });
   }
 }

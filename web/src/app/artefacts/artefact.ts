@@ -23,6 +23,7 @@ import { ArtefactWaivers } from './components/artefact-waivers';
 import { PromotionDialog } from './components/promotion-dialog';
 import { mediaTypeSaid } from '@shared/named';
 import { Page } from '@shared/page';
+import { InFlight } from '@shared/sending';
 
 type PromotionTargetView = components['schemas']['PromotionTargetView'];
 
@@ -189,6 +190,7 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
                   [targets]="reached.targets"
                   [explanation]="reached.explanation"
                   [previews]="page.previews()[placement.repository] ?? {}"
+                  [inFlight]="inFlight"
                   (preview)="preview(placement.repository, $event)"
                   (promote)="page.askToPromote(placement.repository, $event)"
                 />
@@ -202,6 +204,7 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
             [target]="asked.target.repository"
             [isAsking]="true"
             [refusal]="page.promotionRefusal()"
+            [isPromoting]="inFlight.has('promote ' + digest())"
             (confirmed)="promote($event)"
             (cancelled)="page.dismissPromotion()"
           />
@@ -216,6 +219,7 @@ export class Artefact {
   private readonly toasts = inject(Toasts);
 
   protected readonly page = inject(ArtefactPage);
+  protected readonly inFlight = new InFlight();
   protected readonly frame = inject(FrameState, { optional: true });
   protected readonly mediaTypeSaid = mediaTypeSaid;
   protected readonly hasCopiedDigest = signal(false);
@@ -232,7 +236,9 @@ export class Artefact {
   }
 
   protected async preview(from: string, target: PromotionTargetView): Promise<void> {
-    const problem = await this.page.preview(from, target);
+    const problem = await this.inFlight.once(target.links.preview.href, () =>
+      this.page.preview(from, target),
+    );
     if (problem) {
       this.toasts.refuse(
         $localize`:@@promotion.not-previewed:Could not preview the promotion into ${target.repository}:repository:.`,
@@ -242,7 +248,9 @@ export class Artefact {
   }
 
   protected async promote(tag: string): Promise<void> {
-    const repository = await this.page.promote(tag);
+    const repository = await this.inFlight.once(`promote ${this.digest()}`, () =>
+      this.page.promote(tag),
+    );
     if (repository) {
       this.toasts.done(
         $localize`:@@promotion.made:Promoted into ${repository}:repository: as ${tag}:tag:.`,

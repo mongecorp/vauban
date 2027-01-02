@@ -18,6 +18,7 @@ import { UndeclaredRepositories } from './components/undeclared-repositories';
 import { PolicyDraft, SavedPolicy } from './policy-draft';
 import { Snippet } from '@shared/snippet';
 import { Page } from '@shared/page';
+import { InFlight, Sending } from '@shared/sending';
 
 const NO_CRITICAL = `[[rules]]
 id = "no-critical"
@@ -35,6 +36,7 @@ rule = { kind = "severity_threshold", minimum = "critical" }`;
     SaveDialog,
     Snippet,
     UndeclaredRepositories,
+    Sending,
   ],
   providers: [PolicyDraft],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -114,7 +116,16 @@ rule = { kind = "severity_threshold", minimum = "critical" }`;
             }
             <div class="flex flex-wrap items-center gap-3">
               @if (policy.canSave()) {
-                <button #saving hlmBtn type="button" (click)="policy.preview()" i18n>Save…</button>
+                <button
+                  #saving
+                  hlmBtn
+                  type="button"
+                  [vbSending]="inFlight.has('preview')"
+                  (click)="inFlight.once('preview', () => policy.preview())"
+                  i18n
+                >
+                  Save…
+                </button>
               }
               <button hlmBtn variant="outline" type="button" (click)="copy()" i18n>
                 Copy the policy
@@ -131,6 +142,7 @@ rule = { kind = "severity_threshold", minimum = "critical" }`;
           [impact]="policy.impact()"
           [refusal]="policy.saveRefusal()"
           [stoppedBy]="policy.stoppedBy()"
+          [isSaving]="inFlight.has('save')"
           (confirmed)="save()"
           (cancelled)="policy.dismiss()"
         />
@@ -142,13 +154,14 @@ export class Policies {
   private readonly clipboard = inject(Clipboard);
 
   protected readonly policy = inject(PolicyDraft);
+  protected readonly inFlight = new InFlight();
   protected readonly noCritical = NO_CRITICAL;
   private readonly saving = viewChild<ElementRef<HTMLButtonElement>>('saving');
   private readonly toasts = inject(Toasts);
 
   /** Saves the draft, puts focus back on Save…, and only then says the save. */
   protected async save(): Promise<void> {
-    const saved = await this.policy.save();
+    const saved = await this.inFlight.once('save', () => this.policy.save());
     if (saved) {
       this.toasts.done(savedSaid(saved), () => this.saving()?.nativeElement.focus());
     }

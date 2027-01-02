@@ -6,6 +6,7 @@ import { provideRouter, Router } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Repository } from './repository';
 import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
+import { pressWhileBusy } from '@shared/sending.testing';
 
 const LIST = { method: 'GET', href: '/api/repositories' };
 const SELF = { method: 'GET', href: '/api/repositories/released/app' };
@@ -556,6 +557,35 @@ describe('Repository', () => {
     expect(setting(fixture, 'Enforcement')).toBe('Enforced');
   });
 
+  it('counts what enforcing would refuse once while it waits, and says so on its button', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ isEnforcementEnabled: false, links: ENFORCEABLE }),
+    );
+
+    button('Enforce policy…')?.click();
+    await settled(fixture);
+    pressWhileBusy(button('Enforce policy…'));
+    server.expectOne({ method: 'GET', url: IMPACT.href }).flush(impact(), OK);
+    await settled(fixture);
+
+    expect(button('Enforce policy…')?.hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('enforces policy once while it waits, and says so in the dialog', async () => {
+    const fixture = await previewed();
+
+    button('Enforce policy')?.click();
+    await settled(fixture);
+    pressWhileBusy(button('Enforce policy'));
+    server
+      .expectOne({ method: 'PUT', url: ENABLE.href })
+      .flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect(button('Enforce policy')?.hasAttribute('aria-busy')).toBe(false);
+  });
+
   it('announces that the repository now enforces policy, and moves focus to stopping it', async () => {
     const fixture = await previewed();
 
@@ -624,6 +654,20 @@ describe('Repository', () => {
     await settled(fixture);
 
     expect(setting(fixture, 'Enforcement')).toBe('Not enforced');
+  });
+
+  it('stops enforcing policy once while it waits, and says so in the dialog', async () => {
+    const fixture = await askedToStop();
+
+    button('Stop enforcing')?.click();
+    await settled(fixture);
+    pressWhileBusy(button('Stop enforcing'));
+    server
+      .expectOne({ method: 'DELETE', url: DISABLE.href })
+      .flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect(button('Stop enforcing')?.hasAttribute('aria-busy')).toBe(false);
   });
 
   it('announces that the repository no longer enforces policy, and moves focus to enforcing it', async () => {

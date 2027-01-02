@@ -10,6 +10,7 @@ import { FrameState } from '../shell/frame-state';
 import { TrailName } from '../shell/trail-name';
 import { Artefact } from './artefact';
 import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
+import { pressWhileBusy } from '@shared/sending.testing';
 
 const TEMPLATE = { method: 'GET', href: '/api/artefacts/{digest}' };
 const DIGEST = `sha256:${'4f2a9c0e'.repeat(8)}`;
@@ -2183,7 +2184,9 @@ describe('Artefact', () => {
     await settled(fixture);
     server
       .expectOne((asked) => asked.url.includes('/promotion-targets'))
-      .flush({ targets: [{ repository: 'releases/app', links: { preview: PREVIEW } }] });
+      .flush({
+        targets: [{ repository: 'releases/app', links: { preview: PREVIEW, promote: PROMOTE } }],
+      });
     await settled(fixture);
   }
 
@@ -2241,6 +2244,36 @@ describe('Artefact', () => {
     await settled(fixture);
 
     expect(toasted()).toEqual(['success: Promoted into releases/app as 1.4.2.']);
+  });
+
+  it('promotes once while it waits, and says so on its button, never on another artefact’s', async () => {
+    const fixture = await offeredPromotion();
+    const late = await promoted(fixture, '1.4.2');
+
+    pressWhileBusy(anywhere('Promote'));
+    await settled(fixture);
+    await anotherOpened(fixture);
+    anywhere('Promote into releases/app')!.click();
+    await settled(fixture);
+
+    expect(anywhere('Promote')!.hasAttribute('aria-busy')).toBe(false);
+    late.flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+  });
+
+  it('previews a promotion once while it waits, and says so on its button', async () => {
+    const fixture = await promotable();
+    const preview = 'Preview promotion into releases/app';
+
+    button(fixture, preview)!.click();
+    await settled(fixture);
+    pressWhileBusy(button(fixture, preview));
+    server
+      .expectOne({ method: 'GET', url: PREVIEW.href })
+      .flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect(button(fixture, preview)!.hasAttribute('aria-busy')).toBe(false);
   });
 
   it('says why policy refused a promotion, and leads to the refusal', async () => {
