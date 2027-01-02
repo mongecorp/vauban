@@ -7,6 +7,7 @@ mod cache_signals_api;
 mod custody;
 mod filesystem_store;
 mod garbage_collection;
+mod idle_store_connections;
 mod operations_api_support;
 mod outbound_destinations_api;
 mod read_cache;
