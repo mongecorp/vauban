@@ -664,6 +664,29 @@ async fn reads_an_artefact_where_it_is_held_with_its_tags() {
 }
 
 #[tokio::test]
+async fn says_the_upstream_a_remote_repository_downloaded_it_from() {
+    let held = vec![
+        placement(1, "dockerhub", &["3"]),
+        placement(2, "released/app", &["3"]),
+    ];
+    let repositories = vec![
+        declared(1, "dockerhub", RepositoryKind::Remote, &[]),
+        declared(2, "released/app", RepositoryKind::Local, &[]),
+    ];
+    let readable = Readable::of(vec![authority(1), authority(2)]);
+
+    let (_, _, artefact) = get_declaring(held, repositories, readable, &artefact_address()).await;
+
+    assert_eq!(
+        (
+            artefact["placements"][0].get("upstream"),
+            artefact["placements"][1].get("upstream")
+        ),
+        (Some(&json!("https://registry-1.docker.io/library")), None)
+    );
+}
+
+#[tokio::test]
 async fn reads_an_npm_tarball_as_the_package_version_it_is_held_as_offering_no_promotion() {
     let (_, _, artefact) = get(vec![left_pad(1, "npm/team")], &[1], &artefact_address()).await;
 

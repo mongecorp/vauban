@@ -12,6 +12,7 @@ import { ArtefactComposition } from './components/artefact-composition';
 import { SuppliedComposition } from './components/supplied-composition';
 import { ArtefactFindings } from './components/artefact-findings';
 import { ArtefactImages } from './components/artefact-images';
+import { ImageFindings } from './components/image-findings';
 import { ArtefactProvenance } from './components/artefact-provenance';
 import { ArtefactSignatures } from './components/artefact-signatures';
 import { ArtefactPromotion } from './components/artefact-promotion';
@@ -34,6 +35,7 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
     SuppliedComposition,
     ArtefactFindings,
     ArtefactImages,
+    ImageFindings,
     ArtefactPromotion,
     ArtefactProvenance,
     ArtefactSignatures,
@@ -103,40 +105,44 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
           <vb-artefact-images [images]="listed.images" [count]="listed.count" />
         }
         @if (!page.isNothingToJudge()) {
-          <hlm-tabs [tab]="'composition'">
+          <hlm-tabs [tab]="page.isMultiArch() ? 'findings' : 'composition'">
             <hlm-tabs-list
               variant="line"
               aria-label="Facets of this artefact"
               i18n-aria-label
               class="h-auto w-full flex-wrap justify-start border-b group-data-horizontal/tabs:h-auto"
             >
-              <button [hlmTabsTrigger]="'composition'" i18n>Composition</button>
+              @if (page.hasComposition()) {
+                <button [hlmTabsTrigger]="'composition'" i18n>Composition</button>
+              }
               @if (page.signatures() || page.provenance()) {
                 <button [hlmTabsTrigger]="'provenance'" i18n>Provenance</button>
               }
               <button [hlmTabsTrigger]="'findings'">
                 <ng-container i18n>Findings</ng-container>
-                @if (page.findings(); as findings) {
-                  {{ findings.length }}
-                }
+                {{ page.findingsCount() }}
               </button>
-              <button [hlmTabsTrigger]="'waivers'" i18n>Waivers</button>
+              @if (page.hasWaivers()) {
+                <button [hlmTabsTrigger]="'waivers'" i18n>Waivers</button>
+              }
             </hlm-tabs-list>
-            <div [hlmTabsContent]="'composition'" class="flex flex-col gap-4">
-              @for (supplied of page.suppliedCompositions(); track supplied.sbom) {
-                <vb-supplied-composition
-                  [supplied]="supplied"
-                  [isNeverRead]="page.composition()?.quality === 'not-read'"
-                />
-              }
-              @if (page.composition(); as composition) {
-                <vb-artefact-composition
-                  [composition]="composition"
-                  [shown]="page.shownComponents()"
-                  (showAll)="page.isShowingAllComponents.set(true)"
-                />
-              }
-            </div>
+            @if (page.hasComposition()) {
+              <div [hlmTabsContent]="'composition'" class="flex flex-col gap-4">
+                @for (supplied of page.suppliedCompositions(); track supplied.sbom) {
+                  <vb-supplied-composition
+                    [supplied]="supplied"
+                    [isNeverRead]="page.composition()?.quality === 'not-read'"
+                  />
+                }
+                @if (page.composition(); as composition) {
+                  <vb-artefact-composition
+                    [composition]="composition"
+                    [shown]="page.shownComponents()"
+                    (showAll)="page.isShowingAllComponents.set(true)"
+                  />
+                }
+              </div>
+            }
             @if (page.signatures() || page.provenance()) {
               <div [hlmTabsContent]="'provenance'" class="flex flex-col gap-6">
                 @if (page.signatures(); as signatures) {
@@ -154,7 +160,9 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
               </div>
             }
             <div [hlmTabsContent]="'findings'">
-              @if (page.findings(); as findings) {
+              @if (page.imageFindings(); as images) {
+                <vb-image-findings [images]="images" [asOf]="frame?.view()?.advisorySet" />
+              } @else if (page.findings(); as findings) {
                 <vb-artefact-findings
                   [findings]="findings"
                   [comparison]="page.comparison()"
@@ -162,11 +170,13 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
                 />
               }
             </div>
-            <div [hlmTabsContent]="'waivers'">
-              @if (page.waivers(); as waivers) {
-                <vb-artefact-waivers [repositories]="waivers" />
-              }
-            </div>
+            @if (page.hasWaivers()) {
+              <div [hlmTabsContent]="'waivers'">
+                @if (page.waivers(); as waivers) {
+                  <vb-artefact-waivers [repositories]="waivers" />
+                }
+              </div>
+            }
           </hlm-tabs>
         }
         @if (page.isPromotable()) {

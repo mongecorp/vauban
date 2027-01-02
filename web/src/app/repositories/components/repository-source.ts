@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { components } from '@contract';
+import { withoutHttps } from '@shared/upstream';
 import { UpstreamStanding } from './upstream-standing';
 
 type RepositorySummaryView = components['schemas']['RepositorySummaryView'];
@@ -24,6 +25,8 @@ type RepositorySummaryView = components['schemas']['RepositorySummaryView'];
   `,
 })
 export class RepositorySource {
+  protected readonly withoutHttps = withoutHttps;
+
   public readonly repository = input.required<RepositorySummaryView>();
 
   protected readonly resolution = computed(() => {
@@ -48,10 +51,5 @@ export class RepositorySource {
     return count === 1
       ? $localize`1 member is not named: you may not read it.`
       : $localize`${count}:count: members are not named: you may not read them.`;
-  }
-
-  /** An upstream as people name it: HTTPS goes without saying, anything else is said. */
-  protected withoutHttps(upstream: string): string {
-    return upstream.replace(/^https:\/\//, '');
   }
 }

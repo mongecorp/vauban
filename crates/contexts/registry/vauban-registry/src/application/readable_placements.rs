@@ -17,7 +17,7 @@ use super::reached;
 use crate::contract::{
     ArtefactPlacements, ArtefactTags, Placement, PlacementsError, Pulled, PulledPlacements,
 };
-use crate::domain::{RepositoryKind, RepositoryName, ResolutionOrder};
+use crate::domain::{Repository, RepositoryKind, RepositoryName, ResolutionOrder, Upstream};
 
 /// How many placements a page of the artefacts list holds.
 pub const ARTEFACTS_PAGE: u32 = 50;
@@ -50,6 +50,13 @@ pub struct JudgedPlacement {
     pub listed: ListedPlacement,
     pub verdict: Option<VerdictState>,
     pub uncompared: u64,
+}
+
+/// Where an artefact is held, and the upstream it was downloaded from where a remote holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownPlacement {
+    pub placement: Placement,
+    pub upstream: Option<Upstream>,
 }
 
 /// A page of the artefacts list, and where the next one starts.
@@ -220,10 +227,18 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         &self,
         caller: &Caller,
         digest: &Digest,
-    ) -> Result<Vec<Placement>, PlacementsError> {
+    ) -> Result<Vec<ShownPlacement>, PlacementsError> {
         let mut placements = self.placements.of(digest).await?;
         placements.extend(self.placements.placed_by_pom(digest).await?);
-        self.under_readable(caller, placements).await
+        let mut shown = Vec::new();
+        for placement in self.under_readable(caller, placements).await? {
+            let repository = self.repository(&placement.repository).await?;
+            shown.push(ShownPlacement {
+                upstream: repository.and_then(|repository| repository.upstream().cloned()),
+                placement,
+            });
+        }
+        Ok(shown)
     }
 
     async fn under_readable(
@@ -351,13 +366,15 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         Ok((read, has_more))
     }
 
-    /// Whether `repository` downloads what it does not hold from an upstream.
-    pub(super) async fn is_remote(&self, repository: &str) -> Result<bool, PlacementsError> {
-        let Ok(name) = repository.parse::<RepositoryName>() else {
-            return Ok(false);
+    /// The repository kept under the name a placement gives it.
+    pub(super) async fn repository(
+        &self,
+        name: &str,
+    ) -> Result<Option<Repository>, PlacementsError> {
+        let Ok(name) = name.parse::<RepositoryName>() else {
+            return Ok(None);
         };
-        let found = self.repositories.find(&name).await.map_err(unreadable)?;
-        Ok(found.is_some_and(|repository| repository.fetches_from().is_some()))
+        self.repositories.find(&name).await.map_err(unreadable)
     }
 
     /// What a pull of `reference` from `repository` reads, and where, under `readable`.
