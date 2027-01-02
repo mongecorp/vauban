@@ -384,7 +384,7 @@ impl PlacementsAmong for PostgresPlacements {
              UNION ALL
              SELECT a.digest, r.name, coalesce(r.declared_by, r.id),
                     CASE r.ecosystem WHEN 'cargo' THEN $4::text ELSE $2::text END,
-                    r.is_immutable, v.published_at,
+                    r.is_immutable, v.held_at,
                     v.published_at,
                     array(SELECT t.tag FROM package_tag t
                            WHERE t.repository_id = v.repository_id AND t.package = v.package
@@ -529,7 +529,7 @@ impl Placements for PostgresPlacements {
              UNION ALL
              (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem,
                      CASE r.ecosystem WHEN 'cargo' THEN $12::text ELSE $9::text END,
-                     r.is_immutable, v.published_at, v.published_at,
+                     r.is_immutable, v.held_at, v.published_at,
                      array(SELECT t.tag FROM package_tag t
                             WHERE t.repository_id = v.repository_id AND t.package = v.package
                               AND t.version = v.version
@@ -554,9 +554,9 @@ impl Placements for PostgresPlacements {
                  AND ($3::text IS NULL OR r.name = $3)
                  AND ($4::text IS NULL OR r.ecosystem = $4)
                  AND ($5::timestamptz IS NULL
-                      OR (v.published_at <= $5
-                          AND (v.published_at, r.name, a.digest) < ($5, $6, $7)))
-               ORDER BY v.published_at DESC, r.name DESC, a.digest DESC
+                      OR (v.held_at <= $5
+                          AND (v.held_at, r.name, a.digest) < ($5, $6, $7)))
+               ORDER BY v.held_at DESC, r.name DESC, a.digest DESC
                LIMIT $8)
              UNION ALL
              (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem, $10,

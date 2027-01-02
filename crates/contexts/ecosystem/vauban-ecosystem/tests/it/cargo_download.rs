@@ -104,7 +104,7 @@ async fn a_refused_crate_names_its_rule_and_the_address_of_its_denial() {
             403,
             String::new(),
             "The download is refused by policy: rule `no-critical`, denial \
-             https://vauban.example.org/supply/denials/dn_0000\n"
+             https://vauban.example.org/denials/dn_0000\n"
                 .to_owned()
         )
     );

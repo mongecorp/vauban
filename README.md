@@ -65,7 +65,7 @@ It is EUPL-1.2, free permanently.
 | | Container images | npm | Maven | Cargo |
 | --- | --- | --- | --- | --- |
 | Push or publish to a repository of your own | Yes | Yes | Yes, releases and timestamped SNAPSHOT builds | Not yet |
-| Proxy and cache a public registry, and serve what is cached when it is down | Yes | Yes | Yes | Yes, except when it is down |
+| Proxy and cache a public registry, and serve what is cached when it is down | Yes | Yes | Yes | Yes |
 | One name over several repositories, your own artefacts first | Yes | Yes | Yes | Not yet |
 | Read what is inside | OS packages (Debian, Ubuntu, Alpine, Fedora, openSUSE), npm and Java packages, Go and Rust binaries | The package and what it bundles | The jar's coordinates | The crate's coordinates |
 | Match against advisories | Debian, Alpine, npm and Maven packages, Rust crates | Yes | Yes | Yes |
@@ -89,7 +89,7 @@ Helm charts and other OCI artefacts are stored, signed and judged as images are.
 ### What it does not do yet
 
 - PyPI, or any ecosystem besides these four.
-- Publishing a crate to a repository of your own, and serving the crates held while crates.io is down.
+- Publishing a crate to a repository of your own.
 - Promotion of npm packages, Maven artefacts and crates.
 - Provenance of npm and Maven packages and of crates: Vauban reads it for images, charts and other OCI
   artefacts, so a rule requiring one refuses every package.
