@@ -241,7 +241,7 @@ for artefact in vauban:$VERSION vauban:$VERSION-debug vauban-web:$VERSION charts
   oras copy --include-referrers "ghcr.io/mongecorp/$artefact" --to-oci-layout "$artefact"
 done
 curl -fsSO "https://raw.githubusercontent.com/mongecorp/vauban/v$VERSION/scripts/release/trusted_root.json"
-for feed in Debian Alpine npm Maven; do
+for feed in Debian Alpine npm Maven crates.io; do
   curl -fsS --create-dirs -o "feeds/$feed/all.zip" \
     "https://osv-vulnerabilities.storage.googleapis.com/$feed/all.zip"
 done
@@ -314,7 +314,7 @@ image:
 imagePullSecrets: [{ name: vauban-pull }]
 maintain:
   advisories:
-    feeds: [Debian, Alpine, npm, Maven]
+    feeds: [Debian, Alpine, npm, Maven, crates.io]
     mirrorClaim: vauban-feeds
 ```
 
@@ -363,8 +363,8 @@ leaks, unless `serve.breachedPasswordsUrl` names a copy you host.
 ## Advisory feeds
 
 `maintain.advisories.feeds` names the feeds each run brings up to date. Vauban compares what artefacts
-hold with four of them today: `Debian`, `Alpine`, `npm` and `Maven`. Any other is imported, which takes
-time and room, and compared with nothing: leave it out. With
+hold with five of them today: `Debian`, `Alpine`, `npm`, `Maven` and `crates.io`. Any other is imported,
+which takes time and room, and compared with nothing: leave it out. With
 `maintain.advisories.source`, a run first downloads all of them, whole, into scratch space of
 `maintain.advisories.downloadSize`. The default, `2Gi`, does not hold every distribution at once: a
 pod that needs more is evicted, and the run fails. Measured on 24 December 2026, on 4 CPUs, into an
@@ -379,12 +379,13 @@ empty database:
 | Debian | 95 MB | 82,000 | 90 s |
 | Red Hat | 32 MB | 27,000 | 90 s |
 | Alpine, AlmaLinux, Rocky Linux | 7 to 10 MB each | 5,000 to 12,000 | under 1 min each |
+| crates.io | 4 MB | 3,400 | under 1 min |
 | The eight distributions together | 2.8 GB | 2,256,000 | 38 min |
-| The four Vauban compares, as in the example: Debian, Alpine, npm and Maven | 340 MB | 337,000 | 4 to 7 min |
+| Debian, Alpine, npm and Maven together | 340 MB | 337,000 | 4 to 7 min |
 
 Add up the feeds you name and leave half as much again, since they grow: `5Gi` for the eight. They
-take 7 GB in PostgreSQL, and the four compared 0.8 GB. A later run reads every feed again and keeps what changed: 11 min for the
-eight when nothing did.
+take 7 GB in PostgreSQL, and Debian, Alpine, npm and Maven 0.8 GB. A later run reads every feed again and
+keeps what changed: 11 min for the eight when nothing did.
 
 How old the advisories are is what the Overview, the `VaubanAdvisoryFeedStale` alert and a policy's
 `advisory_data_staleness` rule go by. A feed `maintain` downloads is as old as its last download that
@@ -395,7 +396,7 @@ To renew a bundle, download every feed `maintain.advisories.feeds` names, and re
 together: a feed left behind takes the date of the others, and nothing tells it apart.
 
 ```sh
-for feed in Debian Alpine npm Maven; do
+for feed in Debian Alpine npm Maven crates.io; do
   mkdir -p "advisories/$feed"
   curl --fail --output "advisories/$feed/all.zip" \
     "https://osv-vulnerabilities.storage.googleapis.com/$feed/all.zip"

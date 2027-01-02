@@ -105,7 +105,7 @@ expect "serve closes a stalled connection after the limit it is given" \
 expect "serve keeps its own stall limit when none is given" \
   "$(env "$serve" VAUBAN_STALLED_CONNECTION_SECONDS) | .name" "" --set serve.stalledConnectionSeconds=
 expect "maintain syncs the configured advisory feeds" \
-  "$(env "$maintain" VAUBAN_ADVISORY_FEEDS) | .value" "Debian,Alpine,npm,Maven"
+  "$(env "$maintain" VAUBAN_ADVISORY_FEEDS) | .value" "Debian,Alpine,npm,Maven,crates.io"
 expect "maintain reads the mirror bundle from its claim" \
   "$maintain | .volumes[] | select(.name == \"advisory-mirror\") | .persistentVolumeClaim.claimName" vauban-advisory-mirror
 expect "maintain cannot write to the mirror bundle" \
@@ -448,7 +448,7 @@ if example_rendered=$(helm template vauban "$chart/vauban" --values "$example" 2
   settings=$(yq -r 'select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.containers[0].env[]
     | select(.name == "VAUBAN_ADVISORY_FEEDS" or .name == "VAUBAN_ADVISORY_SOURCE") | .value' <<<"$example_rendered" |
     { grep -vxF -- '---' || true; } | sort | paste -sd' ' -)
-  if [[ $settings == "Debian,Alpine,npm,Maven https://osv-vulnerabilities.storage.googleapis.com" ]]; then
+  if [[ $settings == "Debian,Alpine,npm,Maven,crates.io https://osv-vulnerabilities.storage.googleapis.com" ]]; then
     echo "ok   the example downloads every advisory feed Vauban compares"
   else
     echo "FAIL the example downloads '$settings', not every advisory feed Vauban compares"; failures=$((failures + 1))

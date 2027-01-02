@@ -19,11 +19,12 @@ pub struct Candidate {
 }
 
 /// The ecosystems a comparator orders: OSV's family name, its ordering, the purl type.
-const ECOSYSTEMS: [(&str, PackageEcosystem, &str); 4] = [
+const ECOSYSTEMS: [(&str, PackageEcosystem, &str); 5] = [
     ("Debian", PackageEcosystem::Debian, "deb"),
     ("Alpine", PackageEcosystem::Alpine, "apk"),
     ("npm", PackageEcosystem::Npm, "npm"),
     ("Maven", PackageEcosystem::Maven, "maven"),
+    ("crates.io", PackageEcosystem::Cargo, "cargo"),
 ];
 
 impl From<&Component> for Candidate {
@@ -230,10 +231,10 @@ fn later_fix_first(
         .then_with(|| other.cmp(&one))
 }
 
-/// Whether an advisory's `bound` can be ordered: for npm, one that states only its major, or its
+/// Whether an advisory's `bound` can be ordered: for npm and Cargo, one that states only its major, or its
 /// major and minor, is read with the missing parts at zero, as `1.2` for `1.2.0`.
 fn is_bound_orderable(ordering: PackageEcosystem, bound: &str) -> bool {
-    if ordering != PackageEcosystem::Npm {
+    if !matches!(ordering, PackageEcosystem::Npm | PackageEcosystem::Cargo) {
         return ordering.is_orderable(bound);
     }
     let parts = bound.split('.').count();

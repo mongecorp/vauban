@@ -1,4 +1,4 @@
-//! SemVer 2.0.0 precedence, as npm orders versions. Build metadata never participates.
+//! SemVer 2.0.0 precedence, as npm and Cargo order versions. Build metadata never participates.
 
 use std::cmp::Ordering;
 

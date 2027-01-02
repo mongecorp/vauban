@@ -37,7 +37,7 @@ migrate:
 # cluster has no access to it, name a mirror's claim in mirrorClaim in place of source.
 maintain:
   advisories:
-    feeds: [Debian, Alpine, npm, Maven]
+    feeds: [Debian, Alpine, npm, Maven, crates.io]
     source: https://osv-vulnerabilities.storage.googleapis.com
 
 gateway:
