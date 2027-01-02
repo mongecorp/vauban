@@ -44,8 +44,12 @@ jq -n --arg password "${password}" '{name: "operator", password: $password}' |
 echo "→ signed in as operator with the generated password"
 
 declared=$("${asked[@]}" "${address}/api/repositories" | jq -r '[.repositories[].name] | sort | join(" ")')
-[[ ${declared} == "npm npmjs packages released staging" ]] || fail "it holds other repositories than it declares: ${declared}"
-echo "→ holds staging, released, and what npm publishes to and installs from"
+[[ ${declared} == "dockerhub npm npmjs packages released staging" ]] || fail "it holds other repositories than it declares: ${declared}"
+echo "→ holds staging, released, Docker Hub, and what npm publishes to and installs from"
+
+upstream=$("${asked[@]}" "${address}/api/repositories/dockerhub" | jq -r .upstream)
+[[ ${upstream} == https://registry-1.docker.io ]] || fail "dockerhub does not fetch from Docker Hub: ${upstream}"
+echo "→ dockerhub fetches from Docker Hub"
 
 token=$(jq -n '{name: "try", expiresInDays: 1}' | "${asked[@]}" --json @- "${address}/api/tokens" | jq -r .secret)
 pushed="localhost:${VAUBAN_PORT}/staging:hello"
