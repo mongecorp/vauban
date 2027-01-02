@@ -6,7 +6,7 @@ use crate::oci::Registry;
 
 use serde_json::json;
 use vauban_outbox::Handler;
-use vauban_registry::application::PackagePullThrough;
+use vauban_registry::application::{DownloadPlaces, PackagePullThrough};
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
     PostgresPackageVersions, PostgresRepositories, PostgresUpstreamPackuments,
@@ -28,6 +28,8 @@ fn handler(
             upstream: HttpPackageUpstream::new(),
             packuments: PostgresUpstreamPackuments::new(registry.pool()),
             refresh_after: std::time::Duration::from_secs(600),
+            places: DownloadPlaces::new(8),
+            document_places: DownloadPlaces::new(3),
         },
     )
 }

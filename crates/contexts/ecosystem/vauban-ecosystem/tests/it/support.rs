@@ -1,6 +1,7 @@
 //! The fakes and the client the npm protocol's specifications run against.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -169,7 +170,13 @@ pub struct Packages {
     pub kept: Arc<Mutex<Vec<(String, Publication)>>>,
     pub tags: Arc<Mutex<BTreeMap<String, String>>>,
     pub deprecations: Arc<Mutex<Vec<(String, Deprecation)>>>,
+    /// How many reads of a package's versions are under way, and the most there were.
+    reading: Arc<AtomicUsize>,
+    pub most_reading: Arc<AtomicUsize>,
 }
+
+/// A package whose upstream never answers.
+pub const UNANSWERED: &str = "unanswered";
 
 impl Packages {
     pub fn answering(answering: Answering) -> Self {
@@ -178,6 +185,8 @@ impl Packages {
             kept: Arc::default(),
             tags: Arc::default(),
             deprecations: Arc::default(),
+            reading: Arc::default(),
+            most_reading: Arc::default(),
         }
     }
 
@@ -281,6 +290,10 @@ impl NpmPackages for Packages {
                 retry_after: seconds.map(Duration::from_secs),
             });
         }
+        let reading = self.reading.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most_reading.fetch_max(reading, Ordering::SeqCst);
+        tokio::task::yield_now().await;
+        self.reading.fetch_sub(1, Ordering::SeqCst);
         Ok(self
             .kept()
             .into_iter()
@@ -290,7 +303,7 @@ impl NpmPackages for Packages {
             .enumerate()
             .map(|(order, (_, publication))| NpmVersion {
                 version: publication.version,
-                metadata: publication.metadata,
+                metadata: publication.metadata.to_string().into(),
                 integrity: publication.integrity.as_str().to_owned(),
                 published_at: time::OffsetDateTime::UNIX_EPOCH + time::Duration::days(order as i64),
                 deprecated: None,
@@ -359,8 +372,11 @@ impl NpmPackages for Packages {
         &self,
         _: &Caller,
         _: &NpmRepository,
-        _: &str,
+        package: &str,
     ) -> Result<BTreeMap<String, String>, NpmPackagesUnavailable> {
+        if package == UNANSWERED {
+            std::future::pending::<()>().await;
+        }
         if let Answering::Unavailable = self.answering {
             return Err(NpmPackagesUnavailable::Unavailable(
                 "the database is down".into(),

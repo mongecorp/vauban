@@ -1,3 +1,4 @@
+use bytes::Bytes;
 use serde_json::Value;
 use time::OffsetDateTime;
 use vauban_identity_contract::PrincipalId;
@@ -39,7 +40,8 @@ pub struct KeptVersion {
     pub version: String,
     pub tarball: Digest,
     pub integrity: String,
-    pub metadata: Value,
+    /// The version's document, in JSON.
+    pub metadata: Bytes,
     pub published_at: OffsetDateTime,
     /// The message the version is deprecated with; none while it is not.
     pub deprecated: Option<String>,
@@ -51,7 +53,8 @@ pub struct KeptVersion {
 pub struct ListedVersion {
     pub version: String,
     pub integrity: String,
-    pub metadata: Value,
+    /// The version's document, in JSON.
+    pub metadata: Bytes,
     pub published_at: OffsetDateTime,
     /// The message the version is deprecated with; none while it is not.
     pub deprecated: Option<String>,

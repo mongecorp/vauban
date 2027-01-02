@@ -29,6 +29,7 @@ mod npm_placements;
 mod npm_remote;
 mod npm_remote_offline;
 mod npm_upstream;
+mod npm_upstream_places;
 mod npm_virtual;
 mod oci;
 mod oci_access;

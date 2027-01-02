@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::time::Duration;
 
+use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use time::OffsetDateTime;
 use vauban_ecosystem::contract::Ecosystem;
@@ -951,7 +952,7 @@ pub trait PackageUpstream: Send + Sync {
         &self,
         upstream: &Upstream,
         url: &str,
-    ) -> impl Future<Output = Result<Option<Vec<u8>>, PackageUpstreamError>> + Send;
+    ) -> impl Future<Output = Result<Option<Bytes>, PackageUpstreamError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -1025,13 +1026,23 @@ pub enum MavenUpstreamError {
     Failed(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// What is read of a package's document: a large one is read whole only to list its versions.
+#[derive(Debug, Clone, Copy)]
+pub enum PackumentPart<'a> {
+    Whole,
+    DistTags,
+    Version(&'a str),
+}
+
 /// The package documents a remote repository keeps from its upstream.
 pub trait UpstreamPackuments: Send + Sync {
-    /// The document kept for `package`; none when its upstream was never read for it.
+    /// The document kept for `package`, holding `part` at least; none when its upstream was never
+    /// read for it.
     fn kept(
         &self,
         repository: &RepositoryName,
         package: &str,
+        part: PackumentPart<'_>,
     ) -> impl Future<Output = Result<Option<KeptPackument>, UpstreamPackumentsError>> + Send;
 
     /// Keeps `packument` as the one read last for `package`.

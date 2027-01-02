@@ -196,7 +196,12 @@ pub async fn protocols(
     };
     let bearers = shared.bearers();
     let maven = ecosystem::maven_protocol(&shared, proxies, origin.clone());
-    let npm = ecosystem::npm_protocol(&shared, &settings.npm_upstream, origin.clone())?;
+    let npm = ecosystem::npm_protocol(
+        &shared,
+        &settings.npm_upstream,
+        downloads.places(),
+        origin.clone(),
+    )?;
     let tag_downloads = downloads.clone();
     let tag_refreshes = Arc::new(TagRefreshes::default());
     let promotions = promotions(&shared, manifests.clone(), downloads.clone(), lifetime);

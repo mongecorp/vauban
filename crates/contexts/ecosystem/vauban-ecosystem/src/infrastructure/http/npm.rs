@@ -13,11 +13,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use axum::{Json, Router};
 use serde_json::json;
+use tokio::sync::Semaphore;
 use tokio_util::io::ReaderStream;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
 use vauban_public_origin::PublicOrigin;
 use vauban_telemetry::RefusedOnPurpose;
 
+use super::compressed_json::CompressedJson;
 use super::npm_audit::audit;
 use crate::application::addressed;
 use crate::application::port::{
@@ -33,6 +35,9 @@ pub const PREFIX: &str = "/npm";
 
 /// The largest publication accepted: a 64 MiB tarball in base64, with its metadata.
 pub const MAX_PUBLICATION_BYTES: usize = 64 * 1024 * 1024 / 3 * 4 + 1024 * 1024;
+
+/// How many packuments are assembled at once: each holds its whole document in memory.
+const PACKUMENTS_AT_ONCE: usize = 2;
 
 const PING: &str = "-/ping";
 
@@ -77,6 +82,7 @@ pub struct Npm<I, N, R, P, A> {
     advisories: A,
     /// Where a client reached this install, as the tarballs it is pointed at are addressed.
     origin: PublicOrigin,
+    packument_places: Semaphore,
 }
 
 impl<I, N, R, P, A> Npm<I, N, R, P, A> {
@@ -88,6 +94,7 @@ impl<I, N, R, P, A> Npm<I, N, R, P, A> {
             packages,
             advisories,
             origin: PublicOrigin::default(),
+            packument_places: Semaphore::new(PACKUMENTS_AT_ONCE),
         }
     }
 
@@ -221,9 +228,9 @@ async fn answer<
                 caller: &caller,
                 repository: &addressed.repository,
                 package: &package,
-                is_abbreviated: accepts_abbreviated(&headers),
+                headers: &headers,
             };
-            serve_packument(&npm.packages, asked, &tarballs).await
+            serve_packument(&npm.packages, &npm.packument_places, asked, &tarballs).await
         }
         _ => not_found(),
     }
@@ -508,28 +515,39 @@ struct Asked<'a> {
     caller: &'a Caller,
     repository: &'a NpmRepository,
     package: &'a PackageName,
-    is_abbreviated: bool,
+    headers: &'a HeaderMap,
 }
 
 /// The package's packument, in the form the client accepts.
 async fn serve_packument(
     packages: &impl NpmPackages,
+    places: &Semaphore,
     asked: Asked<'_>,
     tarballs: &str,
 ) -> Response {
-    let package = asked.package.to_string();
-    let read = tokio::try_join!(
-        packages.versions(asked.caller, asked.repository, &package),
-        packages.tags(asked.caller, asked.repository, &package),
-    );
-    let (versions, tags) = match read {
-        Ok(read) => read,
-        Err(failed) => {
-            log_failed(&failed, "the npm packages failed a packument");
-            return packages_failed(&failed);
-        }
+    let failed = |failed: NpmPackagesUnavailable| {
+        log_failed(&failed, "the npm packages failed a packument");
+        packages_failed(&failed)
     };
-    let (served, content_type) = match asked.is_abbreviated {
+    let package = asked.package.to_string();
+    // The tags come first: a remote that never read the package waits on its upstream for them,
+    // and no such wait may take a place.
+    let tags = match packages
+        .tags(asked.caller, asked.repository, &package)
+        .await
+    {
+        Ok(tags) => tags,
+        Err(error) => return failed(error),
+    };
+    let _place = places.acquire().await;
+    let versions = match packages
+        .versions(asked.caller, asked.repository, &package)
+        .await
+    {
+        Ok(versions) => versions,
+        Err(error) => return failed(error),
+    };
+    let (served, content_type) = match accepts_abbreviated(asked.headers) {
         true => (
             abbreviated_packument(asked.package, &versions, &tags, tarballs),
             ABBREVIATED,
@@ -539,12 +557,19 @@ async fn serve_packument(
     let Some(served) = served else {
         return not_found();
     };
+    let served = match CompressedJson::of(&served) {
+        Ok(served) => served,
+        Err(error) => {
+            tracing::error!(%error, "a version's metadata is no JSON");
+            return unavailable();
+        }
+    };
     (
         [
             (header::CONTENT_TYPE, content_type),
-            (header::VARY, "Accept"),
+            (header::VARY, "Accept, Accept-Encoding"),
         ],
-        served.to_string(),
+        served.answering(asked.headers),
     )
         .into_response()
 }

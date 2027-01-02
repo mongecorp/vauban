@@ -11,6 +11,7 @@ mod images_by_artefact;
 mod judged_after_push;
 mod known_advisories;
 mod matching;
+mod npm_memory;
 mod npm_remote;
 mod outbox_backlog;
 #[allow(dead_code, reason = "shared with the specs, which use all of it")]

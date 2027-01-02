@@ -2,7 +2,6 @@ pub mod attachments_wanted_events;
 pub mod audit_trail;
 pub mod authorised_reading;
 mod bounded_json;
-mod download_places;
 pub mod followed_tags;
 pub mod http;
 mod joined;

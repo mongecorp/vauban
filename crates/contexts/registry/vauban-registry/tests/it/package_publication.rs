@@ -54,7 +54,11 @@ async fn keeps_the_published_version_its_tarball_by_digest_and_its_integrity_as_
         .await
         .expect("kept");
     assert_eq!(
-        (kept.tarball.clone(), kept.integrity, kept.metadata),
+        (
+            kept.tarball.clone(),
+            kept.integrity,
+            serde_json::from_slice::<serde_json::Value>(&kept.metadata).expect("JSON")
+        ),
         (
             digest_of(b"hello"),
             left_pad("1.0.0", b"hello").integrity,

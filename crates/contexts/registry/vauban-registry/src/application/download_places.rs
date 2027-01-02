@@ -12,7 +12,7 @@ use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
 const BEYOND_ONE_UPSTREAM: usize = 4;
 
 #[derive(Clone)]
-pub(super) struct DownloadPlaces {
+pub struct DownloadPlaces {
     /// For whichever upstream asks.
     shared: Arc<Semaphore>,
     /// Kept for each upstream downloading or waiting to.
@@ -23,7 +23,7 @@ pub(super) struct DownloadPlaces {
 
 impl DownloadPlaces {
     /// `at_once` for one upstream alone, and [`BEYOND_ONE_UPSTREAM`] more however many ask.
-    pub(super) fn new(at_once: usize) -> Self {
+    pub fn new(at_once: usize) -> Self {
         Self {
             shared: Arc::new(Semaphore::new(at_once.saturating_sub(1))),
             kept: Arc::default(),
@@ -31,10 +31,7 @@ impl DownloadPlaces {
         }
     }
 
-    pub(super) async fn taken_for(
-        &self,
-        registry: &str,
-    ) -> Result<OwnedSemaphorePermit, AcquireError> {
+    pub async fn taken_for(&self, registry: &str) -> Result<OwnedSemaphorePermit, AcquireError> {
         let either = select(
             Box::pin(self.kept_for(registry).acquire_owned()),
             Box::pin(Arc::clone(&self.shared).acquire_owned()),
