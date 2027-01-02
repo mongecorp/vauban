@@ -31,7 +31,7 @@ The chart ships no database and no object store. It needs:
 
 The chart is published at `oci://ghcr.io/mongecorp/charts/vauban`. A version tag `vX.Y.Z`
 publishes chart `X.Y.Z` and both images under that same version; every commit on `main` publishes
-`X.Y.Z-main.N`, or `X.Y.Z-rc.C.main.N` once `X.Y.Z` has a candidate, kept a week, or longer while it is
+`X.Y.Z-main.N`, or `X.Y.Z-rc.C.main.N` once `X.Y.Z` has a candidate, kept two days, or longer while it is
 among the ten newest. The chart's version names the images it installs: install a chart version, never an
 image tag of your own. To follow a line, give Helm a range: `--version '~1.0'` takes its newest fix,
 `--version '^1'` its newest minor, and neither takes a candidate.

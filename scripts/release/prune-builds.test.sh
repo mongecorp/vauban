@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What main publishes is temporary: a build goes once it is a week old and ten newer ones exist, with its
+# What main publishes is temporary: a build goes once it is two days old and ten newer ones exist, with its
 # signatures. A release, a tag that follows one, a name nobody here gives, and all that hangs from them stay.
 # The registry is stubbed: `gh` lists and deletes its versions, `docker` reads its manifests, `helm` its charts.
 set -euo pipefail
@@ -59,9 +59,10 @@ for build in $(seq 1 14); do
   artefact vauban "image${build}" "$((40 - build)) days" "sha-${build}"
   artefact vauban "debug${build}" "$((40 - build)) days" "sha-${build}-debug"
 done
-artefact charts/vauban recent "3 days" 1.1.0-main.0
-artefact vauban recent "3 days" sha-0
-artefact vauban next-day "180 hours" sha-00
+artefact charts/vauban recent "1 day" 1.1.0-main.0
+artefact vauban recent "1 day" sha-0
+artefact vauban next-day "60 hours" sha-00
+artefact vauban past "4 days" sha-000
 artefact charts/vauban release "90 days" 1.0.0
 artefact vauban release "90 days" 1.0.0
 artefact vauban candidate "95 days" 1.0.0-rc.1
@@ -86,7 +87,7 @@ charts=charts%2Fvauban
 
 prune
 expect "nothing is deleted unless asked" nothing_deleted
-expect "what would be is counted" grep -q "vauban: 33 of 133 versions" "${WORK}/said"
+expect "what would be is counted" grep -q "vauban: 37 of 137 versions" "${WORK}/said"
 
 prune true
 expect "an old chart of main goes, signatures included" gone "${charts}" chart4
@@ -95,9 +96,10 @@ expect "with its debug image" gone vauban debug4
 expect "the ten newest charts stay, however old" kept "${charts}" chart5
 expect "and the images they install" kept vauban image5
 expect "with the debug image of each" kept vauban debug5
-expect "a build of this week stays" kept "${charts}" recent
+expect "a build of the last two days stays" kept "${charts}" recent
 expect "and its image" kept vauban recent
 expect "an image outlives its chart by a day" kept vauban next-day
+expect "and no longer" gone vauban past
 expect "a release stays" kept "${charts}" release
 expect "and its images" kept vauban release
 expect "a candidate stays" kept vauban candidate
