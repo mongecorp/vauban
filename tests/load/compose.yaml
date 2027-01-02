@@ -1,0 +1,5 @@
+# The load test's Garage keeps its metadata in LMDB: in SQLite, as deploy/local's does, it refuses
+# writes once many come at once.
+services:
+  garage:
+    volumes: ["${VAUBAN_LOAD_GARAGE:?}:/etc/garage.toml:ro"]
