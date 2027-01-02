@@ -41,9 +41,11 @@ x-vauban: &vauban
     VAUBAN_OCI_ENABLED: "true"
     # The account to sign in with.
     VAUBAN_BOOTSTRAP_PRINCIPAL: operator
-    # Images are pushed to staging and promoted into released, the repository Get started names. npm
-    # publishes to packages, and installs from npm: packages first, then the public registry.
+    # Docker Hub's images are pulled through dockerhub. Images are pushed to staging and promoted into
+    # released, the repository Get started names. npm publishes to packages, and installs from npm:
+    # packages first, then the public registry.
     VAUBAN_REPOSITORIES: >-
+      dockerhub=registry-1.docker.io,
       staging,
       released;immutable,
       packages;ecosystem=npm,
