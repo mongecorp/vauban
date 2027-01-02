@@ -133,6 +133,24 @@ tests:
         eval_time: 62m
         exp_alerts: []
 
+  - name: more requests than one serve handles at once for five minutes tell, and a shorter burst doesn't
+    interval: 30s
+    input_series:
+      - series: vauban_requests_unanswered{job="registry/vauban", pod="serve-1"}
+        values: 0x20 1300x6 200x20 1300x14 200x20
+      - series: vauban_requests_unanswered{job="registry/vauban", pod="serve-2"}
+        values: 1000x80
+    alert_rule_test:
+      - alertname: VaubanRequestsWaiting
+        eval_time: 13m
+        exp_alerts: []
+      - alertname: VaubanRequestsWaiting
+        eval_time: 30m
+        exp_alerts: [{ exp_labels: { severity: ticket, pod: serve-1 }, exp_annotations: { summary: "serve-1 has had more requests than it handles at once for five minutes; those that wait 30 seconds are refused.", runbook_url: "https://monge.build/vauban/docs/operate/alerts#VaubanRequestsWaiting" } }]
+      - alertname: VaubanRequestsWaiting
+        eval_time: 35m
+        exp_alerts: []
+
   - name: one failure pages nobody, though nothing else is asked
     interval: 30s
     input_series:

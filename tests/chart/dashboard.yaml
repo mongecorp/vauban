@@ -67,6 +67,7 @@ tests:
         exp_samples: []
 
   # No read cache is configured: serve exports its metrics all the same, and they stay at 0.
+  # Both panels say so: 2 and -1 are what they write "not used" for.
   - interval: 1m
     input_series:
       - series: vauban_read_cache_hits_total{job="registry/vauban"}
@@ -85,7 +86,7 @@ tests:
         exp_samples: [{ labels: 'panel:read_cache', value: 2 }]
       - expr: panel:cache_bypassed
         eval_time: 50m
-        exp_samples: [{ labels: 'panel:cache_bypassed', value: 0 }]
+        exp_samples: [{ labels: 'panel:cache_bypassed', value: -1 }]
 
   # A read cache is used, a tenth of its reads bypass it until 40m, then nothing is read; its metrics stop at 90m.
   - interval: 1m
@@ -112,7 +113,7 @@ tests:
         exp_samples: [{ labels: 'panel:read_cache', value: 0 }]
       - expr: panel:cache_bypassed
         eval_time: 80m
-        exp_samples: [{ labels: 'panel:cache_bypassed', value: 0 }]
+        exp_samples: [{ labels: 'panel:cache_bypassed', value: -1 }]
       - expr: panel:read_cache
         eval_time: 125m
         exp_samples: []
