@@ -23,6 +23,7 @@ mod npm_repositories;
 mod openapi;
 mod outbound;
 mod overview;
+mod reads_in_time;
 mod rebuild_room;
 mod retried_requests;
 mod serve;

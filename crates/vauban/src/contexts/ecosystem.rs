@@ -38,6 +38,7 @@ use crate::maven_repositories::{
     RegistryMavenDeployments, RegistryMavenDownloads, RegistryMavenRepositories,
 };
 use crate::npm_repositories::{RegistryNpmPackages, RegistryNpmRepositories};
+use crate::reads_in_time::answering_reads_in_time;
 
 /// How long an index file kept from an upstream is served before the upstream is asked again, as long
 /// as crates.io lets a cache keep one.
@@ -97,7 +98,8 @@ pub fn npm_protocol(
             pool.clone(),
         ))),
     );
-    Ok(npm::router(npm.reached_through(origin).within(memory)))
+    let npm = npm::router(npm.reached_through(origin).within(memory));
+    Ok(answering_reads_in_time(npm))
 }
 
 pub fn cargo_protocol(shared: &Protocols, memory: MemoryBudget, origin: PublicOrigin) -> Router {
