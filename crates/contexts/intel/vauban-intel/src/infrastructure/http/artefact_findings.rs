@@ -12,32 +12,35 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use vauban_identity_contract::{Caller, Sessions};
 use vauban_long_reads::stopped;
-use vauban_registry::contract::ArtefactPlacements;
+use vauban_registry::contract::{ArtefactPlacements, ImagesOfIndexes};
 use vauban_storage::contract::Digest;
 
 use super::advisory_feeds::{Problem, caller, problem};
+use super::findings_register::Affordance;
 use crate::application::port::{AdvisoryReference, CveOfAdvisories, FeedsNoLongerSynced};
-use crate::application::{FindingsRead, artefact_findings};
+use crate::application::{FindingsRead, ImageRead, artefact_findings};
 use crate::contract::{
     ArtefactFindings, BaseScore, ComparedComponents, Comparison, PublishedFinding,
 };
 
 pub const ARTEFACT_FINDINGS: &str = "/api/artefacts/{digest}/findings";
 
-/// What the findings route answers from: where the caller may read the artefact, its findings,
+/// What the findings route answers from: where the caller may read the artefact, the images it lists, its findings,
 /// how many of its components they answer for, the CVEs they are about, and who is calling.
-pub struct ArtefactFindingsApi<P, F, C, A, S> {
+pub struct ArtefactFindingsApi<P, L, F, C, A, S> {
     placements: P,
+    images: L,
     findings: F,
     compared: C,
     about: A,
     sessions: S,
 }
 
-impl<P, F, C, A, S> ArtefactFindingsApi<P, F, C, A, S> {
-    pub fn new(placements: P, findings: F, compared: C, about: A, sessions: S) -> Self {
+impl<P, L, F, C, A, S> ArtefactFindingsApi<P, L, F, C, A, S> {
+    pub fn new(placements: P, images: L, findings: F, compared: C, about: A, sessions: S) -> Self {
         Self {
             placements,
+            images,
             findings,
             compared,
             about,
@@ -46,14 +49,46 @@ impl<P, F, C, A, S> ArtefactFindingsApi<P, F, C, A, S> {
     }
 }
 
-type Shared<P, F, C, A, S> = State<Arc<ArtefactFindingsApi<P, F, C, A, S>>>;
+type Shared<P, L, F, C, A, S> = State<Arc<ArtefactFindingsApi<P, L, F, C, A, S>>>;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ArtefactFindingsView {
     /// Absent where no component is recorded of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     comparison: Option<ComparisonView>,
+    /// Its own; a multi-arch image has none, and each image it lists has its own.
     findings: Vec<FindingView>,
+    /// The images it lists, each with its findings, in its order; absent unless it is a multi-arch
+    /// image.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    images: Option<Vec<ImageFindingsView>>,
+}
+
+/// An image a multi-arch image lists, and the advisories that affect what it is made of.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageFindingsView {
+    #[schema(example = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e")]
+    digest: String,
+    /// Absent when the multi-arch image names no platform for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "linux/arm64/v8")]
+    platform: Option<String>,
+    /// Whether a repository the caller may read holds it. Nothing is analysed of one not held, and
+    /// it has no findings here.
+    is_held: bool,
+    /// Absent where no component is recorded of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comparison: Option<ComparisonView>,
+    findings: Vec<FindingView>,
+    links: ImageFindingsLinks,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ImageFindingsLinks {
+    /// The image itself; absent while no repository the caller may read holds it.
+    #[serde(rename = "self", skip_serializing_if = "Option::is_none")]
+    own: Option<Affordance>,
 }
 
 /// How many components the artefact holds, each at each path, and how many of them were not compared
@@ -137,19 +172,41 @@ impl FindingView {
     }
 }
 
-fn findings_said(read: FindingsRead) -> Vec<FindingView> {
-    let (cves, no_longer_synced) = (read.cves, read.feeds_no_longer_synced);
-    read.findings
-        .into_iter()
-        .map(|finding| {
-            let advisory = AdvisoryReference {
-                feed: finding.feed.clone(),
-                id: finding.advisory.clone(),
-            };
-            let is_feed_synced = !no_longer_synced.contains(&finding.feed);
-            FindingView::about(cves.get(&advisory).cloned(), is_feed_synced, finding)
-        })
-        .collect()
+impl From<FindingsRead> for ArtefactFindingsView {
+    fn from(read: FindingsRead) -> Self {
+        let (cves, no_longer_synced) = (read.cves, read.feeds_no_longer_synced);
+        let said = |findings: Vec<PublishedFinding>| -> Vec<FindingView> {
+            let said = findings.into_iter().map(|finding| {
+                let advisory = AdvisoryReference {
+                    feed: finding.feed.clone(),
+                    id: finding.advisory.clone(),
+                };
+                let is_feed_synced = !no_longer_synced.contains(&finding.feed);
+                FindingView::about(cves.get(&advisory).cloned(), is_feed_synced, finding)
+            });
+            said.collect()
+        };
+        let image_said = |read: ImageRead| ImageFindingsView {
+            links: ImageFindingsLinks {
+                own: read.image.is_held.then(|| Affordance {
+                    method: "GET",
+                    href: format!("/api/artefacts/{}", read.image.digest),
+                }),
+            },
+            digest: read.image.digest.to_string(),
+            platform: read.image.platform.map(|platform| platform.to_string()),
+            is_held: read.image.is_held,
+            comparison: read.comparison.map(ComparisonView::from),
+            findings: said(read.findings),
+        };
+        Self {
+            comparison: read.comparison.map(ComparisonView::from),
+            findings: said(read.findings),
+            images: read
+                .images
+                .map(|images| images.into_iter().map(image_said).collect()),
+        }
+    }
 }
 
 /// One answer for an artefact never held and one the caller may read nowhere.
@@ -181,13 +238,14 @@ fn unavailable() -> Response {
         (status = 503, description = "The findings cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, F, C, A, S>(
-    State(api): Shared<P, F, C, A, S>,
+pub async fn read<P, L, F, C, A, S>(
+    State(api): Shared<P, L, F, C, A, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
 where
     P: ArtefactPlacements,
+    L: ImagesOfIndexes,
     F: ArtefactFindings,
     C: ComparedComponents,
     A: CveOfAdvisories + FeedsNoLongerSynced,
@@ -202,6 +260,7 @@ where
     };
     match artefact_findings(
         &api.placements,
+        &api.images,
         &api.findings,
         &api.compared,
         &api.about,
@@ -210,25 +269,24 @@ where
     )
     .await
     {
-        Ok(Some(read)) => Json(ArtefactFindingsView {
-            comparison: read.comparison.clone().map(ComparisonView::from),
-            findings: findings_said(read),
-        })
-        .into_response(),
+        Ok(Some(read)) => Json(ArtefactFindingsView::from(read)).into_response(),
         Ok(None) => unknown(),
         Err(error) => stopped(&error).unwrap_or_else(unavailable),
     }
 }
 
-pub fn artefact_findings_router<P, F, C, A, S>(api: ArtefactFindingsApi<P, F, C, A, S>) -> Router
+pub fn artefact_findings_router<P, L, F, C, A, S>(
+    api: ArtefactFindingsApi<P, L, F, C, A, S>,
+) -> Router
 where
     P: ArtefactPlacements + 'static,
+    L: ImagesOfIndexes + 'static,
     F: ArtefactFindings + 'static,
     C: ComparedComponents + 'static,
     A: CveOfAdvisories + FeedsNoLongerSynced + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACT_FINDINGS, get(read::<P, F, C, A, S>))
+        .route(ARTEFACT_FINDINGS, get(read::<P, L, F, C, A, S>))
         .with_state(Arc::new(api))
 }

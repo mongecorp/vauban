@@ -16,6 +16,7 @@ type ArtefactProvenanceView = components['schemas']['ArtefactProvenanceView'];
 type ArtefactView = components['schemas']['ArtefactView'];
 type ComparisonView = components['schemas']['ComparisonView'];
 type FindingView = components['schemas']['FindingView'];
+type ImageFindingsView = components['schemas']['ImageFindingsView'];
 type IndexedImagesView = components['schemas']['IndexedImagesView'];
 type PromotionPreviewView = components['schemas']['PromotionPreviewView'];
 type PromotionTargetView = components['schemas']['PromotionTargetView'];
@@ -47,6 +48,8 @@ export class ArtefactPage {
   readonly findings = signal<FindingView[] | undefined>(undefined);
   /** How many of its components were compared with an advisory, as the findings say. */
   readonly comparison = signal<ComparisonView | undefined>(undefined);
+  /** What is found in each image it lists, once read; undefined for what lists nothing. */
+  readonly imageFindings = signal<ImageFindingsView[] | undefined>(undefined);
   /** The images it lists, once read; undefined for what lists nothing. */
   readonly images = signal<IndexedImagesView | undefined>(undefined);
   readonly isShowingAllComponents = signal(false);
@@ -62,6 +65,33 @@ export class ArtefactPage {
     return all.filter((component) => withFindings.has(component.purl));
   });
   readonly waivers = signal<RepositoryWaiversView[] | undefined>(undefined);
+
+  /** It lists images, each with its own composition, findings and waivers. */
+  readonly isMultiArch = computed(() => !!this.artefact()?.links.images);
+
+  /** A multi-arch image is made of nothing itself, but an SBOM may be supplied for it. */
+  readonly hasComposition = computed(
+    () => !this.isMultiArch() || this.suppliedCompositions().length > 0,
+  );
+
+  /** A multi-arch image has no finding of its own to waive, but may still be named by a waiver. */
+  readonly hasWaivers = computed(
+    () =>
+      !this.isMultiArch() ||
+      (this.waivers() ?? []).some((repository) => repository.waivers.length > 0),
+  );
+
+  /** How many findings it has, or its images have, one that several images share counting once. */
+  readonly findingsCount = computed(() => {
+    const images = this.imageFindings();
+    if (!images) {
+      return this.findings()?.length;
+    }
+    const found = images.flatMap((image) => image.findings);
+    return new Set(
+      found.map(({ advisory, component, path }) => JSON.stringify([advisory, component, path])),
+    ).size;
+  });
   /** Where it could be promoted, by the repository it would be promoted from. */
   readonly targets = signal<Readonly<Record<string, PromotionTargetsView>>>({});
   /** What policy said of each promotion previewed, by its source, then its target. */
@@ -178,6 +208,7 @@ export class ArtefactPage {
     this.provenance.set(undefined);
     this.findings.set(undefined);
     this.comparison.set(undefined);
+    this.imageFindings.set(undefined);
     this.images.set(undefined);
     this.isShowingAllComponents.set(false);
     this.waivers.set(undefined);
@@ -271,6 +302,7 @@ export class ArtefactPage {
       const found = await this.answer(this.server.findings(offered));
       this.findings.set(found.findings);
       this.comparison.set(found.comparison ?? undefined);
+      this.imageFindings.set(found.images ?? undefined);
     }
   }
 

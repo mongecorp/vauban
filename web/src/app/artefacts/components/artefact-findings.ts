@@ -59,13 +59,7 @@ type FindingView = components['schemas']['FindingView'];
     } @else {
       @if (asOf(); as advisorySet) {
         <p class="text-sm" i18n>
-          No known advisory affects it, as of
-          <a
-            class="underline"
-            [routerLink]="['/advisories', advisorySet]"
-            [attr.aria-label]="readAgainst(advisorySet)"
-            >advisory set {{ advisorySet }}</a
-          >.
+          No known advisory affects it, as of advisory set {{ advisorySet }}.
         </p>
       } @else {
         <p class="text-sm" i18n>No known advisory affects it.</p>
@@ -90,9 +84,5 @@ export class ArtefactFindings {
   protected partlyUncompared(): ComparisonView | undefined {
     const comparison = this.comparison();
     return isPartlyUncompared(comparison) ? comparison : undefined;
-  }
-
-  protected readAgainst(advisorySet: number): string {
-    return $localize`advisory set ${advisorySet}:advisorySet:, which the findings were read against`;
   }
 }

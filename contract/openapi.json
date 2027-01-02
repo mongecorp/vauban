@@ -8815,7 +8815,18 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/FindingView"
-            }
+            },
+            "description": "Its own; a multi-arch image has none, and each image it lists has its own."
+          },
+          "images": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ImageFindingsView"
+            },
+            "description": "The images it lists, each with its findings, in its order; absent unless it is a multi-arch\nimage."
           }
         }
       },
@@ -8955,6 +8966,7 @@
           },
           "pushedAt": {
             "type": "string",
+            "description": "When it was pushed, or downloaded where a remote repository holds it.",
             "example": "2026-12-01T09:00:00Z"
           },
           "repository": {
@@ -8966,6 +8978,14 @@
             "items": {
               "type": "string"
             }
+          },
+          "upstream": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The upstream the repository downloads from, where it is a remote; absent otherwise.",
+            "example": "https://registry-1.docker.io/library/nginx"
           }
         }
       },
@@ -11093,6 +11113,70 @@
           }
         }
       },
+      "ImageFindingsLinks": {
+        "type": "object",
+        "properties": {
+          "self": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The image itself; absent while no repository the caller may read holds it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ImageFindingsView": {
+        "type": "object",
+        "description": "An image a multi-arch image lists, and the advisories that affect what it is made of.",
+        "required": [
+          "digest",
+          "isHeld",
+          "findings",
+          "links"
+        ],
+        "properties": {
+          "comparison": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComparisonView",
+                "description": "Absent where no component is recorded of it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "digest": {
+            "type": "string",
+            "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FindingView"
+            }
+          },
+          "isHeld": {
+            "type": "boolean",
+            "description": "Whether a repository the caller may read holds it. Nothing is analysed of one not held, and\nit has no findings here."
+          },
+          "links": {
+            "$ref": "#/components/schemas/ImageFindingsLinks"
+          },
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent when the multi-arch image names no platform for it.",
+            "example": "linux/arm64/v8"
+          }
+        }
+      },
       "ImageVerdictAffordances": {
         "type": "object",
         "required": [
@@ -11585,6 +11669,14 @@
           "repository": {
             "type": "string",
             "example": "dockerhub/library/nginx"
+          },
+          "upstream": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The upstream it would download it from; absent where it downloads nothing.",
+            "example": "https://registry-1.docker.io/library/nginx"
           }
         }
       },

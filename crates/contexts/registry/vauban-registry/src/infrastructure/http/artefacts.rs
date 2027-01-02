@@ -31,10 +31,11 @@ use vauban_ecosystem::contract::Ecosystem;
 use crate::application::port::{ArtefactQuery, ListCursor, Referred};
 use crate::application::port::{Placements, Repositories, RepositoryReading, SignedArtefacts};
 use crate::application::{
-    ArtefactsPage, JudgedPlacement, ListFacts, Narrowing, ReadablePlacements,
+    ArtefactsPage, JudgedPlacement, ListFacts, Narrowing, ReadablePlacements, ShownPlacement,
 };
 use crate::contract::ArtefactTags;
 use crate::contract::{HeldPackage, Placement};
+use crate::domain::Upstream;
 
 pub const ARTEFACTS: &str = "/api/artefacts";
 pub const RESOLVE: &str = "/api/artefacts/resolve";
@@ -94,8 +95,13 @@ pub struct ArtefactPlacementView {
     tags: Vec<String>,
     /// Held by a repository declared immutable.
     is_released: bool,
+    /// When it was pushed, or downloaded where a remote repository holds it.
     #[schema(example = "2026-12-01T09:00:00Z")]
     pushed_at: String,
+    /// The upstream the repository downloads from, where it is a remote; absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "https://registry-1.docker.io/library/nginx")]
+    upstream: Option<String>,
     links: ArtefactPlacementLinks,
 }
 
@@ -172,14 +178,15 @@ pub struct ArtefactView {
 impl ArtefactView {
     fn of(
         digest: &Digest,
-        placements: Vec<Placement>,
+        placements: Vec<ShownPlacement>,
         composition_of: fn(&str) -> String,
         findings_of: fn(&str) -> String,
         provenance_of: fn(&str) -> String,
         signatures_of: fn(&str) -> String,
     ) -> Self {
-        let is_index = placements.first().is_some_and(Placement::is_index);
-        let is_pom = placements.first().is_some_and(Placement::is_pom);
+        let first = placements.first().map(|shown| &shown.placement);
+        let is_index = first.is_some_and(Placement::is_index);
+        let is_pom = first.is_some_and(Placement::is_pom);
         let judged_at = |address_of: fn(&str) -> String| {
             (!is_pom).then(|| Affordance {
                 method: "GET",
@@ -188,31 +195,36 @@ impl ArtefactView {
         };
         Self {
             digest: digest.to_string(),
-            media_type: placements
-                .first()
+            media_type: first
                 .map(|placement| placement.media_type.clone())
                 .unwrap_or_default(),
             placements: placements
                 .into_iter()
-                .map(|placement| ArtefactPlacementView {
-                    links: ArtefactPlacementLinks {
-                        promotion_targets: placement.is_manifest().then(|| Affordance {
-                            method: "GET",
-                            href: format!(
-                                "{ARTEFACTS}/{digest}/promotion-targets?from={}",
-                                placement.repository
-                            ),
-                        }),
+                .map(
+                    |ShownPlacement {
+                         placement,
+                         upstream,
+                     }| ArtefactPlacementView {
+                        upstream: upstream.as_ref().map(Upstream::shown),
+                        links: ArtefactPlacementLinks {
+                            promotion_targets: placement.is_manifest().then(|| Affordance {
+                                method: "GET",
+                                href: format!(
+                                    "{ARTEFACTS}/{digest}/promotion-targets?from={}",
+                                    placement.repository
+                                ),
+                            }),
+                        },
+                        package: placement.package.map(HeldPackageView::from),
+                        repository: placement.repository,
+                        tags: placement.tags,
+                        is_released: placement.is_released,
+                        pushed_at: placement
+                            .pushed_at
+                            .format(&Rfc3339)
+                            .expect("a recorded time is RFC 3339"),
                     },
-                    package: placement.package.map(HeldPackageView::from),
-                    repository: placement.repository,
-                    tags: placement.tags,
-                    is_released: placement.is_released,
-                    pushed_at: placement
-                        .pushed_at
-                        .format(&Rfc3339)
-                        .expect("a recorded time is RFC 3339"),
-                })
+                )
                 .collect(),
             links: ArtefactLinks {
                 own: Affordance {

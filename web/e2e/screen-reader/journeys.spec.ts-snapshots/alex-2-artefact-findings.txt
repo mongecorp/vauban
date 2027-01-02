@@ -29,11 +29,7 @@ paragraph
 Refused by rule no-critical, for JOURNEYS-ROBIN-<n> in pkg:deb/debian/journeys-robin-lib@<n>.<n>?distro=debian-<n>.
 end of paragraph
 paragraph
-As of
-link, advisory set <n>, which the verdict in journeys/alex was judged against
-advisory set <n>
-end of link, advisory set <n>, which the verdict in journeys/alex was judged against
-, policy version <n>, waiver set <n>.
+As of advisory set <n>, policy version <n>, waiver set <n>.
 end of paragraph
 end of listitem, level 1, position 1, set size 1
 end of list
@@ -69,7 +65,7 @@ paragraph
 From journeys/alex
 end of paragraph
 paragraph
-Nowhere you may promote into.
+Nowhere you may promote into. A promotion goes into a repository declared immutable, on which you have the right to promote.
 end of paragraph
 end of region, Promotion
 end of main
