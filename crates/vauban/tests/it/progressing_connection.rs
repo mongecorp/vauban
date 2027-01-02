@@ -46,6 +46,20 @@ async fn fails_a_download_the_client_stops_reading() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn sends_on_a_connection_the_system_sets_no_bound_on() {
+    let (mut connection, mut client) = tokio::net::UnixStream::pair().expect("a local connection");
+
+    stalled_connections::bound_what_is_unsent(socket2::SockRef::from(&connection));
+
+    let sent = connection.write_all(b"ok").await;
+    let mut received = [0; 2];
+    let read = client.read_exact(&mut received).await;
+    assert!(sent.is_ok() && read.is_ok());
+    assert_eq!(&received, b"ok");
+}
+
 #[tokio::test]
 async fn sends_the_pieces_of_an_answer_together_without_copying_them_first() {
     let (connection, _client) = duplex(64);

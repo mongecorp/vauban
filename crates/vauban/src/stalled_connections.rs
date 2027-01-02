@@ -60,9 +60,7 @@ pub async fn serve_until(
             () = &mut stopping => break,
         };
         #[cfg(target_os = "linux")]
-        if let Err(error) = socket2::SockRef::from(&stream).set_tcp_notsent_lowat(UNSENT) {
-            tracing::warn!(%error, "what a connection has yet to send could not be bounded");
-        }
+        bound_what_is_unsent(socket2::SockRef::from(&stream));
         let Ok(service) = connected.call(address).await;
         let connection = connections.serve_connection(
             TokioIo::new(Progressing::new(stream, limit)),
@@ -72,6 +70,14 @@ pub async fn serve_until(
     }
     drop(listener);
     open.shutdown().await;
+}
+
+/// A connection the system sets no such bound on is served all the same.
+#[cfg(target_os = "linux")]
+pub fn bound_what_is_unsent(connection: socket2::SockRef<'_>) {
+    if let Err(error) = connection.set_tcp_notsent_lowat(UNSENT) {
+        tracing::warn!(%error, "what a connection has yet to send could not be bounded");
+    }
 }
 
 /// A connection whose reads and writes each fail once they have waited on the peer longer than
