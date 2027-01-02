@@ -34,6 +34,9 @@ serve:
   # Seconds a stopping pod has to finish its transfers before it is killed: sized to a large
   # layer over a slow client, about 2 GiB at 10 Mbit/s, not to an API call.
   terminationGracePeriodSeconds: 1800
+  # Where its pods run, as a pod's `affinity`. Each request reads PostgreSQL several times: near it,
+  # serve answers sooner.
+  affinity: {}
   # Recommended (this chart's README, Autoscaling). Scales serve out on the memory it uses, the
   # transfers waiting for some and the bytes it sends, never on CPU: every blob goes through it.
   # Needs KEDA in the cluster, and in monitoring.prometheusUrl the kubelets' cAdvisor metrics and

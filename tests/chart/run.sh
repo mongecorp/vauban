@@ -475,6 +475,12 @@ else
   echo "FAIL the autoscaling example did not render over the first install: $autoscaled"; failures=$((failures + 1))
 fi
 
+expect "serve runs wherever the scheduler puts it" "$serve_pod | .affinity" null
+expect "serve asks for the nodes its affinity names" \
+  "$serve_pod | .affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey" \
+  kubernetes.io/hostname \
+  --set 'serve.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey=kubernetes.io/hostname'
+
 rollout='select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.strategy.rollingUpdate'
 expect "an upgrade replaces serve's pods without lowering the number ready" "$rollout.maxUnavailable" 0
 expect "an upgrade starts one new serve pod at a time" "$rollout.maxSurge" 1
