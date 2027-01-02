@@ -24,6 +24,11 @@ pub const DEFAULT_STALL_LIMIT: Duration = Duration::from_secs(120);
 /// The most bytes a connection holds of what it reads, and of what it has yet to send.
 const CONNECTION_BUFFER: usize = 64 * 1024;
 
+/// The bytes the system holds for a client that has yet to make room for them, past which it takes
+/// no more.
+#[cfg(target_os = "linux")]
+const UNSENT: u32 = 16 * 1024;
+
 /// Serves `app` on `listener` until `stopping` resolves, then refuses new connections and lets the
 /// open ones finish;
 /// each connection closes once it stalls past `limit`, or takes longer to send a request's head.
@@ -54,6 +59,8 @@ pub async fn serve_until(
             },
             () = &mut stopping => break,
         };
+        #[cfg(target_os = "linux")]
+        bound_what_is_unsent(socket2::SockRef::from(&stream));
         let Ok(service) = connected.call(address).await;
         let connection = connections.serve_connection(
             TokioIo::new(Progressing::new(stream, limit)),
@@ -63,6 +70,14 @@ pub async fn serve_until(
     }
     drop(listener);
     open.shutdown().await;
+}
+
+/// A connection the system sets no such bound on is served all the same.
+#[cfg(target_os = "linux")]
+pub fn bound_what_is_unsent(connection: socket2::SockRef<'_>) {
+    if let Err(error) = connection.set_tcp_notsent_lowat(UNSENT) {
+        tracing::warn!(%error, "what a connection has yet to send could not be bounded");
+    }
 }
 
 /// A connection whose reads and writes each fail once they have waited on the peer longer than
