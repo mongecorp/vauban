@@ -141,6 +141,8 @@ jobs:
       - run: just "ci-$PART"
         env: { PART: "${{ matrix.part }}" }
 
+      - run: ./scripts/ci/merged-coverage.sh target/coverage/rust.lcov > merged.lcov && mv merged.lcov target/coverage/rust.lcov
+        if: matrix.part == 'test'
       - run: ./scripts/ci/coverage-summary.sh target/coverage/*.lcov >> "$GITHUB_STEP_SUMMARY"
         if: matrix.part == 'test'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
