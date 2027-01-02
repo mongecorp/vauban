@@ -38,7 +38,14 @@ impl EcosystemsHeld for Holding {
 }
 
 /// Advisories of every ecosystem Vauban compares, for the releases the specs name.
-const EVERY_ONE: Holding = Holding(&["Debian:12", "Debian:22", "Alpine:v3.22", "npm", "Maven"]);
+const EVERY_ONE: Holding = Holding(&[
+    "Debian:12",
+    "Debian:22",
+    "Alpine:v3.22",
+    "npm",
+    "Maven",
+    "crates.io",
+]);
 
 fn of(purl_type: &str, distro: Option<&str>, components: u64) -> PackageKind {
     PackageKind {
@@ -72,12 +79,13 @@ async fn a_package_whose_ecosystem_has_advisories_counts_as_compared() {
         of("apk", Some("alpine-3.22.1"), 5),
         of("npm", None, 4),
         of("maven", None, 1),
+        of("cargo", None, 2),
     ];
 
     assert_eq!(
         compared(kinds, EVERY_ONE).await,
         Some(Comparison {
-            components: 100,
+            components: 102,
             uncompared: 0,
             uncompared_systems: vec![],
         })
@@ -90,15 +98,14 @@ async fn a_package_of_a_type_no_ecosystem_orders_counts_as_not_compared() {
         of("npm", None, 4),
         of("rpm", Some("rocky-9.0"), 157),
         of("golang", None, 30),
-        of("cargo", None, 2),
     ];
 
     assert_eq!(
         compared(kinds, EVERY_ONE).await,
         Some(Comparison {
-            components: 193,
-            uncompared: 189,
-            uncompared_systems: vec!["Go".to_owned(), "Rocky Linux".to_owned(), "Rust".to_owned()],
+            components: 191,
+            uncompared: 187,
+            uncompared_systems: vec!["Go".to_owned(), "Rocky Linux".to_owned()],
         })
     );
 }

@@ -92,7 +92,7 @@ maintain:
   gcGraceSeconds: 3600
   auditRetentionMonths: 24
   advisories:
-    feeds: [Debian, Alpine, npm, Maven]
+    feeds: [Debian, Alpine, npm, Maven, crates.io]
     mirrorClaim: vauban-advisory-mirror
 
 networkPolicy:

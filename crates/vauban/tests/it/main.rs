@@ -79,6 +79,7 @@ mod references_by_blob;
 mod refused_pulls_audited;
 mod registry_references;
 mod repository_reading;
+mod rust_findings;
 mod same_origin;
 mod score_refusals;
 mod served_registry;

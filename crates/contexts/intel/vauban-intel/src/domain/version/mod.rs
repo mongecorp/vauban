@@ -28,6 +28,7 @@ pub trait VersionOrdering {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PackageEcosystem {
     Alpine,
+    Cargo,
     Debian,
     Maven,
     Npm,
@@ -38,9 +39,9 @@ impl PackageEcosystem {
     pub fn version_ordering(self) -> &'static dyn VersionOrdering {
         match self {
             PackageEcosystem::Alpine => &Apk,
+            PackageEcosystem::Cargo | PackageEcosystem::Npm => &SemVer,
             PackageEcosystem::Debian => &Dpkg,
             PackageEcosystem::Maven => &Maven,
-            PackageEcosystem::Npm => &SemVer,
             PackageEcosystem::RedHat => &Rpm,
         }
     }
