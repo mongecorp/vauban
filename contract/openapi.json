@@ -9481,7 +9481,8 @@
         "enum": [
           "oci",
           "npm",
-          "maven"
+          "maven",
+          "cargo"
         ]
       },
       "ComparisonView": {
@@ -10168,7 +10169,8 @@
         "enum": [
           "oci",
           "npm",
-          "maven"
+          "maven",
+          "cargo"
         ]
       },
       "EnforcementImpactView": {

@@ -4,8 +4,8 @@ use sqlx::PgPool;
 
 use super::scoring_kept;
 use crate::application::port::{
-    EcosystemsHeld, FiledRange, MatchingError, PackageKey, RangesByKey, RangesInForce,
-    RangesInOrder, RangesOfSet,
+    EcosystemsHeld, FiledRange, MatchingError, PackageKey, RangeInForce, RangesByKey,
+    RangesInForce, RangesInOrder, RangesOfSet,
 };
 use crate::contract::FindingsUnavailable;
 use crate::domain::{AdvisoryRange, UpperBound};
@@ -152,7 +152,8 @@ impl RangesInForce for PostgresAdvisoryRanges {
         let rows = sqlx::query!(
             "SELECT range.ecosystem, range.package, range.feed, range.advisory_id,
                     advisory.severity, advisory.is_scored, advisory.score, range.introduced,
-                    range.fixed, range.last_affected
+                    range.fixed, range.last_affected, advisory.aliases,
+                    advisory.is_informational
              FROM unnest($1::text[], $2::text[]) AS asked(ecosystem, package)
              JOIN advisory_range AS range
                ON range.ecosystem = asked.ecosystem AND range.package = asked.package
@@ -166,17 +167,21 @@ impl RangesInForce for PostgresAdvisoryRanges {
         snapshot.commit().await.map_err(unavailable)?;
         let ranges = rows
             .into_iter()
-            .map(|row| FiledRange {
-                feed: row.feed,
-                advisory_id: row.advisory_id,
-                severity: row.severity,
-                scoring: scoring_kept(row.is_scored, row.score),
-                range: AdvisoryRange {
-                    ecosystem: row.ecosystem,
-                    package: row.package,
-                    introduced: row.introduced,
-                    upper: upper_bound(row.fixed, row.last_affected),
+            .map(|row| RangeInForce {
+                filed: FiledRange {
+                    feed: row.feed,
+                    advisory_id: row.advisory_id,
+                    severity: row.severity,
+                    scoring: scoring_kept(row.is_scored, row.score),
+                    range: AdvisoryRange {
+                        ecosystem: row.ecosystem,
+                        package: row.package,
+                        introduced: row.introduced,
+                        upper: upper_bound(row.fixed, row.last_affected),
+                    },
                 },
+                aliases: row.aliases,
+                is_informational: row.is_informational,
             })
             .collect();
         Ok(RangesOfSet {

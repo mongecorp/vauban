@@ -25,6 +25,33 @@ pub struct MavenRepository {
     pub name: String,
 }
 
+/// A declared Cargo repository, by the name its requests address it under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CargoRepository {
+    pub name: String,
+}
+
+/// The declared Cargo repositories, and whether a caller may read each.
+pub trait CargoRepositories: Send + Sync {
+    /// None alike for a repository nobody declared and one of another ecosystem.
+    fn find(
+        &self,
+        caller: &Caller,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<FoundCargoRepository>, CargoRepositoriesUnavailable>> + Send;
+}
+
+/// A declared Cargo repository, as the caller asking for it may use it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FoundCargoRepository {
+    Readable(CargoRepository),
+    Unreadable,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the Cargo repositories are unavailable: {0}")]
+pub struct CargoRepositoriesUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
 /// The declared Maven repositories, and whether a caller may read each.
 pub trait MavenRepositories: Send + Sync {
     /// None alike for a repository nobody declared and one of another ecosystem.

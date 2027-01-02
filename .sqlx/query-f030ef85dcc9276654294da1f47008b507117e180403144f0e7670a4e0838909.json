@@ -1,10 +1,21 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT advisory_id AS advisory, feed, component_purl AS component, path,\n                      severity, is_scored, score, fixed_version, is_version_compared\n               FROM finding WHERE artefact_digest = $1\n               ORDER BY component_purl, path, feed, advisory_id",
+  "query": "SELECT finding.artefact_digest, finding.advisory_id AS advisory, finding.feed,\n                      finding.component_purl AS component, finding.path, finding.severity,\n                      finding.is_scored, finding.score, finding.fixed_version,\n                      finding.is_version_compared,\n                      coalesce((SELECT aliases FROM advisory\n                                 WHERE advisory.feed = finding.feed\n                                   AND advisory.id = finding.advisory_id), '{}') AS \"aliases!\",\n                      coalesce((SELECT is_informational FROM advisory\n                                 WHERE advisory.feed = finding.feed\n                                   AND advisory.id = finding.advisory_id), false)\n                        AS \"is_informational!\"\n               FROM finding\n               WHERE finding.artefact_digest = ANY($1)\n               ORDER BY finding.artefact_digest, finding.component_purl, finding.path,\n                        finding.feed, finding.advisory_id",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "artefact_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
         "name": "advisory",
         "type_info": "Text",
         "origin": {
@@ -15,7 +26,7 @@
         }
       },
       {
-        "ordinal": 1,
+        "ordinal": 2,
         "name": "feed",
         "type_info": "Text",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "component",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "path",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "severity",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "is_scored",
         "type_info": "Bool",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "score",
         "type_info": "Float8",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "fixed_version",
         "type_info": "Text",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "is_version_compared",
         "type_info": "Bool",
         "origin": {
@@ -101,11 +112,23 @@
             "name": "is_version_compared"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "aliases!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "is_informational!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "TextArray"
       ]
     },
     "nullable": [
@@ -113,12 +136,15 @@
       false,
       false,
       false,
+      false,
       true,
       false,
       true,
       true,
-      false
+      false,
+      null,
+      null
     ]
   },
-  "hash": "a8a5427584ec2036ec4eff5eab2f2eddc5ce12a76ff41412caee19f97eef595a"
+  "hash": "f030ef85dcc9276654294da1f47008b507117e180403144f0e7670a4e0838909"
 }

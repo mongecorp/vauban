@@ -139,17 +139,17 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
 
 fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Option<Cause<'a>> {
     match rule {
-        Rule::SeverityThreshold { minimum } => unwaived(facts, now)
+        Rule::SeverityThreshold { minimum } => refusable(facts, now)
             .find(|finding| finding.severity >= *minimum)
             .map(Cause::Finding),
-        Rule::ScoreThreshold { minimum } => unwaived(facts, now)
+        Rule::ScoreThreshold { minimum } => refusable(facts, now)
             .find(|finding| {
                 finding
                     .score_as_stated()
                     .is_some_and(|score| score.value() >= *minimum)
             })
             .map(Cause::Finding),
-        Rule::FixAvailable { minimum } => unwaived(facts, now)
+        Rule::FixAvailable { minimum } => refusable(facts, now)
             .find(|finding| finding.fixed_version.is_some() && finding.severity >= *minimum)
             .map(Cause::Finding),
         Rule::LicenceAllow { licences } => licensed_against(facts, |expression| {
@@ -425,17 +425,19 @@ fn is_listed(licences: &[String], required: &spdx::LicenseReq) -> bool {
     licences.contains(&required.to_string())
 }
 
-/// The findings no live waiver covers: a waiver suppresses a finding's effect, never the finding.
-fn unwaived(facts: &ArtefactFacts, now: OffsetDateTime) -> impl Iterator<Item = &Finding> + '_ {
+/// The findings that may refuse: those of a vulnerability that no live waiver covers. A waiver
+/// suppresses a finding's effect, never the finding.
+fn refusable(facts: &ArtefactFacts, now: OffsetDateTime) -> impl Iterator<Item = &Finding> + '_ {
     facts.findings.iter().filter(move |finding| {
-        !facts.waivers.iter().any(|waiver| {
-            waiver.covers(
-                &facts.artefact,
-                &facts.repository,
-                facts.authority,
-                finding,
-                now,
-            )
-        })
+        !finding.is_informational
+            && !facts.waivers.iter().any(|waiver| {
+                waiver.covers(
+                    &facts.artefact,
+                    &facts.repository,
+                    facts.authority,
+                    finding,
+                    now,
+                )
+            })
     })
 }

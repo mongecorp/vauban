@@ -168,6 +168,7 @@ impl ForeseeJudgement for Foresee {
                     severity: Severity::Medium,
                     is_severity_stated: true,
                     is_version_compared: true,
+                    is_informational: false,
                     scoring: Scoring::NotScoredYet,
                     fixed_version: None,
                 },
