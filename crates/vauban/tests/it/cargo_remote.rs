@@ -532,3 +532,23 @@ async fn a_crate_that_cannot_be_read_is_judged_unevaluable_for_want_of_its_compo
         "{judged}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn refuses_for_good_a_crate_that_would_take_the_repository_past_its_quota() {
+    let upstream = Upstream::listening().await;
+    let registry = declaring(&format!(
+        "crates-io={};ecosystem=cargo;anonymous-read;quota=4",
+        upstream.address
+    ))
+    .await;
+    // The store every test shares may hold the crate already, and then tells no size for it.
+    let (digest, size) = (checksum_of(&inflector_0_11_4()), inflector_0_11_4().len());
+    let sized =
+        format!("INSERT INTO vauban.blob (digest, size) VALUES ('sha256:{digest}', {size})");
+    registry.database.as_superuser(&sized).await;
+
+    let answer = registry.reads_anonymously(&format!("{DOWNLOADS}/Inflector/0.11.4/download"));
+
+    assert_eq!((answer.status, answer.header("retry-after")), (403, ""));
+    assert!(answer.body.contains("quota"), "{}", answer.body);
+}

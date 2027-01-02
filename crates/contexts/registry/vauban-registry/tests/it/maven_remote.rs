@@ -539,3 +539,16 @@ async fn a_pom_asks_its_upstream_for_itself_once_then_for_its_checksums_stronges
         ]
     );
 }
+
+#[tokio::test]
+async fn refuses_for_good_a_file_that_would_take_the_remote_past_its_quota() {
+    let upstream = an_upstream().await;
+    let jar = jar_bytes();
+    upstream.serve_jar(&jar, &[("sha1", sha1_of(&jar))]);
+    let registry = Registry::declaring_all(&[format!("{};quota=4", declaration(&upstream))]).await;
+
+    assert!(matches!(
+        downloaded(&registry).await,
+        Err(PackageReadingUnavailable::PastQuota)
+    ));
+}

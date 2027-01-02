@@ -306,6 +306,7 @@ fn download_unavailable(failed: PackageReadingUnavailable) -> MavenDownloadsUnav
         PackageReadingUnavailable::UpstreamLimited { retry_after } => {
             MavenDownloadsUnavailable::UpstreamLimited { retry_after }
         }
+        PackageReadingUnavailable::PastQuota => MavenDownloadsUnavailable::PastQuota,
         unavailable => MavenDownloadsUnavailable::Unavailable(Box::new(unavailable)),
     }
 }

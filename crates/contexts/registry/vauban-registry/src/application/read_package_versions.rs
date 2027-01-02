@@ -37,12 +37,18 @@ pub enum PackageReadingUnavailable {
     /// What the upstream serves is larger than this registry reads; no retry passes.
     #[error(transparent)]
     UpstreamTooLarge(PackageUpstreamError),
+    /// Holding what was asked would take the repository past its quota; no retry passes.
+    #[error(
+        "the repository has no room left within its quota for what it would hold of its upstream"
+    )]
+    PastQuota,
 }
 
 impl From<PullThroughFailed> for PackageReadingUnavailable {
     fn from(failed: PullThroughFailed) -> Self {
         match failed {
             PullThroughFailed::Kept(error) => Self::Unavailable(error),
+            PullThroughFailed::PastQuota => Self::PastQuota,
             PullThroughFailed::Upstream(PackageUpstreamError::OverBudget(refused)) => {
                 Self::Unavailable(Box::new(refused))
             }

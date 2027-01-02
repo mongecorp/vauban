@@ -323,6 +323,9 @@ impl NpmPackages for Packages {
         package: &str,
         version: &str,
     ) -> Result<NpmTarball, NpmPackagesUnavailable> {
+        if let Answering::QuotaExceeded = self.answering {
+            return Err(NpmPackagesUnavailable::PastQuota);
+        }
         let kept = self.versions(caller, repository, package).await?;
         if !kept.iter().any(|kept| kept.version == version) {
             return Ok(NpmTarball::NotKept);
@@ -577,6 +580,7 @@ pub enum Holding {
     PolicyUnavailable,
     Unavailable,
     UpstreamFailing,
+    PastQuota,
     /// The upstream limits requests, asking for a wait of so many seconds where it gave one.
     UpstreamLimiting(Option<u64>),
 }
@@ -603,6 +607,7 @@ impl Downloads {
             Holding::UpstreamLimiting(seconds) => Err(MavenDownloadsUnavailable::UpstreamLimited {
                 retry_after: seconds.map(Duration::from_secs),
             }),
+            Holding::PastQuota => Err(MavenDownloadsUnavailable::PastQuota),
             Holding::Nothing => Ok(false),
             _ => Ok(true),
         }
@@ -644,6 +649,7 @@ impl MavenDownloads for Downloads {
             Holding::Nothing
             | Holding::Unavailable
             | Holding::UpstreamFailing
+            | Holding::PastQuota
             | Holding::UpstreamLimiting(_) => MavenFileDownload::NotKept,
         })
     }

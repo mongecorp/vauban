@@ -396,3 +396,16 @@ async fn tells_a_head_of_a_tarball_policy_refuses_its_type_and_length_without_as
         (StatusCode::OK, Some("5"))
     );
 }
+
+#[tokio::test]
+async fn is_refused_for_good_with_the_reason_past_the_repository_s_quota() {
+    let download = download(
+        npm(Packages::answering(Answering::QuotaExceeded)),
+        TARBALL,
+        Some(TOKEN),
+    )
+    .await;
+
+    assert_eq!(download.status, StatusCode::FORBIDDEN);
+    assert!(error_of(&download).contains("quota"));
+}

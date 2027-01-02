@@ -99,6 +99,11 @@ pub enum CratesUnavailable {
     /// The upstream limits requests, asking for a wait where it gave one.
     #[error("the upstream limits requests")]
     UpstreamLimited { retry_after: Option<Duration> },
+    /// Holding what was asked would take the repository past its quota; no retry passes.
+    #[error(
+        "the repository has no room left within its quota for what it would hold of its upstream"
+    )]
+    PastQuota,
 }
 
 /// A declared Cargo repository, as the caller asking for it may use it.
@@ -297,6 +302,11 @@ pub enum MavenDownloadsUnavailable {
     /// wait where it gave one.
     #[error("the upstream limits requests")]
     UpstreamLimited { retry_after: Option<Duration> },
+    /// Holding what was asked would take the repository past its quota; no retry passes.
+    #[error(
+        "the repository has no room left within its quota for what it would hold of its upstream"
+    )]
+    PastQuota,
 }
 
 /// The declared npm repositories, and whether a caller may read each.
@@ -489,6 +499,11 @@ pub enum NpmPackagesUnavailable {
     /// What the upstream serves is larger than the registry reads; no retry passes.
     #[error("{0}")]
     UpstreamTooLarge(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// Holding what was asked would take the repository past its quota; no retry passes.
+    #[error(
+        "the repository has no room left within its quota for what it would hold of its upstream"
+    )]
+    PastQuota,
 }
 
 #[derive(Debug, thiserror::Error)]

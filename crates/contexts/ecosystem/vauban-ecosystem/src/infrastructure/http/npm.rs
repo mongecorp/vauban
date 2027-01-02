@@ -762,7 +762,8 @@ pub(super) fn unavailable() -> Response {
 fn log_failed(failed: &NpmPackagesUnavailable, what: &str) {
     match failed {
         NpmPackagesUnavailable::UpstreamLimited { .. }
-        | NpmPackagesUnavailable::UpstreamTooLarge(_) => tracing::warn!(%failed, "{what}"),
+        | NpmPackagesUnavailable::UpstreamTooLarge(_)
+        | NpmPackagesUnavailable::PastQuota => tracing::warn!(%failed, "{what}"),
         _ => tracing::error!(%failed, "{what}"),
     }
 }
@@ -776,6 +777,7 @@ fn packages_failed(failed: &NpmPackagesUnavailable) -> Response {
         NpmPackagesUnavailable::UpstreamLimited { retry_after } => {
             undecided("the upstream limits requests; retry later", *retry_after)
         }
+        NpmPackagesUnavailable::PastQuota => error(StatusCode::FORBIDDEN, &failed.to_string()),
         NpmPackagesUnavailable::Unavailable(_) => unavailable(),
     }
 }

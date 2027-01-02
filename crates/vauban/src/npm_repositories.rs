@@ -285,6 +285,7 @@ fn npm_unavailable(failed: PackageReadingUnavailable) -> NpmPackagesUnavailable 
         PackageReadingUnavailable::UpstreamLimited { retry_after } => {
             NpmPackagesUnavailable::UpstreamLimited { retry_after }
         }
+        PackageReadingUnavailable::PastQuota => NpmPackagesUnavailable::PastQuota,
         unavailable => NpmPackagesUnavailable::Unavailable(Box::new(unavailable)),
     }
 }
