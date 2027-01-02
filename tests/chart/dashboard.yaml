@@ -1,0 +1,41 @@
+# `promtool test rules` reads this through tests/chart/dashboard.sh, which records what each panel
+# draws under the panel's title. Every minute, oci answers 600 requests and fails 60 of them until 10m,
+# fails none until 20m, and is asked nothing until 30m; then nothing is scraped any more.
+rule_files: [panels.yaml]
+evaluation_interval: 1m
+fuzzy_compare: true
+tests:
+  - interval: 1m
+    input_series:
+      - series: vauban_requests_answered_total{job="registry/vauban", protocol="oci"}
+        values: 0+600x20 12000x10 stale
+      - series: vauban_requests_failed_total{job="registry/vauban", protocol="oci", status="500"}
+        values: 0+60x10 600x20 stale
+    promql_expr_test:
+      - expr: panel:failures
+        eval_time: 8m
+        exp_samples: [{ labels: 'panel:failures{protocol="oci", status="500"}', value: 1 }]
+      - expr: panel:share_of_requests_failing
+        eval_time: 8m
+        exp_samples: [{ labels: 'panel:share_of_requests_failing{protocol="oci"}', value: 0.1 }]
+      # Requests, and no failure.
+      - expr: panel:failures
+        eval_time: 18m
+        exp_samples: [{ labels: 'panel:failures{protocol="oci", status="500"}', value: 0 }]
+      - expr: panel:share_of_requests_failing
+        eval_time: 18m
+        exp_samples: [{ labels: 'panel:share_of_requests_failing{protocol="oci"}', value: 0 }]
+      # No request.
+      - expr: panel:failures
+        eval_time: 28m
+        exp_samples: [{ labels: 'panel:failures{protocol="oci", status="500"}', value: 0 }]
+      - expr: panel:share_of_requests_failing
+        eval_time: 28m
+        exp_samples: [{ labels: 'panel:share_of_requests_failing{protocol="oci"}', value: 0 }]
+      # No metrics: a gap.
+      - expr: panel:failures
+        eval_time: 40m
+        exp_samples: []
+      - expr: panel:share_of_requests_failing
+        eval_time: 40m
+        exp_samples: []

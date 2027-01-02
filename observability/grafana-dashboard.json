@@ -1510,7 +1510,7 @@
       "id": 20,
       "type": "timeseries",
       "title": "Failures",
-      "description": "Requests serve failed to answer, by protocol and status; 502 is an upstream's failure. Empty is what you want.",
+      "description": "Requests serve failed to answer, by protocol and status; 502 is an upstream's failure. 0 is what you want; a gap is metrics missing.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1528,7 +1528,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (protocol, status) (rate(vauban_requests_failed_total{job=\"$job\"}[$__rate_interval])) > 0",
+          "expr": "sum by (protocol, status) (rate(vauban_requests_failed_total{job=\"$job\"}[$__rate_interval]))",
           "legendFormat": "{{protocol}} {{status}}",
           "range": true,
           "instant": false
@@ -1549,7 +1549,7 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "noValue": "none failed"
+          "noValue": "no data"
         },
         "overrides": []
       },
@@ -1561,7 +1561,9 @@
           "calcs": [
             "mean",
             "max"
-          ]
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1573,7 +1575,7 @@
       "id": 21,
       "type": "timeseries",
       "title": "Share of requests failing",
-      "description": "Without 502. VaubanServeFailing pages when a tenth keeps failing, the dashed line.",
+      "description": "Without 502, and 0 when nothing is asked; a gap is metrics missing. VaubanServeFailing pages when a tenth keeps failing, the dashed line.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1591,7 +1593,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (protocol) (rate(vauban_requests_failed_total{job=\"$job\", status!=\"502\"}[$__rate_interval])) / sum by (protocol) (rate(vauban_requests_answered_total{job=\"$job\"}[$__rate_interval]))",
+          "expr": "sum by (protocol) (rate(vauban_requests_failed_total{job=\"$job\", status!=\"502\"}[$__rate_interval])) / (sum by (protocol) (rate(vauban_requests_answered_total{job=\"$job\"}[$__rate_interval])) > 0) or 0 * sum by (protocol) (rate(vauban_requests_answered_total{job=\"$job\"}[$__rate_interval]))",
           "legendFormat": "{{protocol}}",
           "range": true,
           "instant": false
