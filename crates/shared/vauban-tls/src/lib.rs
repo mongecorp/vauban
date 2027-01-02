@@ -16,7 +16,8 @@ pub fn http_client() -> reqwest::ClientBuilder {
         .use_preconfigured_tls(client_config())
 }
 
-fn client_config() -> ClientConfig {
+/// That TLS, for a client built on something else than `reqwest`.
+pub fn client_config() -> ClientConfig {
     let mut roots = RootCertStore::empty();
     roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
     ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
