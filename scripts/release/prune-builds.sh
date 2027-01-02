@@ -5,7 +5,7 @@ set -euo pipefail
 shopt -s inherit_errexit
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-delete=${1:-false} most=${2:-600} newest=${3:-10} days=${4:-7}
+delete=${1:-false} most=${2:-600} newest=${3:-10} days=${4:-2}
 listed=$(mktemp)
 trap 'rm -f "$listed"' EXIT
 
