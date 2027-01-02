@@ -1,5 +1,6 @@
 {
   "repositories": {
+    "dockerhub": { "read": ["operator"] },
     "staging": {
       "read": ["operator"],
       "write": ["operator"],

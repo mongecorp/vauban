@@ -109,15 +109,17 @@ docker compose -f deploy/try/compose.yaml up -d --wait
 docker compose -f deploy/try/compose.yaml logs secrets   # the address, and the password of `operator`
 ```
 
-Sign in at `http://localhost:8080`, follow **Get started** for a token, and push an old image to see what
-Vauban finds in it:
+Sign in at `http://localhost:8080` and follow **Get started** for a token. Then pull an old image from
+Docker Hub through Vauban, which keeps a copy, and push it to a repository of your own:
 
 ```sh
 docker login localhost:8080 -u operator   # the token is the password
-docker pull alpine:3.18.0
-docker tag alpine:3.18.0 localhost:8080/released:3.18.0
+docker pull localhost:8080/dockerhub/library/alpine:3.18.0
+docker tag localhost:8080/dockerhub/library/alpine:3.18.0 localhost:8080/released:3.18.0
 docker push localhost:8080/released:3.18.0
 ```
+
+**Artefacts** shows what Vauban found in it, in both repositories.
 
 It is for trying Vauban, not for running it: one copy of everything, no backups and no TLS, open to this
 machine only. To stop it and remove all it holds:
