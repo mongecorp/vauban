@@ -8,7 +8,7 @@
 # Vauban
 
 **The registry that can say no.**<br>
-Container images, npm and Maven, on your own servers.
+Container images, npm, Maven and Cargo, on your own servers.
 
 [![Release](https://img.shields.io/github/v/release/mongecorp/vauban?include_prereleases&sort=semver&label=release)](https://github.com/mongecorp/vauban/releases)
 [![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=mongecorp_vauban&metric=alert_status)](https://sonarcloud.io/summary/overall?id=mongecorp_vauban)
@@ -27,10 +27,10 @@ Container images, npm and Maven, on your own servers.
 
 </div>
 
-A registry for container images, npm packages and Maven artefacts that knows what is inside every
-artefact, where it came from, and whether it may pass — and **refuses when it may not**. You push and
-pull with the tools you already use; Vauban reads what goes by, compares it with published advisories,
-and applies the rules you set.
+A registry for container images, npm packages, Maven artefacts and Rust crates that knows what is
+inside every artefact, where it came from, and whether it may pass — and **refuses when it may not**.
+You push and pull with the tools you already use; Vauban reads what goes by, compares it with published
+advisories, and applies the rules you set.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/refusal-dark.webp">
@@ -62,19 +62,19 @@ It is EUPL-1.2, free permanently.
 
 ## What it does
 
-| | Container images | npm | Maven |
-| --- | --- | --- | --- |
-| Push or publish to a repository of your own | Yes | Yes | Yes, releases and timestamped SNAPSHOT builds |
-| Proxy and cache a public registry, and serve what is cached when it is down | Yes | Yes | Yes |
-| One name over several repositories, your own artefacts first | Yes | Yes | Yes |
-| Read what is inside | OS packages (Debian, Ubuntu, Alpine, Fedora, openSUSE), npm and Java packages, Go and Rust binaries | The package and what it bundles | The jar's coordinates |
-| Match against advisories | Debian, Alpine, npm and Maven packages, Rust crates | Yes | Yes |
-| Refuse a download that policy refuses | Yes | Yes | Yes |
-| Promote from one repository to another | Yes, one image or every platform of a multi-arch one | Not yet | Not yet |
+| | Container images | npm | Maven | Cargo |
+| --- | --- | --- | --- | --- |
+| Push or publish to a repository of your own | Yes | Yes | Yes, releases and timestamped SNAPSHOT builds | Not yet |
+| Proxy and cache a public registry, and serve what is cached when it is down | Yes | Yes | Yes | Yes, except when it is down |
+| One name over several repositories, your own artefacts first | Yes | Yes | Yes | Not yet |
+| Read what is inside | OS packages (Debian, Ubuntu, Alpine, Fedora, openSUSE), npm and Java packages, Go and Rust binaries | The package and what it bundles | The jar's coordinates | The crate's coordinates |
+| Match against advisories | Debian, Alpine, npm and Maven packages, Rust crates | Yes | Yes | Yes |
+| Refuse a download that policy refuses | Yes | Yes | Yes | Yes |
+| Promote from one repository to another | Yes, one image or every platform of a multi-arch one | Not yet | Not yet | Not yet |
 
 Helm charts and other OCI artefacts are stored, signed and judged as images are.
 
-### Across all three
+### Across all four
 
 - **Policy.** Rules on severity, score, available fixes, licences, age, signatures and SLSA provenance. A
   draft shows what it would refuse before it is saved, and each repository chooses whether policy is
@@ -88,10 +88,11 @@ Helm charts and other OCI artefacts are stored, signed and judged as images are.
 
 ### What it does not do yet
 
-- PyPI, or any ecosystem besides these three.
-- Promotion of npm packages and Maven artefacts.
-- Provenance of npm and Maven packages: Vauban reads it for images, charts and other OCI artefacts, so a
-  rule requiring one refuses every package.
+- PyPI, or any ecosystem besides these four.
+- Publishing a crate to a repository of your own, and serving the crates held while crates.io is down.
+- Promotion of npm packages, Maven artefacts and crates.
+- Provenance of npm and Maven packages and of crates: Vauban reads it for images, charts and other OCI
+  artefacts, so a rule requiring one refuses every package.
 - Advisories for Go modules, RPM-based distributions, and Debian- or Alpine-like ones such as Ubuntu and
   Wolfi: their packages are read inside images, but not compared with any advisory. An
   artefact's findings and its verdict say how many of its components that is.
@@ -131,6 +132,27 @@ docker compose -f deploy/try/compose.yaml down -v
 
 [Try it on your machine](https://monge.build/vauban/docs/get-started/try-it) says more, and
 [Push your first image](https://monge.build/vauban/docs/get-started/first-push) goes on from there.
+
+## Connect Cargo
+
+Cargo reads crates.io through a remote Cargo repository once a `.cargo/config.toml` names it. With one
+called `crates-io`:
+
+```toml
+[registries.vauban]
+index = "sparse+https://vauban.example/cargo/crates-io/"
+credential-provider = "cargo:token"
+
+[source.crates-io]
+replace-with = "vauban"
+```
+
+Put a token in `CARGO_REGISTRIES_VAUBAN_TOKEN`. `Cargo.lock` doesn't change. **Get set up** gives these lines
+with the address of your own repository.
+
+Private crates belong in a registry of their own name, never in the one that replaces crates.io: Cargo
+takes that one for an exact copy of crates.io. Give their repository its own `[registries.…]` entry, and
+name it in each dependency that comes from there, with `registry = "…"`.
 
 ## Install
 

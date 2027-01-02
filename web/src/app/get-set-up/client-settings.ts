@@ -61,6 +61,19 @@ ${gradleRepositories(url, principal)}
 }`;
 }
 
+/** The `config.toml` with which Cargo reads `url` in place of crates.io. */
+export function cargoReplacingCratesIo(url: string): string {
+  return `${cargoRegistry('vauban', url)}
+
+[source.crates-io]
+replace-with = "vauban"`;
+}
+
+/** The `config.toml` with which Cargo reads `url` beside crates.io, for the crates that ask for it. */
+export function cargoNamedRegistry(url: string): string {
+  return cargoRegistry('vauban-private', url);
+}
+
 /** The `.npmrc` line with which npm, pnpm and Yarn 1 publish to `url`. */
 export function npmrcPublishLine(url: string): string {
   return `${url.replace(/^https?:/, '')}:_authToken=\${VAUBAN_TOKEN}`;
@@ -108,4 +121,10 @@ function gradleRepositories(url: string, principal: string): string {
       }
     }
   }`;
+}
+
+function cargoRegistry(name: string, url: string): string {
+  return `[registries.${name}]
+index = "${url}"
+credential-provider = "cargo:token"`;
 }

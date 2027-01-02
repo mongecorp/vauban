@@ -15,6 +15,7 @@ import { Drawing } from '@shared/drawing';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
+import { CargoClient } from './components/cargo-client';
 import { MavenPublishing } from './components/maven-publishing';
 import { MintForm } from './components/mint-form';
 import { PackageClients } from './components/package-clients';
@@ -35,6 +36,7 @@ type TokenView = components['schemas']['TokenView'];
   selector: 'vb-get-set-up',
   imports: [
     Page,
+    CargoClient,
     Drawing,
     FreshProofDialog,
     KeepsSecret,
@@ -90,7 +92,9 @@ type TokenView = components['schemas']['TokenView'];
             <p class="text-muted-foreground text-sm" i18n>
               The operator has not named where registry clients log in.
             </p>
-          } @else if (!givesDocker() && !givesPackageClients()) {
+          } @else if (
+            !givesDocker() && !givesPackageClients() && cargoRepositories().length === 0
+          ) {
             <p class="text-sm" i18n>This token reaches no repository a client can be pointed at.</p>
           }
           @if (npmRepositories().length > 0) {
@@ -121,6 +125,9 @@ type TokenView = components['schemas']['TokenView'];
               These read the token from <code class="font-mono">VAUBAN_TOKEN</code>, so it never
               sits in a file: set it to the token above in the shell or CI job that runs them.
             </p>
+          }
+          @if (cargoRepositories().length > 0) {
+            <vb-cargo-client [repositories]="cargoRepositories()" />
           }
         </section>
         <section aria-labelledby="reach" class="flex flex-col gap-3">
@@ -248,6 +255,7 @@ export class GetSetUp implements OnInit, ShowsASecret {
   );
   protected readonly npmRepositories = computed(() => this.readableFrom('npm'));
   protected readonly mavenRepositories = computed(() => this.readableFrom('maven'));
+  protected readonly cargoRepositories = computed(() => this.readableFrom('cargo'));
   protected readonly npmPublishable = computed(() => this.publishableTo('npm'));
   protected readonly mavenPublishable = computed(() => this.publishableTo('maven'));
   protected readonly givesPackageClients = computed(

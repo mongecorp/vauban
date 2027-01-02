@@ -24,6 +24,7 @@ does yet.
 | Write alone on an image repository          | "docker push also needs read on this repository."                         | `get-set-up.spec.ts`; by hand, ticking write alone on an image repository                     |
 | One virtual npm or Maven repository reached | "npm, pnpm and Yarn read through {name}, the one virtual npm repository…" | `scenarios/npm-journeys.spec.ts` › "npm signs in with the .npmrc lines…"                      |
 | Several virtual ones reached, or none       | "npm repository" or "Maven repository", each with its kind                | `scenarios/maven-artefacts.spec.ts` › "Get set up offers the Maven repositories…"             |
+| A Cargo repository reached                  | "Cargo repository", each with its kind, and its config.toml               | `get-set-up.spec.ts`; by hand, with a Cargo repository declared                               |
 | Expired, or expiring within 7 days          | "expired {day}" / "{day}" above "within 7 days"                           | `scenarios/token-screen.spec.ts`                                                              |
 | Asked before revoking                       | "Revoke the token {name}?"                                                | `journeys/get-set-up.spec.ts`                                                                 |
 | Revoked                                     | "revoked {day}" above "kept for audit", focus on it                       | `journeys/get-set-up.spec.ts`                                                                 |
