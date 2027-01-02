@@ -1187,7 +1187,7 @@
       "id": 16,
       "type": "stat",
       "title": "Cache bypassed",
-      "description": "The share of reads a cache error sent around it, over 30 minutes, 0 when nothing is read through it: VaubanReadCacheBypassing.",
+      "description": "The share of reads a cache error sent around it, over 30 minutes: VaubanReadCacheBypassing. Not used: nothing was read through it, as when none is configured and every read goes to the store.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1205,7 +1205,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m])) / ((sum(rate(vauban_read_cache_hits_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_misses_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m]))) > 0) or 0 * sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m]))",
+          "expr": "sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m])) / ((sum(rate(vauban_read_cache_hits_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_misses_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m]))) > 0) or 0 * sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m])) - 1",
           "instant": true,
           "range": false,
           "legendFormat": "__auto"
@@ -1230,7 +1230,18 @@
               }
             ]
           },
-          "mappings": [],
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "not used",
+                  "color": "text",
+                  "index": 0
+                }
+              }
+            }
+          ],
           "noValue": "no data",
           "decimals": 1
         },
