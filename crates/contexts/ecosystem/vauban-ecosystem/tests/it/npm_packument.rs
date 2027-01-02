@@ -1,14 +1,20 @@
 //! The packument `npm view` and `npm install` read.
 
-use axum::body::Body;
+use std::sync::atomic::Ordering;
+
+use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
+use futures_util::future::join_all;
 use serde_json::json;
+use tower::ServiceExt;
 use vauban_ecosystem::domain::Publication;
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
 use vauban_public_origin::{PublicOrigin, TrustedProxies};
 
 use crate::logged::Logged;
-use crate::support::{Advisories, Answer, Answering, Packages, TOKEN, Tokens, answered, declared};
+use crate::support::{
+    Advisories, Answer, Answering, Packages, TOKEN, Tokens, UNANSWERED, answered, declared,
+};
 
 const ABBREVIATED: &str = "application/vnd.npm.install-v1+json";
 const HELLO_INTEGRITY: &str = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
@@ -143,7 +149,7 @@ async fn says_the_form_served_depends_on_what_the_client_accepts() {
             .headers
             .get(header::VARY)
             .map(|value| value.to_str().unwrap()),
-        Some("Accept")
+        Some("Accept, Accept-Encoding")
     );
 }
 
@@ -279,4 +285,69 @@ async fn serves_a_legacy_name_npm_still_serves() {
     .await;
 
     assert_eq!(answer.status, StatusCode::OK);
+}
+
+/// Asks `router` for the packument at each of `paths` at once.
+async fn get_at_once(router: &axum::Router, paths: &[&str]) -> Vec<Answer> {
+    let asked = paths.iter().map(|path| {
+        let request = Request::get(*path)
+            .header("host", "vauban.example")
+            .header("authorization", format!("Bearer {TOKEN}"))
+            .body(Body::empty())
+            .expect("a request");
+        answered(router.clone(), request)
+    });
+    join_all(asked).await
+}
+
+#[tokio::test]
+async fn assembles_two_packuments_at_once_however_many_are_asked_for() {
+    let packages = holding_left_pad();
+    let most_reading = packages.most_reading.clone();
+
+    let answers = get_at_once(&router(npm(packages)), &["/npm/team/js/left-pad"; 20]).await;
+
+    assert!(answers.iter().all(|answer| answer.status == StatusCode::OK));
+    assert_eq!(most_reading.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn packages_waiting_on_their_upstream_hold_up_no_other() {
+    let router = router(npm(holding_left_pad()));
+    let unanswered = format!("/npm/team/js/{UNANSWERED}");
+    let waiting = [unanswered.as_str(); 20];
+
+    let answers = tokio::select! {
+        _ = get_at_once(&router, &waiting) => unreachable!("their upstream never answers"),
+        answers = async {
+            tokio::task::yield_now().await;
+            get_at_once(&router, &["/npm/team/js/left-pad"]).await
+        } => answers,
+    };
+
+    assert_eq!(answers[0].status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn compresses_a_packument_for_a_client_that_takes_gzip() {
+    let request = Request::get("/npm/team/js/left-pad")
+        .header("host", "vauban.example")
+        .header("authorization", format!("Bearer {TOKEN}"))
+        .header("accept-encoding", "br, gzip")
+        .body(Body::empty())
+        .expect("a request");
+
+    let response = router(npm(holding_left_pad()))
+        .oneshot(request)
+        .await
+        .expect("an answer");
+
+    assert_eq!(response.headers()[header::CONTENT_ENCODING], "gzip");
+    let compressed = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    let packument: serde_json::Value =
+        serde_json::from_reader(flate2::read::GzDecoder::new(compressed.as_ref()))
+            .expect("a packument");
+    assert_eq!(packument["name"], "left-pad");
 }

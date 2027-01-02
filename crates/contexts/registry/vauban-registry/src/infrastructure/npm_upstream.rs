@@ -1,8 +1,13 @@
 //! The npm registry a remote repository pulls through from, spoken to as npm's own client does.
 
+use std::sync::Arc;
+
+use bytes::Bytes;
 use futures_util::StreamExt;
 use reqwest::redirect::{Attempt, Policy};
 use reqwest::{StatusCode, header};
+use serde::de::IgnoredAny;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::upstream::retry_after_seconds;
 use crate::application::port::{PackageUpstream, PackageUpstreamError};
@@ -12,6 +17,8 @@ use crate::domain::{Upstream, UpstreamPackument};
 pub const MAX_UPSTREAM_PACKUMENT_BYTES: usize = 64 * 1024 * 1024;
 /// The largest tarball read from an upstream: as large as one a client may publish.
 pub const MAX_UPSTREAM_TARBALL_BYTES: usize = 64 * 1024 * 1024;
+/// The memory the tarballs being pulled through take together: two of the largest.
+const TARBALL_MEMORY: usize = 2 * MAX_UPSTREAM_TARBALL_BYTES;
 const MOST_REDIRECTS: usize = 10;
 /// The longest a request to an upstream lasts: well within the lease a refresh is claimed for.
 const LONGEST_REQUEST: std::time::Duration = std::time::Duration::from_secs(2 * 60);
@@ -20,6 +27,19 @@ const LONGEST_REQUEST: std::time::Duration = std::time::Duration::from_secs(2 * 
 pub struct HttpPackageUpstream {
     client: reqwest::Client,
     tokens: Tokens,
+    tarball_memory: Arc<Semaphore>,
+}
+
+/// A tarball, and its share of the memory tarballs take, given back once it is dropped.
+struct HeldTarball {
+    content: Vec<u8>,
+    _share: OwnedSemaphorePermit,
+}
+
+impl AsRef<[u8]> for HeldTarball {
+    fn as_ref(&self) -> &[u8] {
+        &self.content
+    }
 }
 
 impl Default for HttpPackageUpstream {
@@ -43,16 +63,16 @@ impl HttpPackageUpstream {
                 .build()
                 .expect("the TLS configuration builds a client"),
             tokens: Tokens::of(npmrc),
+            tarball_memory: Arc::new(Semaphore::new(TARBALL_MEMORY)),
         }
     }
 
-    /// The body upstream answers at `url`, read up to `bound`; none when it holds nothing there.
-    async fn read(
+    /// What upstream answers at `url`, still to be read; none when it holds nothing there.
+    async fn answer(
         &self,
         url: &str,
         accept: &str,
-        bound: usize,
-    ) -> Result<Option<Vec<u8>>, PackageUpstreamError> {
+    ) -> Result<Option<reqwest::Response>, PackageUpstreamError> {
         let mut request = self.client.get(url).header(header::ACCEPT, accept);
         if let Some(token) = self.tokens.for_url(url) {
             request = request.bearer_auth(token);
@@ -75,7 +95,7 @@ impl HttpPackageUpstream {
         }
         match status {
             StatusCode::NOT_FOUND => Ok(None),
-            status if status.is_success() => bounded(response, bound).await.map(Some),
+            status if status.is_success() => Ok(Some(response)),
             status => Err(PackageUpstreamError::Refused(status.as_u16())),
         }
     }
@@ -92,25 +112,43 @@ impl PackageUpstream for HttpPackageUpstream {
             upstream.registry(),
             upstream.repository_for(&package.replace('/', "%2f"))
         );
-        let Some(body) = self
-            .read(&url, "application/json", MAX_UPSTREAM_PACKUMENT_BYTES)
-            .await?
-        else {
+        let Some(answer) = self.answer(&url, "application/json").await? else {
             return Ok(None);
         };
-        let document = serde_json::from_slice(&body).map_err(unreachable)?;
-        Ok(Some(UpstreamPackument::new(document)))
+        let body = bounded(answer, MAX_UPSTREAM_PACKUMENT_BYTES).await?;
+        serde_json::from_slice::<IgnoredAny>(&body).map_err(unreachable)?;
+        Ok(Some(UpstreamPackument::new(body)))
     }
 
     async fn tarball(
         &self,
         upstream: &Upstream,
         url: &str,
-    ) -> Result<Option<Vec<u8>>, PackageUpstreamError> {
+    ) -> Result<Option<Bytes>, PackageUpstreamError> {
         if !upstream.is_origin_of(url) {
             return Err(PackageUpstreamError::ElsewhereServed);
         }
-        self.read(url, "*/*", MAX_UPSTREAM_TARBALL_BYTES).await
+        let Some(answer) = self.answer(url, "*/*").await? else {
+            return Ok(None);
+        };
+        // One of unknown length may turn out as large as any.
+        let length = answer
+            .content_length()
+            .unwrap_or(MAX_UPSTREAM_TARBALL_BYTES as u64);
+        if length > MAX_UPSTREAM_TARBALL_BYTES as u64 {
+            return Err(PackageUpstreamError::TooLarge);
+        }
+        let share = self
+            .tarball_memory
+            .clone()
+            .acquire_many_owned(length as u32)
+            .await
+            .expect("the tarballs' memory is never closed");
+        let content = bounded(answer, MAX_UPSTREAM_TARBALL_BYTES).await?;
+        Ok(Some(Bytes::from_owner(HeldTarball {
+            content,
+            _share: share,
+        })))
     }
 }
 
@@ -137,7 +175,7 @@ async fn bounded(
     {
         return Err(PackageUpstreamError::TooLarge);
     }
-    let mut body = Vec::new();
+    let mut body = Vec::with_capacity(response.content_length().unwrap_or_default() as usize);
     let mut chunks = response.bytes_stream();
     while let Some(chunk) = chunks.next().await {
         let chunk = chunk.map_err(unreachable)?;
@@ -146,6 +184,7 @@ async fn bounded(
         }
         body.extend_from_slice(&chunk);
     }
+    body.shrink_to_fit();
     Ok(body)
 }
 

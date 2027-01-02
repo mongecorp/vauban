@@ -5,7 +5,7 @@ use crate::oci::Registry;
 use std::time::Duration;
 
 use serde_json::json;
-use vauban_registry::application::port::UpstreamPackuments;
+use vauban_registry::application::port::{PackumentPart, UpstreamPackuments};
 use vauban_registry::contract::UPSTREAM_PACKUMENT_STALE;
 use vauban_registry::domain::{RepositoryName, UpstreamPackument};
 use vauban_registry::infrastructure::postgres::PostgresUpstreamPackuments;
@@ -20,7 +20,9 @@ async fn a_remote_npm_repository() -> (Registry, RepositoryName) {
 const LEASE: Duration = Duration::from_secs(300);
 
 fn left_pad(latest: &str) -> UpstreamPackument {
-    UpstreamPackument::new(json!({ "name": "left-pad", "dist-tags": { "latest": latest } }))
+    UpstreamPackument::new(
+        json!({ "name": "left-pad", "dist-tags": { "latest": latest } }).to_string(),
+    )
 }
 
 #[tokio::test]
@@ -35,11 +37,11 @@ async fn keeps_a_package_s_upstream_document_with_when_it_was_read() {
         .expect("the document is kept");
 
     let kept = packuments
-        .kept(&repository, "left-pad")
+        .kept(&repository, "left-pad", PackumentPart::Whole)
         .await
         .expect("the documents are readable")
         .expect("a kept document");
-    assert_eq!(kept.packument, left_pad("1.0.0"));
+    assert_eq!(kept.packument.dist_tags(), left_pad("1.0.0").dist_tags());
     assert!(kept.fetched_at >= before - time::Duration::seconds(1));
 }
 
@@ -55,12 +57,12 @@ async fn keeps_the_document_read_last() {
     }
 
     let kept = packuments
-        .kept(&repository, "left-pad")
+        .kept(&repository, "left-pad", PackumentPart::Whole)
         .await
         .expect("the documents are readable")
         .expect("a kept document");
 
-    assert_eq!(kept.packument, left_pad("1.1.0"));
+    assert_eq!(kept.packument.dist_tags(), left_pad("1.1.0").dist_tags());
 }
 
 #[tokio::test]
@@ -68,11 +70,53 @@ async fn keeps_no_document_of_a_package_never_read() {
     let (registry, repository) = a_remote_npm_repository().await;
 
     let kept = PostgresUpstreamPackuments::new(registry.pool())
-        .kept(&repository, "left-pad")
+        .kept(&repository, "left-pad", PackumentPart::Whole)
         .await
         .expect("the documents are readable");
 
     assert_eq!(kept, None);
+}
+
+#[tokio::test]
+async fn reads_of_a_kept_document_the_part_asked_for_alone() {
+    let (registry, repository) = a_remote_npm_repository().await;
+    let packuments = PostgresUpstreamPackuments::new(registry.pool());
+    let listed = |version: &str| json!({ "dist": { "tarball": format!("https://registry.npmjs.org/{version}.tgz") } });
+    let document = json!({
+        "dist-tags": { "latest": "1.1.0" },
+        "versions": { "1.0.0": listed("1.0.0"), "1.1.0": listed("1.1.0") },
+        "time": { "1.0.0": "2016-03-23T19:20:17.000Z" }
+    });
+    packuments
+        .keep(
+            &repository,
+            "left-pad",
+            &UpstreamPackument::new(document.to_string()),
+        )
+        .await
+        .expect("the document is kept");
+    let read = async |part| {
+        let kept = packuments.kept(&repository, "left-pad", part).await;
+        kept.expect("the documents are readable")
+            .expect("a kept document")
+            .packument
+    };
+
+    let version = read(PackumentPart::Version("1.0.0")).await;
+    let unlisted = read(PackumentPart::Version("9.9.9")).await;
+    let tags = read(PackumentPart::DistTags).await;
+
+    let whole = UpstreamPackument::new(document.to_string());
+    let published_at = |packument: &UpstreamPackument| {
+        packument
+            .version("1.0.0")
+            .map(|listed| (listed.tarball, listed.published_at))
+    };
+    assert_eq!(published_at(&version), published_at(&whole));
+    assert_eq!(version.versions().len(), 1);
+    assert_eq!(unlisted.version("9.9.9"), None);
+    assert_eq!(tags.dist_tags(), whole.dist_tags());
+    assert_eq!(tags.versions(), []);
 }
 
 /// How many refreshes of `package` the outbox holds for `repository`.
@@ -204,11 +248,11 @@ async fn keeps_the_newer_document_when_a_refresh_read_from_an_older_one_finishes
 
     assert!(!refreshed);
     let kept = packuments
-        .kept(&repository, "left-pad")
+        .kept(&repository, "left-pad", PackumentPart::Whole)
         .await
         .expect("the documents are readable")
         .expect("a kept document");
-    assert_eq!(kept.packument, left_pad("2.0.0"));
+    assert_eq!(kept.packument.dist_tags(), left_pad("2.0.0").dist_tags());
 }
 
 #[tokio::test]

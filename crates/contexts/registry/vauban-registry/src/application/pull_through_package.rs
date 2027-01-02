@@ -1,19 +1,22 @@
 //! What a remote npm repository reads from its upstream, and keeps: a package's document, and
 //! each tarball asked for, checked against the integrity its upstream lists.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use time::OffsetDateTime;
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::BlobStore;
 
+use super::DownloadPlaces;
 use super::port::{
     KeptPackument, PackageUpstream, PackageUpstreamError, PackageVersions, PackageVersionsError,
-    Repositories, UpstreamPackuments,
+    PackumentPart, Repositories, UpstreamPackuments,
 };
 use super::publish_package_version::digest_of;
 use crate::domain::{
-    HeldVersion, IntegrityRefused, Repository, RepositoryName, UpstreamOutcome, UpstreamPackument,
+    HeldVersion, IntegrityRefused, Repository, RepositoryName, UpstreamIntegrity, UpstreamOutcome,
+    UpstreamPackument,
 };
 
 /// How long a worker holds a claim on a refresh before another may take it over; longer than any
@@ -21,11 +24,16 @@ use crate::domain::{
 const REFRESH_LEASE: Duration = Duration::from_secs(5 * 60);
 
 /// The upstream a remote repository pulls through from, and the documents it keeps from it.
+#[derive(Clone)]
 pub struct PackagePullThrough<U, K> {
     pub upstream: U,
     pub packuments: K,
     /// How long a kept document answers before a worker is asked to read it again.
     pub refresh_after: Duration,
+    /// The places reading its upstream takes: what is read is held in memory until it is kept.
+    pub places: DownloadPlaces,
+    /// The fewer places documents take first: one can be larger than most tarballs.
+    pub document_places: DownloadPlaces,
 }
 
 /// What pulling a version through comes to.
@@ -54,18 +62,24 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
     /// The upstream document of `package` the remote `repository` answers from: the one kept,
     /// a worker asked to read it again once it is older than the interval, else the one its
     /// upstream serves, kept; none for a repository that is not a remote or a package its
-    /// upstream does not know. A retired remote answers from the one kept alone.
+    /// upstream does not know. A retired remote answers from the one kept alone. A kept one may
+    /// hold `part` alone.
     pub async fn packument(
         &self,
         repositories: &impl Repositories,
         repository: &Repository,
         package: &str,
+        part: PackumentPart<'_>,
     ) -> Result<Option<KeptPackument>, PullThroughFailed> {
         if repository.upstream().is_none() {
             return Ok(None);
         }
         let name = repository.name();
-        let kept_packument = self.packuments.kept(name, package).await.map_err(kept)?;
+        let kept_packument = self
+            .packuments
+            .kept(name, package, part)
+            .await
+            .map_err(kept)?;
         let Some(upstream) = repository.fetches_from() else {
             return Ok(kept_packument);
         };
@@ -75,6 +89,8 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
             }
             return Ok(Some(kept_packument));
         }
+        let _document_place = self.document_places.taken_for(upstream.registry()).await;
+        let _place = self.places.taken_for(upstream.registry()).await;
         let read = self.upstream.packument(upstream, package).await;
         record(repositories, repository, read.is_ok()).await;
         let Some(packument) = read? else {
@@ -102,12 +118,18 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
         version: &str,
     ) -> Result<PulledThrough, PullThroughFailed> {
         let listed = self
-            .packument(repositories, repository, package)
+            .packument(
+                repositories,
+                repository,
+                package,
+                PackumentPart::Version(version),
+            )
             .await?
             .and_then(|kept| kept.packument.version(version));
         let (Some(listed), Some(upstream)) = (listed, repository.fetches_from()) else {
             return Ok(PulledThrough::Unlisted);
         };
+        let _place = self.places.taken_for(upstream.registry()).await;
         let read = self.upstream.tarball(upstream, &listed.tarball).await;
         record(repositories, repository, read.is_ok()).await;
         let Some(tarball) = read? else {
@@ -115,14 +137,14 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
         };
         let integrity = listed.integrity.verify(&tarball)?;
         let digest = digest_of(&tarball);
-        store.put(&digest, tarball.as_slice()).await.map_err(kept)?;
+        store.put(&digest, &tarball[..]).await.map_err(kept)?;
         let held = HeldVersion {
             repository: repository.name().clone(),
             package: package.to_owned(),
             version: listed.version,
             tarball: digest,
             integrity,
-            metadata: listed.metadata,
+            metadata: serde_json::from_slice(&listed.metadata).map_err(kept)?,
             published_by: PrincipalId::SYSTEM,
             tags: Vec::new(),
             published_at: listed.published_at,
@@ -196,10 +218,15 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
         package: &str,
         packument: &UpstreamPackument,
     ) -> Result<(), PullThroughFailed> {
+        let listed: HashMap<String, UpstreamIntegrity> = packument
+            .versions()
+            .into_iter()
+            .map(|listed| (listed.version, listed.integrity))
+            .collect();
         for held in versions.of(name, package).await.map_err(kept)? {
-            let listed = packument
-                .version(&held.version)
-                .and_then(|listed| listed.integrity.sha512());
+            let listed = listed
+                .get(&held.version)
+                .and_then(UpstreamIntegrity::sha512);
             let Some(listed) = listed.filter(|listed| *listed != held.integrity) else {
                 continue;
             };

@@ -2,6 +2,9 @@
 
 use std::collections::BTreeMap;
 
+use bytes::Bytes;
+use serde::ser::{Error, SerializeMap};
+use serde::{Serialize, Serializer};
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -12,8 +15,8 @@ use super::PackageName;
 #[derive(Debug, Clone, PartialEq)]
 pub struct NpmVersion {
     pub version: String,
-    /// The version's metadata, exactly as it was published.
-    pub metadata: Value,
+    /// The version's metadata in JSON, exactly as it was published.
+    pub metadata: Bytes,
     pub integrity: String,
     pub published_at: OffsetDateTime,
     /// The message the version is deprecated with; none while it is not.
@@ -41,15 +44,28 @@ const ABBREVIATED_FIELDS: [&str; 17] = [
     "hasInstallScript",
 ];
 
+/// A package's packument, each of its versions parsed only as it is written out.
+#[derive(Serialize)]
+pub struct Packument<'a> {
+    name: String,
+    #[serde(rename = "dist-tags")]
+    dist_tags: Value,
+    versions: Versions<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    modified: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time: Option<Map<String, Value>>,
+}
+
 /// The full packument of `package`, its dist-tags as kept and its tarballs under `tarballs`;
 /// none without a version.
 /// `versions` come in the order they were published.
-pub fn packument(
-    package: &PackageName,
-    versions: &[NpmVersion],
+pub fn packument<'a>(
+    package: &'a PackageName,
+    versions: &'a [NpmVersion],
     tags: &BTreeMap<String, String>,
-    tarballs: &str,
-) -> Option<Value> {
+    tarballs: &'a str,
+) -> Option<Packument<'a>> {
     let (first, latest) = (versions.first()?, versions.last()?);
     let mut time = Map::new();
     time.insert("created".to_owned(), json!(written(first.published_at)));
@@ -57,43 +73,61 @@ pub fn packument(
     for kept in versions {
         time.insert(kept.version.clone(), json!(written(kept.published_at)));
     }
-    let served = versions
-        .iter()
-        .map(|kept| (kept.version.clone(), served(package, kept, tarballs)))
-        .collect::<Map<_, _>>();
-    Some(json!({
-        "name": package.to_string(),
-        "dist-tags": dist_tags(tags, latest),
-        "versions": served,
-        "time": time,
-    }))
+    Some(Packument {
+        name: package.to_string(),
+        dist_tags: dist_tags(tags, latest),
+        versions: Versions {
+            package,
+            kept: versions,
+            tarballs,
+            is_abbreviated: false,
+        },
+        modified: None,
+        time: Some(time),
+    })
 }
 
 /// The abbreviated packument `npm install` asks for, from the same versions.
-pub fn abbreviated_packument(
-    package: &PackageName,
-    versions: &[NpmVersion],
+pub fn abbreviated_packument<'a>(
+    package: &'a PackageName,
+    versions: &'a [NpmVersion],
     tags: &BTreeMap<String, String>,
-    tarballs: &str,
-) -> Option<Value> {
+    tarballs: &'a str,
+) -> Option<Packument<'a>> {
     let latest = versions.last()?;
-    let abbreviated = versions
-        .iter()
-        .map(|kept| {
-            let served = served(package, kept, tarballs);
-            let fields = ABBREVIATED_FIELDS
-                .iter()
-                .filter_map(|field| Some(((*field).to_owned(), served.get(*field)?.clone())))
-                .collect::<Map<_, _>>();
-            (kept.version.clone(), Value::Object(fields))
-        })
-        .collect::<Map<_, _>>();
-    Some(json!({
-        "name": package.to_string(),
-        "modified": written(latest.published_at),
-        "dist-tags": dist_tags(tags, latest),
-        "versions": abbreviated,
-    }))
+    Some(Packument {
+        name: package.to_string(),
+        dist_tags: dist_tags(tags, latest),
+        versions: Versions {
+            package,
+            kept: versions,
+            tarballs,
+            is_abbreviated: true,
+        },
+        modified: Some(written(latest.published_at)),
+        time: None,
+    })
+}
+
+struct Versions<'a> {
+    package: &'a PackageName,
+    kept: &'a [NpmVersion],
+    tarballs: &'a str,
+    is_abbreviated: bool,
+}
+
+impl Serialize for Versions<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut versions = serializer.serialize_map(Some(self.kept.len()))?;
+        for kept in self.kept {
+            let mut served = served(self.package, kept, self.tarballs).map_err(S::Error::custom)?;
+            if let (true, Value::Object(fields)) = (self.is_abbreviated, &mut served) {
+                fields.retain(|field, _| ABBREVIATED_FIELDS.contains(&field.as_str()));
+            }
+            versions.serialize_entry(&kept.version, &served)?;
+        }
+        versions.end()
+    }
 }
 
 /// The tags kept for the package; `latest` names the most recently published version where none
@@ -107,8 +141,8 @@ fn dist_tags(tags: &BTreeMap<String, String>, latest: &NpmVersion) -> Value {
 
 /// The version's metadata as published, its tarball at Vauban, and its integrity and deprecation
 /// as kept.
-fn served(package: &PackageName, kept: &NpmVersion, tarballs: &str) -> Value {
-    let mut served = kept.metadata.clone();
+fn served(package: &PackageName, kept: &NpmVersion, tarballs: &str) -> serde_json::Result<Value> {
+    let mut served: Value = serde_json::from_slice(&kept.metadata)?;
     let tarball = format!(
         "{tarballs}/{package}/-/{}-{}.tgz",
         package.name(),
@@ -122,7 +156,7 @@ fn served(package: &PackageName, kept: &NpmVersion, tarballs: &str) -> Value {
             None => fields.remove("deprecated"),
         };
     }
-    served
+    Ok(served)
 }
 
 fn written(moment: OffsetDateTime) -> String {
@@ -138,6 +172,25 @@ mod tests {
     use super::*;
 
     const TARBALLS: &str = "https://vauban.example/npm/team/js";
+
+    fn packument(
+        package: &PackageName,
+        versions: &[NpmVersion],
+        tags: &BTreeMap<String, String>,
+        tarballs: &str,
+    ) -> Option<Value> {
+        super::packument(package, versions, tags, tarballs).map(|packument| json!(packument))
+    }
+
+    fn abbreviated_packument(
+        package: &PackageName,
+        versions: &[NpmVersion],
+        tags: &BTreeMap<String, String>,
+        tarballs: &str,
+    ) -> Option<Value> {
+        super::abbreviated_packument(package, versions, tags, tarballs)
+            .map(|packument| json!(packument))
+    }
 
     fn no_tags() -> BTreeMap<String, String> {
         BTreeMap::new()
@@ -188,7 +241,10 @@ mod tests {
     #[test]
     fn serves_no_deprecation_for_a_version_not_deprecated_whatever_it_was_published_with() {
         let mut published = left_pad("1.0.0", datetime!(2026-12-01 10:00 UTC));
-        published.metadata["deprecated"] = json!("published deprecated");
+        published.metadata = std::str::from_utf8(&published.metadata)
+            .unwrap()
+            .replacen('{', r#"{"deprecated":"published deprecated","#, 1)
+            .into();
 
         let full = packument(&left_pad_named(), &[published], &no_tags(), TARBALLS).unwrap();
 
@@ -213,7 +269,9 @@ mod tests {
                     "shasum": "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d",
                     "tarball": "http://elsewhere.example/left-pad.tgz"
                 }
-            }),
+            })
+            .to_string()
+            .into(),
             integrity: format!("sha512-of/{version}+=="),
             published_at,
             deprecated: None,
@@ -268,7 +326,7 @@ mod tests {
         let packument = packument(&left_pad_named(), &kept(), &no_tags(), TARBALLS).unwrap();
 
         let mut served = packument["versions"]["1.0.0"].clone();
-        let mut published = kept()[0].metadata.clone();
+        let mut published: Value = serde_json::from_slice(&kept()[0].metadata).unwrap();
         served["dist"]["tarball"] = Value::Null;
         published["dist"]["tarball"] = Value::Null;
         assert_eq!(served, published);
