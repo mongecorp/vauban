@@ -27,6 +27,7 @@ use crate::contexts::identity::{IdentitySettings, bearers};
 use crate::contexts::registry::protocols::{CountedPulls, ObservedCache, protocols};
 use crate::contexts::registry::{RegistrySettings, required};
 use crate::contexts::{composition, identity, intel, policy, provenance, registry, storage};
+use crate::npm_documents_in_turn::asking_npm_documents_in_turn;
 use crate::openapi::contexts_openapi;
 use crate::retried_requests::saying_when_to_retry;
 use crate::stalled_connections::{DEFAULT_STALL_LIMIT, serve_until};
@@ -143,6 +144,7 @@ pub async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>>
     let flusher = logs.map(|logs| tokio::spawn(logs.keep_flushing(counted, flushing_stopped)));
     let stall_limit = Duration::from_secs(stalled_connection_seconds);
     let app = admitting(vauban_api::assembled(app), HANDLED_AT_ONCE);
+    let app = asking_npm_documents_in_turn(app, HANDLED_AT_ONCE / 2);
     let app = vauban_api::counting_answers(app, answers);
     let app = saying_when_to_retry(app);
     serve_until(listener, app, stall_limit, stopping).await;
