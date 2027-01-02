@@ -42,6 +42,7 @@ test('an administrator signed in more than five minutes ago invites a person onc
   const name = `invitee-${Date.now()}`;
   await onPrincipalsFiveMinutesLater(page);
 
+  await page.getByRole('button', { name: 'Invite a person' }).click();
   await page.getByLabel('Name of the person to invite').fill(name);
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   await proveItIsThem(page);
@@ -68,6 +69,7 @@ test('an administrator signed in more than five minutes ago opens sign-up once t
 }) => {
   await onPrincipalsFiveMinutesLater(page);
 
+  await page.getByRole('tab', { name: /^Sign-up/ }).click();
   await page.getByRole('button', { name: 'Open sign-up' }).click();
   await proveItIsThem(page);
 

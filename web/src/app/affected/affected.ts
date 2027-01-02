@@ -128,9 +128,9 @@ import { Page } from '@shared/page';
           @if (page.affected().length > 0) {
             <section aria-labelledby="affected" class="flex flex-col gap-2">
               <h2 id="affected" class="section-title" i18n>Affected</h2>
-              <ul class="flex flex-col ruled divide-y border-b">
+              <ul class="flex flex-col ruled item-list divide-y border-b">
                 @for (artefact of page.affected(); track artefact.digest) {
-                  <li class="flex flex-wrap items-center gap-2 py-3 text-sm">
+                  <li class="flex flex-wrap items-center gap-2 text-sm">
                     <vb-held-as [placements]="artefact.placements" />
                     @if (artefact.isReleased) {
                       <span class="rounded border px-1.5 text-xs" i18n>Released</span>
@@ -167,9 +167,9 @@ import { Page } from '@shared/page';
           @if (page.undetermined().length > 0) {
             <section aria-labelledby="undetermined" class="flex flex-col gap-2">
               <h2 id="undetermined" class="section-title" i18n>Undetermined</h2>
-              <ul class="flex flex-col ruled divide-y border-b">
+              <ul class="flex flex-col ruled item-list divide-y border-b">
                 @for (artefact of page.undetermined(); track artefact.digest) {
-                  <li class="flex flex-wrap items-center gap-2 py-3 text-sm">
+                  <li class="flex flex-wrap items-center gap-2 text-sm">
                     <vb-held-as [placements]="artefact.placements" />
                     @if (artefact.isReleased) {
                       <span class="rounded border px-1.5 text-xs" i18n>Released</span>

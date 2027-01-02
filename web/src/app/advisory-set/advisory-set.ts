@@ -37,9 +37,9 @@ import { Page } from '@shared/page';
         <section aria-labelledby="became" class="flex flex-col gap-2">
           <h2 id="became" class="section-title" i18n>Released artefacts it made non-compliant</h2>
           @if (changes.becameNonCompliant.length > 0) {
-            <ul class="flex flex-col ruled divide-y border-b">
+            <ul class="flex flex-col ruled item-list divide-y border-b">
               @for (became of changes.becameNonCompliant; track became.denialReference) {
-                <li class="flex flex-wrap items-center gap-2 py-3 text-sm">
+                <li class="flex flex-wrap items-center gap-2 text-sm">
                   <span class="font-medium">{{ became.repository }}</span>
                   <a
                     class="font-mono text-xs underline"
@@ -64,9 +64,9 @@ import { Page } from '@shared/page';
         <section aria-labelledby="changed" class="flex flex-col gap-2">
           <h2 id="changed" class="section-title" i18n>Advisories it changed</h2>
           @if (changes.changedAdvisories.length > 0) {
-            <ul class="flex flex-col ruled divide-y border-b">
+            <ul class="flex flex-col ruled item-list divide-y border-b">
               @for (advisory of changes.changedAdvisories; track advisory.feed + advisory.id) {
-                <li class="flex flex-wrap gap-2 py-3 text-sm">
+                <li class="flex flex-wrap items-center gap-2 text-sm">
                   <a class="font-medium underline" [routerLink]="['/affected', advisory.id]">{{
                     advisory.id
                   }}</a>
@@ -74,10 +74,7 @@ import { Page } from '@shared/page';
                 </li>
               }
               @if (page.unlistedAdvisories() > 0) {
-                <li
-                  class="text-muted-foreground py-3 text-sm"
-                  i18n="@@advisorySet.unlistedAdvisories"
-                >
+                <li class="text-muted-foreground text-sm" i18n="@@advisorySet.unlistedAdvisories">
                   {page.unlistedAdvisories(), plural,
                     =1 {and 1 more advisory, not listed here}
                     other {
@@ -95,9 +92,9 @@ import { Page } from '@shared/page';
       @if (page.feeds(); as feeds) {
         <section aria-labelledby="feeds" class="flex flex-col gap-2">
           <h2 id="feeds" class="section-title" i18n>Feeds</h2>
-          <ul class="flex flex-col ruled divide-y border-b">
+          <ul class="flex flex-col ruled item-list divide-y border-b">
             @for (feed of feeds; track feed.name) {
-              <li class="py-3 text-sm" i18n>
+              <li class="text-sm" i18n>
                 {{ feed.name }}, advisories as of {{ moment(feed.lastRefreshedAt) }}
               </li>
             }

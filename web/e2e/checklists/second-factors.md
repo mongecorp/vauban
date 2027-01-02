@@ -36,6 +36,7 @@ does yet.
 | Each factor is read with its kind and its name                                                         |        |      |
 | Removing a factor asks first, and focus is not lost when its row leaves                                |        |      |
 | Adding an authenticator app puts focus in its name field                                               |        |      |
+| Renaming a factor asks in a dialog, and focus comes back to its Rename button                          |        |      |
 | Cancelling it puts focus back on "Add an authenticator app"                                            |        |      |
 | Adding a passkey puts focus in its name field, and cancelling puts it back on "Add a passkey"          |        |      |
 | A factor added is said once, after focus is back on adding another, or on the recovery codes it brings |        |      |

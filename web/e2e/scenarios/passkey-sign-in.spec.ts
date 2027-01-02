@@ -28,6 +28,7 @@ async function approvedPerson(
   await expect(page.getByRole('status')).toContainText(/approv/i);
 
   await administrator.reload();
+  await administrator.getByRole('tab', { name: /^Sign-up/ }).click();
   await administrator.getByRole('button', { name: `Approve ${person.name}` }).click();
   await expect(administrator.getByRole('button', { name: `Approve ${person.name}` })).toBeHidden();
   await signUpLeft(administrator, 'closed');

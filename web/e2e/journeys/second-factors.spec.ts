@@ -25,6 +25,7 @@ test('after a recovery-code sign-in, a principal names a new factor, and the inv
 
   await page.getByRole('button', { name: 'Add an authenticator app' }).click();
   const secret = await page.locator('code').first().textContent();
+  await expect(page.getByLabel('Name of the authenticator app')).toBeFocused();
   await page.getByLabel('Name of the authenticator app').fill('New phone');
   await page.getByLabel('Code from your authenticator app').fill(totpCode(secret!.trim()));
   await page.getByRole('button', { name: 'Confirm' }).click();

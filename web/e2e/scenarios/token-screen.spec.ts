@@ -33,7 +33,7 @@ function letExpire(name: string): void {
 
 /** The token's row on Get set up. */
 function row(page: Page, name: string) {
-  return page.getByRole('listitem').filter({ hasText: name });
+  return page.getByRole('row').filter({ hasText: name });
 }
 
 test('a token past its expiry reads expired, and one within seven days of it says so in words', async ({
@@ -50,7 +50,7 @@ test('a token past its expiry reads expired, and one within seven days of it say
 
   await expect(row(page, expired)).toContainText(/expired \d{4}-\d{2}-\d{2}/);
   await expect(row(page, expired)).not.toContainText('within 7 days');
-  await expect(row(page, expiring)).toContainText(/expires \d{4}-\d{2}-\d{2}, within 7 days/);
+  await expect(row(page, expiring)).toContainText(/\d{4}-\d{2}-\d{2}\s*within 7 days/);
   await expectAccessible(page, 'Get set up, a token expired and one about to');
 });
 

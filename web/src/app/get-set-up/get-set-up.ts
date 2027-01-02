@@ -20,6 +20,7 @@ import { MintForm } from './components/mint-form';
 import { PackageClients } from './components/package-clients';
 import { PackagePublishing } from './components/package-publishing';
 import { Snippet } from '@shared/snippet';
+import { TableImports } from '@shared/table';
 import { TokenRow } from '@shared/token-row';
 import { OwnTokens } from './own-tokens.service';
 import { tokenLeavingQuestion } from './words';
@@ -43,6 +44,7 @@ type TokenView = components['schemas']['TokenView'];
     PackagePublishing,
     Refusal,
     Snippet,
+    TableImports,
     TokenRow,
   ],
   providers: [FreshProof, OwnTokens],
@@ -123,9 +125,9 @@ type TokenView = components['schemas']['TokenView'];
         </section>
         <section aria-labelledby="reach" class="flex flex-col gap-3">
           <h2 id="reach" class="section-title" i18n>3 · What this token will reach</h2>
-          <ul class="ruled divide-y border-b">
+          <ul class="ruled item-list divide-y border-b">
             @for (reachable of reached(); track reachable.repository) {
-              <li class="flex justify-between gap-3 py-3 text-sm">
+              <li class="flex items-center justify-between gap-3 text-sm">
                 <span class="min-w-0 wrap-anywhere">{{ reachable.repository }}</span><span
                   class="sr-only"
                   >:&ngsp;</span
@@ -135,27 +137,47 @@ type TokenView = components['schemas']['TokenView'];
                 }}</span>
               </li>
             } @empty {
-              <li class="text-muted-foreground py-3 text-sm" i18n>No repository yet.</li>
+              <li class="text-muted-foreground text-sm" i18n>No repository yet.</li>
             }
           </ul>
           <p role="status" class="sr-only">{{ reachSaid() }}</p>
         </section>
-        <section aria-labelledby="your-tokens" class="flex flex-col gap-3">
+        <section class="flex flex-col gap-3">
           <h2 id="your-tokens" class="section-title" i18n>Your tokens</h2>
-          <ul class="ruled divide-y border-b">
-            @for (token of tokens.tokens; track token.id) {
-              <li>
-                <vb-token-row
-                  [token]="token"
-                  unnarrowed="everything you may do"
-                  i18n-unnarrowed
-                  [revoking]="revoke"
-                />
-              </li>
-            } @empty {
-              <li class="text-muted-foreground py-3 text-sm" i18n>No token yet.</li>
-            }
-          </ul>
+          <div
+            class="relative overflow-x-auto"
+            role="region"
+            aria-labelledby="your-tokens"
+            tabindex="0"
+          >
+            <table vbTable class="min-w-160">
+              <thead vbTableHead>
+                <tr>
+                  <th vbHeaderCell scope="col" class="w-44" i18n>Token</th>
+                  <th vbHeaderCell scope="col" i18n>Reaches</th>
+                  <th vbHeaderCell scope="col" class="w-40" i18n>Expires</th>
+                  <th vbHeaderCell scope="col" class="w-10 pr-0!">
+                    <span class="sr-only" i18n>Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody vbTableBody>
+                @for (token of tokens.tokens; track token.id) {
+                  <tr
+                    vbTokenRow
+                    [token]="token"
+                    unnarrowed="everything you may do"
+                    i18n-unnarrowed
+                    [revoking]="revoke"
+                  ></tr>
+                } @empty {
+                  <tr>
+                    <td vbCell colspan="4" class="text-muted-foreground" i18n>No token yet.</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         </section>
       }
       <vb-fresh-proof-dialog

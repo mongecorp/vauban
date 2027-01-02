@@ -56,10 +56,13 @@ type Affordance = components['schemas']['Affordance'];
       </header>
       @if (own.factors(); as factors) {
         <section aria-labelledby="authenticator-apps" class="flex flex-col gap-3">
-          <h2 #apps id="authenticator-apps" tabindex="-1" class="section-title" i18n>
-            Authenticator apps
-          </h2>
-          <ul class="ruled divide-y border-b">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <h2 #apps id="authenticator-apps" tabindex="-1" class="section-title" i18n>
+              Authenticator apps
+            </h2>
+            <vb-totp-enrolment [offered]="factors.enrolTotp" />
+          </div>
+          <ul class="ruled item-list divide-y border-b">
             @for (factor of factors.totp; track factor.id) {
               <li>
                 <vb-factor-row
@@ -70,16 +73,16 @@ type Affordance = components['schemas']['Affordance'];
                 />
               </li>
             } @empty {
-              <li class="text-muted-foreground py-3 text-sm" i18n>
-                No authenticator app enrolled.
-              </li>
+              <li class="text-muted-foreground text-sm" i18n>No authenticator app enrolled.</li>
             }
           </ul>
-          <vb-totp-enrolment [offered]="factors.enrolTotp" />
         </section>
         <section aria-labelledby="passkeys" class="flex flex-col gap-3">
-          <h2 #passkeys id="passkeys" tabindex="-1" class="section-title" i18n>Passkeys</h2>
-          <ul class="ruled divide-y border-b">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <h2 #passkeys id="passkeys" tabindex="-1" class="section-title" i18n>Passkeys</h2>
+            <vb-passkey-enrolment [offered]="factors.enrolPasskey" />
+          </div>
+          <ul class="ruled item-list divide-y border-b">
             @for (factor of factors.passkeys; track factor.id) {
               <li>
                 <vb-factor-row
@@ -90,10 +93,9 @@ type Affordance = components['schemas']['Affordance'];
                 />
               </li>
             } @empty {
-              <li class="text-muted-foreground py-3 text-sm" i18n>No passkey enrolled.</li>
+              <li class="text-muted-foreground text-sm" i18n>No passkey enrolled.</li>
             }
           </ul>
-          <vb-passkey-enrolment [offered]="factors.enrolPasskey" />
         </section>
         <section aria-labelledby="recovery-codes" class="flex flex-col gap-3">
           <h2 id="recovery-codes" class="section-title" i18n>Recovery codes</h2>
@@ -122,8 +124,8 @@ type Affordance = components['schemas']['Affordance'];
               }
             </div>
           }
-          <div class="flex flex-wrap items-center justify-between gap-3 ruled border-b pt-4! pb-4">
-            <div class="flex flex-col gap-1">
+          <div class="flex flex-wrap items-center justify-between gap-3 ruled border-b pt-4! pb-3">
+            <div class="flex flex-1 basis-60 flex-col gap-1">
               <p class="font-medium" i18n>{{ factors.recoveryCodesLeft }} of 10 left</p>
               <p class="text-muted-foreground text-sm" i18n>
                 Issuing new codes replaces all ten: the ones you hold stop working at once.

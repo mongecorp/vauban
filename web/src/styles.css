@@ -188,6 +188,11 @@
     no-repeat;
 }
 
+/* items each as tall as two lines of text, and centred in it */
+@utility item-list {
+  @apply *:min-h-16 *:content-center *:py-2 [&>.flex-col]:justify-center;
+}
+
 /* beside what was refused */
 @utility refusal-rule {
   border-left: 3px solid var(--refused);

@@ -17,6 +17,7 @@ async function administering(page: Page): Promise<void> {
 
 /** A person the operator invited, signed in in a browser of their own. */
 async function joined(browser: Browser, operator: Page, name: string): Promise<Page> {
+  await operator.getByRole('button', { name: 'Invite a person' }).click();
   await operator.getByLabel('Name of the person to invite').fill(name);
   await operator.getByRole('button', { name: 'Invite', exact: true }).click();
   const link = await operator.getByText(/\/join#/).textContent();
@@ -62,9 +63,9 @@ test('an administrator ends a person’s access by keyboard, and restores it wit
 
   await page.getByLabel('Show').selectOption('Access ended');
   await expect(page).toHaveURL(/access=ended/);
-  const everyone = page.getByRole('region', { name: 'Everyone' }).getByRole('listitem');
+  const everyone = page.getByRole('tabpanel', { name: 'Everyone' }).getByRole('row');
   await expect(everyone.filter({ hasText: name })).toBeVisible();
-  await expect(everyone.filter({ hasText: `${OPERATOR} person` })).toBeHidden();
+  await expect(page.getByRole('rowheader', { name: OPERATOR, exact: true })).toBeHidden();
   await restore.press('Enter');
   const restoring = page.getByRole('dialog', { name: `Restore ${name}’s access?` });
   await expectAccessible(page, 'Principals, asked before restoring access');

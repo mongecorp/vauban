@@ -188,6 +188,14 @@ describe('Principals', () => {
     );
   }
 
+  /** Opens the list `name`, as its tab does. */
+  async function listed(fixture: ComponentFixture<Principals>, name: string) {
+    Array.from(document.querySelectorAll<HTMLElement>('[role="tab"]'))
+      .find((tab) => tab.textContent?.trim().startsWith(name))!
+      .click();
+    await settled(fixture);
+  }
+
   /** Presses `pressed`, which asks first, then confirms with `action`. */
   async function confirmed(
     fixture: ComponentFixture<Principals>,
@@ -218,10 +226,65 @@ describe('Principals', () => {
     field.dispatchEvent(new Event('input'));
   }
 
+  /** The list on screen, by the name of its tab. */
+  function onScreen() {
+    return document.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.trim();
+  }
+
+  it('opens on everyone, and counts what waits in the other lists', async () => {
+    await served();
+    await opened();
+
+    const lists = Array.from(document.querySelectorAll('[role="tab"]'), ({ textContent }) =>
+      textContent?.trim(),
+    );
+    expect(onScreen()).toBe('Everyone');
+    expect(lists).toEqual(['Everyone', 'Invitations (1)', 'Sign-up (1)', 'Password resets (0)']);
+  });
+
+  it('keeps the list chosen on screen once it is read again', async () => {
+    await served();
+    const fixture = await opened();
+    await listed(fixture, 'Invitations');
+
+    await confirmed(fixture, WITHDRAW_SAM);
+    answer({ method: 'DELETE', url: SAM.withdraw.href }, null, NO_CONTENT);
+    await settled(fixture);
+    answer(INVITATIONS, { invitations: [], invite: INVITE });
+    await settled(fixture);
+
+    expect(onScreen()).toBe('Invitations (0)');
+  });
+
+  it('asks for the name of the person to invite only once inviting is pressed', async () => {
+    await served();
+    const fixture = await opened();
+    const before = document.getElementById('invitee');
+
+    control('Invite a person')!.click();
+    await settled(fixture);
+
+    expect(before).toBeNull();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Name of the person to invite',
+    );
+  });
+
+  it('closes the invitation form once the link is issued', async () => {
+    await served();
+    const fixture = await opened();
+
+    await invited(fixture);
+
+    expect(document.getElementById('invitee')).toBeNull();
+  });
+
   it('invites a person and shows the link that opens the invitation, once, to copy', async () => {
     await served();
     const fixture = await opened();
 
+    control('Invite a person')!.click();
+    await settled(fixture);
     type('Name of the person to invite', 'alex');
     control('Invite')!.click();
     await settled(fixture);
@@ -314,6 +377,8 @@ describe('Principals', () => {
 
   /** Invites alex and answers until the link is on screen. */
   async function invited(fixture: ComponentFixture<Principals>) {
+    control('Invite a person')!.click();
+    await settled(fixture);
     type('Name of the person to invite', 'alex');
     control('Invite')!.click();
     await settled(fixture);
@@ -466,6 +531,7 @@ describe('Principals', () => {
     const fixture = await opened({
       signUp: { isOpen: true, requests: [{ ...ROBIN, granted }, sam], switch: SWITCH },
     });
+    await listed(fixture, 'Sign-up');
     control('Approve robin')!.click();
     answer({ method: 'POST', url: ROBIN.approve.href }, null, NO_CONTENT);
     await settled(fixture);
@@ -481,6 +547,7 @@ describe('Principals', () => {
   it('says a name is approved with focus on the section heading when no request is left', async () => {
     await served();
     const fixture = await opened({ signUp: { isOpen: true, requests: [ROBIN], switch: SWITCH } });
+    await listed(fixture, 'Sign-up');
 
     control('Approve robin')!.click();
     answer({ method: 'POST', url: ROBIN.approve.href }, null, NO_CONTENT);
@@ -527,6 +594,7 @@ describe('Principals', () => {
   it.each([
     {
       gone: 'an invitation is withdrawn',
+      section: 'Invitations',
       reads: { invitations: invitations(SAM, LEE_INVITED) },
       asked: WITHDRAW_SAM,
       change: SAM.withdraw,
@@ -537,6 +605,7 @@ describe('Principals', () => {
     },
     {
       gone: 'a reset link is withdrawn',
+      section: 'Password resets',
       reads: { resets: resets(WAITING_RESET, LEE_RESET) },
       asked: WITHDRAW_RESET,
       change: WAITING_RESET.withdraw,
@@ -547,6 +616,7 @@ describe('Principals', () => {
     },
     {
       gone: 'a request is declined',
+      section: 'Sign-up',
       reads: { signUp: signUp(ROBIN, LEE_REQUESTING) },
       asked: DECLINE_ROBIN,
       change: ROBIN.decline,
@@ -557,9 +627,10 @@ describe('Principals', () => {
     },
   ])(
     'says that $gone, with focus on the next one',
-    async ({ reads, asked, change, read, left, next, said }) => {
+    async ({ section, reads, asked, change, read, left, next, said }) => {
       await served();
       const fixture = await opened(reads);
+      await listed(fixture, section);
 
       await confirmed(fixture, asked);
       answer(change, null, NO_CONTENT);
@@ -602,9 +673,10 @@ describe('Principals', () => {
     },
   ])(
     'moves focus to the $section heading once its last row is gone',
-    async ({ reads, asked, change, read, left, heading }) => {
+    async ({ section, reads, asked, change, read, left, heading }) => {
       await served();
       const fixture = await opened(reads);
+      await listed(fixture, section);
 
       await confirmed(fixture, asked);
       answer(change, null, NO_CONTENT);
@@ -808,12 +880,16 @@ describe('Principals', () => {
     await served();
     const fixture = await opened();
 
+    control('Invite a person')!.click();
+    await settled(fixture);
     type('Name of the person to invite', 'alex');
     control('Invite')!.click();
     await settled(fixture);
     answer({ method: 'POST', url: INVITE.href }, PROOF_REQUIRED, FORBIDDEN);
     await settled(fixture);
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('To invite alex.');
+    expect(Array.from(document.querySelectorAll('[role="dialog"]')).at(-1)?.textContent).toContain(
+      'To invite alex.',
+    );
     type('Code from your authenticator app (required)', '654321');
     control('Confirm')!.click();
     await settled(fixture);
@@ -951,7 +1027,7 @@ describe('Principals', () => {
 
     await ended(fixture);
 
-    expect(text(fixture)).toContain('jordan person · Access ended');
+    expect(text(fixture)).toContain('jordanperson · Access ended');
     expect(toasted()).toEqual(['success: jordan’s access has ended.']);
     expect(document.activeElement).toBe(control('Restore access for jordan…'));
   });

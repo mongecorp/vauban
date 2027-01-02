@@ -79,20 +79,20 @@
           - columnheader "Modified"
           - columnheader "In what you hold"
       - rowgroup:
-        - row "JOURNEYS-WAIVERS-<n> CVE-<n>-<n> journeys The advisory the waiver journeys waive, by its CVE. No severity stated No CVSS base score stated <moment> Not found":
-          - rowheader "JOURNEYS-WAIVERS-<n> CVE-<n>-<n> journeys":
+        - row "JOURNEYS-WAIVERS-<n> CVE-<n>-<n> · journeys The advisory the waiver journeys waive, by its CVE. No severity stated No CVSS base score stated <moment> Not found":
+          - rowheader "JOURNEYS-WAIVERS-<n> CVE-<n>-<n> · journeys":
             - link "JOURNEYS-WAIVERS-<n>":
               - /url: /affected/JOURNEYS-WAIVERS-<n>
-            - text: CVE-<n>-<n> journeys
+            - text: CVE-<n>-<n> · journeys
           - cell "The advisory the waiver journeys waive, by its CVE."
           - cell "No severity stated No CVSS base score stated"
           - cell "<moment>"
           - cell "Not found"
-        - row "JOURNEYS-ROBIN-<n> CVE-<n>-<n> journeys A flaw in journeys-robin-lib, the package the Robin journey pushes. No severity stated No CVSS base score stated <moment> Not found":
-          - rowheader "JOURNEYS-ROBIN-<n> CVE-<n>-<n> journeys":
+        - row "JOURNEYS-ROBIN-<n> CVE-<n>-<n> · journeys A flaw in journeys-robin-lib, the package the Robin journey pushes. No severity stated No CVSS base score stated <moment> Not found":
+          - rowheader "JOURNEYS-ROBIN-<n> CVE-<n>-<n> · journeys":
             - link "JOURNEYS-ROBIN-<n>":
               - /url: /affected/JOURNEYS-ROBIN-<n>
-            - text: CVE-<n>-<n> journeys
+            - text: CVE-<n>-<n> · journeys
           - cell "A flaw in journeys-robin-lib, the package the Robin journey pushes."
           - cell "No severity stated No CVSS base score stated"
           - cell "<moment>"

@@ -22,9 +22,9 @@ type ArtefactProvenanceView = components['schemas']['ArtefactProvenanceView'];
             inside a multi-arch image is not signed, and is not read.
           </p>
         } @else {
-          <ul class="flex flex-col ruled divide-y border-b">
+          <ul class="flex flex-col ruled item-list divide-y border-b">
             @for (attestation of provenance().attestations; track attestation.digest) {
-              <li class="flex flex-col gap-2 py-3 text-sm">
+              <li class="flex flex-col gap-2 text-sm">
                 <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1">
                   <dt class="text-muted-foreground" i18n>Built by</dt>
                   <dd class="break-all">

@@ -52,10 +52,10 @@ export interface Holding {
       <h2 id="held-in" class="section-title" i18n>
         {count, plural, =1 {In 1 repository} other {In {{ count }} repositories}}
       </h2>
-      <ul class="flex flex-col ruled divide-y border-b">
+      <ul class="flex flex-col ruled item-list divide-y border-b">
         @for (holding of holdings(); track holding.placement.repository) {
           @let placement = holding.placement;
-          <li class="flex flex-col gap-1 py-3 text-sm">
+          <li class="flex flex-col gap-1 text-sm">
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-medium">{{ placement.repository }}</span>
               @for (tag of placement.tags; track tag) {

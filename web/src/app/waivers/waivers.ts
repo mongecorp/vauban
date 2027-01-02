@@ -99,7 +99,7 @@ type WaiverView = components['schemas']['WaiverView'];
                 } @empty {
                   <tbody vbTableBody>
                     <tr>
-                      <td vbItemCell colspan="5" class="text-muted-foreground" i18n>
+                      <td vbCell colspan="5" class="text-muted-foreground" i18n>
                         No waiver is in force.
                       </td>
                     </tr>
@@ -147,7 +147,7 @@ type WaiverView = components['schemas']['WaiverView'];
                   @if (register.ended()) {
                     <tbody vbTableBody>
                       <tr>
-                        <td vbItemCell colspan="5" class="text-muted-foreground" i18n>
+                        <td vbCell colspan="5" class="text-muted-foreground" i18n>
                           No waiver has ended.
                         </td>
                       </tr>

@@ -11,9 +11,9 @@ type PolicyRuleView = components['schemas']['PolicyRuleView'];
   imports: [DatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ol class="ruled divide-y border-b">
+    <ol class="ruled item-list divide-y border-b">
       @for (rule of rules(); track rule.id) {
-        <li class="flex items-start gap-3 py-3 text-sm">
+        <li class="flex items-start gap-3 text-sm">
           <span
             class="column-title border-input grid size-6.5 shrink-0 place-items-center rounded-full border"
             aria-hidden="true"

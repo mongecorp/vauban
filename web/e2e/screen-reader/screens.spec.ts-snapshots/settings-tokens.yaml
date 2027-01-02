@@ -128,8 +128,16 @@
       - listitem: "journeys/robin : read write"
       - listitem: "journeys/waivers : read"
     - status
+  - heading "Your tokens" [level=2]
   - region "Your tokens":
-    - heading "Your tokens" [level=2]
-    - list:
-      - listitem: No token yet.
+    - table:
+      - rowgroup:
+        - row "Token Reaches Expires Actions":
+          - columnheader "Token"
+          - columnheader "Reaches"
+          - columnheader "Expires"
+          - columnheader "Actions"
+      - rowgroup:
+        - row "No token yet.":
+          - cell "No token yet."
 - region "Notifications alt+T"

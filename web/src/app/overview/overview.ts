@@ -32,19 +32,14 @@ import { Page } from '@shared/page';
             aria-labelledby="health"
             class="relative z-1 text-sm"
             [class]="
-              today.isBreaching() ? 'ruled divide-y border-b' : 'flex flex-col gap-2 xl:max-w-[42%]'
+              today.isBreaching()
+                ? 'ruled item-list divide-y border-b'
+                : 'flex flex-col gap-2 xl:max-w-[42%]'
             "
           >
             @for (signal of today.signals(); track signal.sentence) {
-              <li
-                class="flex items-start gap-3"
-                [class.py-3]="today.isBreaching()"
-                [class.font-semibold]="signal.isBreaching"
-              >
-                <vb-sign
-                  class="mt-0.5"
-                  [name]="signal.isBreaching ? 'signAttention' : 'signCheck'"
-                />
+              <li class="flex items-center gap-3" [class.font-semibold]="signal.isBreaching">
+                <vb-sign [name]="signal.isBreaching ? 'signAttention' : 'signCheck'" />
                 <span class="flex-1">{{ signal.sentence }}</span>
                 @if (signal.resolution; as resolution) {
                   <a
@@ -68,9 +63,9 @@ import { Page } from '@shared/page';
         <section aria-labelledby="since-yesterday" class="flex flex-col gap-3">
           <h2 id="since-yesterday" class="section-title" i18n>Since yesterday</h2>
           @if (changes.length) {
-            <ul class="flex flex-col ruled divide-y border-b text-sm">
+            <ul class="flex flex-col ruled item-list divide-y border-b text-sm">
               @for (change of changes; track change.sentence) {
-                <li class="flex items-center gap-3 py-4">
+                <li class="flex items-center gap-3">
                   <vb-sign [name]="change.sign" />
                   <span class="flex-1 font-semibold">{{ change.sentence }}</span>
                   <a
