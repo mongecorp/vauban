@@ -47,15 +47,19 @@ test('the page of a multi-arch image lists its images, and the one a remote has 
     listed.getByRole('listitem').filter({ hasText: 'linux/amd64' }),
     listed.getByRole('listitem').filter({ hasText: 'linux/arm64' }),
   ];
-  await expect(amd64).toContainText(`Held in ${MIRROR} and ${ORIGIN}`);
-  await expect(arm64).toContainText(`Held in ${ORIGIN}`);
+  await expect(amd64).toContainText(`Held locally in ${MIRROR} and ${ORIGIN}`);
+  await expect(arm64).toContainText(`Held locally in ${ORIGIN}`);
   await expect(arm64).toContainText(
-    `Not held in ${MIRROR} yet: it is downloaded when it is first pulled`,
+    `Not held locally in ${MIRROR} yet: it is downloaded from ${VAUBAN.replace(/^https:\/\//, '')}/${ORIGIN} when it is first pulled`,
   );
   await expect(page.getByRole('list', { name: 'Composition' })).toHaveText(
     'Each image it lists has its own composition.',
   );
   await expect(page.getByText('Each image it lists is judged on its own.')).toHaveCount(2);
+  const findings = page.getByRole('tabpanel', { name: /^Findings/ });
+  await expect(findings.getByRole('link', { name: 'linux/amd64' })).toBeVisible();
+  await expect(findings.getByRole('link', { name: 'linux/arm64' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Composition' })).toHaveCount(0);
   await expect(page.getByText('Not evaluated')).toHaveCount(0);
   await expectAccessible(page, 'Artefact, a multi-arch image');
 

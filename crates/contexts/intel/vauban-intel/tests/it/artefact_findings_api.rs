@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
@@ -16,7 +17,9 @@ use vauban_intel::contract::{
     PublishedFinding, Scoring,
 };
 use vauban_intel::infrastructure::http::{ArtefactFindingsApi, artefact_findings_router};
-use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
+use vauban_registry::contract::{
+    ArtefactPlacements, ImagesOfIndexes, ListedImage, ListedPlatform, Placement, PlacementsError,
+};
 use vauban_storage::contract::Digest;
 
 const SESSION: &str = "vauban_session=a-live-session";
@@ -66,6 +69,19 @@ impl ArtefactPlacements for Readable {
     }
 }
 
+/// The images every index lists, as the test says.
+struct Lists(Vec<ListedImage>);
+
+impl ImagesOfIndexes for Lists {
+    async fn images_of(
+        &self,
+        _: &Caller,
+        _: &Digest,
+    ) -> Result<Option<Vec<ListedImage>>, PlacementsError> {
+        Ok(Some(self.0.clone()))
+    }
+}
+
 /// The findings kept for every artefact, as the test says.
 struct Kept(Vec<PublishedFinding>);
 
@@ -77,7 +93,7 @@ impl ArtefactFindings for Kept {
         &self,
         _: &[String],
     ) -> Result<std::collections::HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
-        unreachable!("a page of artefacts is not judged here")
+        unreachable!("no index is read here")
     }
 
     async fn matching_of(
@@ -165,11 +181,16 @@ async fn get_about(
 ) -> (StatusCode, Value) {
     let router = artefact_findings_router(ArtefactFindingsApi::new(
         Readable(readable),
+        Lists(Vec::new()),
         Kept(kept),
         Compared(comparison),
         About(about),
         Session,
     ));
+    answered(router, digest).await
+}
+
+async fn answered(router: Router, digest: &str) -> (StatusCode, Value) {
     let request = Request::get(format!("/api/artefacts/{digest}/findings"))
         .header(header::COOKIE, SESSION)
         .body(Body::empty())
@@ -365,6 +386,125 @@ async fn says_how_many_components_were_not_compared_beside_the_findings() {
         (
             StatusCode::OK,
             json!({ "comparison": { "components": 101, "uncompared": 40, "uncomparedSystems": ["Go"] }, "findings": [] })
+        )
+    );
+}
+
+const AMD64: &str = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+const ARM64: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
+
+/// Only the amd64 image has findings and components recorded; an image nothing holds is asked
+/// nothing about.
+struct OfAmd64;
+
+impl ArtefactFindings for OfAmd64 {
+    async fn of(&self, _: &str) -> Result<Vec<PublishedFinding>, FindingsUnavailable> {
+        Ok(Vec::new())
+    }
+
+    async fn of_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
+        assert_eq!(digests, [AMD64]);
+        let found = PublishedFinding {
+            advisory: "ALPINE-CVE-2023-42363".to_owned(),
+            ..finding(Some("HIGH"), Some("7.8.2"))
+        };
+        Ok(HashMap::from([(AMD64.to_owned(), vec![found])]))
+    }
+
+    async fn matching_of(
+        &self,
+        _: &str,
+    ) -> Result<vauban_intel::contract::Matching, FindingsUnavailable> {
+        unreachable!("nothing is matched here")
+    }
+
+    async fn matching_among(
+        &self,
+        _: &[String],
+    ) -> Result<HashMap<String, vauban_intel::contract::Matching>, FindingsUnavailable> {
+        unreachable!("nothing is matched here")
+    }
+}
+
+impl ComparedComponents for OfAmd64 {
+    async fn comparison(&self, digest: &str) -> Result<Option<Comparison>, FindingsUnavailable> {
+        assert_ne!(digest, ARM64);
+        Ok((digest == AMD64).then(|| Comparison {
+            components: 16,
+            uncompared: 0,
+            uncompared_systems: Vec::new(),
+        }))
+    }
+}
+
+#[tokio::test]
+async fn answers_the_findings_of_each_image_a_multi_arch_image_lists_that_the_caller_may_read() {
+    let index = Placement {
+        media_type: "application/vnd.oci.image.index.v1+json".to_owned(),
+        ..placement("dockerhub/library/alpine")
+    };
+    let listed = |digest: &str, architecture: &str, variant: Option<&str>, is_held| ListedImage {
+        digest: digest.parse().expect("a digest"),
+        platform: Some(ListedPlatform {
+            os: "linux".to_owned(),
+            architecture: architecture.to_owned(),
+            variant: variant.map(str::to_owned),
+        }),
+        is_held,
+    };
+    let router = artefact_findings_router(ArtefactFindingsApi::new(
+        Readable(vec![index]),
+        Lists(vec![
+            listed(AMD64, "amd64", None, true),
+            listed(ARM64, "arm64", Some("v8"), false),
+        ]),
+        OfAmd64,
+        OfAmd64,
+        About(vec![("ALPINE-CVE-2023-42363", "CVE-2023-42363")]),
+        Session,
+    ));
+
+    let answer = answered(router, DIGEST).await;
+
+    assert_eq!(
+        answer,
+        (
+            StatusCode::OK,
+            json!({
+                "findings": [],
+                "images": [
+                    {
+                        "digest": AMD64,
+                        "platform": "linux/amd64",
+                        "isHeld": true,
+                        "comparison": { "components": 16, "uncompared": 0, "uncomparedSystems": [] },
+                        "findings": [{
+                            "advisory": "ALPINE-CVE-2023-42363",
+                            "feed": "GHSA",
+                            "cve": "CVE-2023-42363",
+                            "isFeedSynced": true,
+                            "component": "pkg:npm/rxjs@7.8.1",
+                            "path": "app/node_modules/rxjs/package.json",
+                            "severity": "HIGH",
+                            "fixedVersion": "7.8.2",
+                            "isVersionCompared": true,
+                        }],
+                        "links": {
+                            "self": { "method": "GET", "href": format!("/api/artefacts/{AMD64}") },
+                        },
+                    },
+                    {
+                        "digest": ARM64,
+                        "platform": "linux/arm64/v8",
+                        "isHeld": false,
+                        "findings": [],
+                        "links": {},
+                    },
+                ],
+            })
         )
     );
 }

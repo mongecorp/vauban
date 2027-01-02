@@ -15,6 +15,7 @@ import {
 } from '@shared/signs';
 import { unevaluableBecause, verdictChip, verdictSaid } from '../verdicts';
 import { isPartlyUncompared, uncomparedBesideVerdict } from '../comparison';
+import { withoutHttps } from '@shared/upstream';
 
 type ArtefactPlacementView = components['schemas']['ArtefactPlacementView'];
 type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
@@ -28,7 +29,7 @@ export interface Holding {
   readonly isNothingToJudge: boolean;
 }
 
-/** Each repository holding it, its tags, when pushed, and its verdict with why, on one row each. */
+/** Each repository holding it, its tags, when it came there, and its verdict with why, on one row each. */
 @Component({
   selector: 'vb-artefact-repositories',
   imports: [NgIcon, RouterLink],
@@ -77,10 +78,21 @@ export interface Holding {
                   {{ nothingToJudge.said }}
                 </span>
               }
-              <span class="text-muted-foreground ml-auto font-mono text-xs" i18n>
-                pushed {{ moment(placement.pushedAt) }}
-              </span>
+              @if (placement.upstream) {
+                <span class="text-muted-foreground ml-auto font-mono text-xs" i18n>
+                  downloaded {{ moment(placement.pushedAt) }}
+                </span>
+              } @else {
+                <span class="text-muted-foreground ml-auto font-mono text-xs" i18n>
+                  pushed {{ moment(placement.pushedAt) }}
+                </span>
+              }
             </div>
+            @if (placement.upstream; as upstream) {
+              <p class="pl-5 wrap-anywhere" i18n>
+                A local copy, downloaded from {{ withoutHttps(upstream) }}.
+              </p>
+            }
             @if (holding.verdict; as verdict) {
               <div class="flex flex-col gap-1 pl-5">
                 @if (verdict.refusal; as refusal) {
@@ -145,16 +157,8 @@ export interface Holding {
                   </p>
                 } @else {
                   <p class="text-muted-foreground text-xs" i18n>
-                    As of
-                    <a
-                      class="underline"
-                      [routerLink]="['/advisories', verdict.asOf.advisorySet]"
-                      [attr.aria-label]="
-                        judgedAgainst(verdict.asOf.advisorySet, holding.placement.repository)
-                      "
-                      >advisory set {{ verdict.asOf.advisorySet }}</a
-                    >, policy version {{ verdict.asOf.policyVersion }}, waiver set
-                    {{ verdict.asOf.waiverSet }}.
+                    As of advisory set {{ verdict.asOf.advisorySet }}, policy version
+                    {{ verdict.asOf.policyVersion }}, waiver set {{ verdict.asOf.waiverSet }}.
                   </p>
                   @if (isPartlyUncompared(verdict.comparison)) {
                     <p class="text-muted-foreground text-xs">
@@ -196,6 +200,7 @@ export interface Holding {
   `,
 })
 export class ArtefactRepositories {
+  protected readonly withoutHttps = withoutHttps;
   protected readonly isPartlyUncompared = isPartlyUncompared;
   protected readonly uncomparedBesideVerdict = uncomparedBesideVerdict;
 
@@ -205,10 +210,6 @@ export class ArtefactRepositories {
 
   protected short(digest: string): string {
     return digest.slice(0, 'sha256:'.length + 12);
-  }
-
-  protected judgedAgainst(advisorySet: number, repository: string): string {
-    return $localize`advisory set ${advisorySet}:advisorySet:, which the verdict in ${repository}:repository: was judged against`;
   }
 
   protected chip(verdict: RepositoryVerdictView): string {

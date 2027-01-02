@@ -64,7 +64,10 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
         @if (explanation(); as explained) {
           <p class="text-muted-foreground">{{ explained }}</p>
         } @else {
-          <p class="text-muted-foreground" i18n>Nowhere you may promote into.</p>
+          <p class="text-muted-foreground" i18n>
+            Nowhere you may promote into. A promotion goes into a repository declared immutable, on
+            which you have the right to promote.
+          </p>
         }
       }
     </div>

@@ -183,7 +183,7 @@ test('an artefact held where nothing may be promoted into says so', async ({ pag
   ]);
   await page.goto(`/artefacts/${digest}`);
 
-  await expect(page.getByText('Nowhere you may promote into.')).toBeVisible();
+  await expect(page.getByText('Nowhere you may promote into. A promotion goes into')).toBeVisible();
   await expectAccessible(page, 'Artefact, nowhere to promote');
 });
 
