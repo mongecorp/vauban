@@ -220,6 +220,10 @@ fn unavailable(failed: &MavenDownloadsUnavailable) -> Response {
             tracing::warn!(%failed, "the Maven files failed a download");
             undecided("The upstream limits requests; retry later", *retry_after)
         }
+        MavenDownloadsUnavailable::PastQuota => {
+            tracing::warn!(%failed, "the Maven files failed a download");
+            plain(StatusCode::FORBIDDEN, &failed.to_string())
+        }
         MavenDownloadsUnavailable::Unavailable(_) => {
             tracing::error!(%failed, "the Maven files failed a download");
             plain(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable")

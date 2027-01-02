@@ -143,6 +143,7 @@ where
         };
         match self.versions.hold(&held).await {
             Ok(()) | Err(PackageVersionsError::VersionTaken) => Ok(()),
+            Err(PackageVersionsError::QuotaExceeded) => Err(PackageReadingUnavailable::PastQuota),
             Err(error) => Err(unavailable(error)),
         }
     }

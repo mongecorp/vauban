@@ -499,3 +499,14 @@ async fn answers_unavailable_while_the_versions_cannot_be_read() {
 
     assert_eq!(download.status, StatusCode::SERVICE_UNAVAILABLE);
 }
+
+#[tokio::test]
+async fn refuses_for_good_with_the_reason_past_the_repository_s_quota() {
+    let download = get(Holding::PastQuota, "app-1.0.jar").await;
+
+    assert_eq!(
+        (download.status, download.header(header::RETRY_AFTER)),
+        (StatusCode::FORBIDDEN, None)
+    );
+    assert!(download.text().contains("quota"), "{}", download.text());
+}

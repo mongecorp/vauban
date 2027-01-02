@@ -151,6 +151,7 @@ fn crates_unavailable(failed: PackageReadingUnavailable) -> CratesUnavailable {
         PackageReadingUnavailable::UpstreamTooLarge(upstream) => {
             CratesUnavailable::UpstreamFailed(Box::new(upstream))
         }
+        PackageReadingUnavailable::PastQuota => CratesUnavailable::PastQuota,
         PackageReadingUnavailable::Unavailable(error) => CratesUnavailable::Unavailable(error),
     }
 }

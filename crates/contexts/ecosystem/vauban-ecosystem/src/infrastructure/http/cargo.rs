@@ -18,6 +18,7 @@ use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
 use vauban_public_origin::PublicOrigin;
 
 use super::cargo_download::{answered, undecided};
+use super::maven::plain;
 use crate::application::addressed_cargo;
 use crate::application::port::{
     CargoCrates, CargoIndex, CargoRepositories, CargoRepositoriesUnavailable, CargoRepository,
@@ -171,6 +172,10 @@ fn crates_failed(failed: &CratesUnavailable) -> Response {
         CratesUnavailable::UpstreamLimited { retry_after } => {
             tracing::warn!(%failed, "a Cargo request failed");
             undecided("The upstream limits requests; retry later", *retry_after)
+        }
+        CratesUnavailable::PastQuota => {
+            tracing::warn!(%failed, "a Cargo request failed");
+            plain(StatusCode::FORBIDDEN, &failed.to_string())
         }
         CratesUnavailable::Unavailable(_) => {
             tracing::error!(%failed, "a Cargo request failed");

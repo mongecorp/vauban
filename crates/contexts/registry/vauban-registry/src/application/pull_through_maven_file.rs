@@ -243,6 +243,10 @@ pub enum MavenPullThroughFailed {
     NoMetadata,
     #[error("the upstream took longer than its metadata may")]
     TimedOut,
+    #[error(
+        "the repository has no room left within its quota for what it would hold of its upstream"
+    )]
+    PastQuota,
     #[error("what the remote keeps cannot be read or written: {0}")]
     Kept(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -300,6 +304,7 @@ pub async fn pull_through(
     };
     match files.hold(&held).await {
         Ok(()) | Err(MavenFilesError::Taken) => Ok(PulledFile::Held),
+        Err(MavenFilesError::QuotaExceeded) => Err(MavenPullThroughFailed::PastQuota),
         Err(other) => Err(kept(other)),
     }
 }

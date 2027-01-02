@@ -17,7 +17,7 @@ use time::macros::datetime;
 use crate::oci::Registry;
 use vauban_policy_contract::{Enforcement, PullDecision, PulledArtefact};
 use vauban_registry::application::{
-    DeprecationRefused, Downloaded, PublishRefused, TaggingRefused,
+    DeprecationRefused, Downloaded, PackageReadingUnavailable, PublishRefused, TaggingRefused,
 };
 use vauban_registry::contract::UPSTREAM_PACKUMENT_STALE;
 use vauban_registry::domain::{ListedVersion, PublishedVersion};
@@ -186,6 +186,23 @@ pub(crate) async fn an_upstream() -> Upstream {
 pub(crate) async fn mirroring(upstream: &Upstream) -> Registry {
     let name = format!("npmjs/{}", uuid::Uuid::now_v7().simple());
     Registry::declaring_all(&[format!("{name}={};ecosystem=npm", upstream.origin)]).await
+}
+
+#[tokio::test]
+async fn refuses_for_good_a_version_that_would_take_the_remote_past_its_quota() {
+    let upstream = an_upstream().await;
+    let name = format!("npmjs/{}", uuid::Uuid::now_v7().simple());
+    let declaration = format!("{name}={};ecosystem=npm;quota=4", upstream.origin);
+    let registry = Registry::declaring_all(&[declaration]).await;
+
+    let downloaded = registry
+        .download(None, "left-pad", "1.0.0", Unenforced)
+        .await;
+
+    assert!(matches!(
+        downloaded,
+        Err(PackageReadingUnavailable::PastQuota)
+    ));
 }
 
 #[tokio::test]

@@ -50,6 +50,10 @@ pub enum PullThroughFailed {
     Upstream(#[from] PackageUpstreamError),
     #[error(transparent)]
     Integrity(#[from] IntegrityRefused),
+    #[error(
+        "the repository has no room left within its quota for what it would hold of its upstream"
+    )]
+    PastQuota,
     #[error("what the remote keeps cannot be read or written: {0}")]
     Kept(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -154,6 +158,7 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
         };
         match versions.hold(&held).await {
             Ok(()) | Err(PackageVersionsError::VersionTaken) => Ok(PulledThrough::Held),
+            Err(PackageVersionsError::QuotaExceeded) => Err(PullThroughFailed::PastQuota),
             Err(other) => Err(kept(other)),
         }
     }

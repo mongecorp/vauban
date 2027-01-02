@@ -360,8 +360,10 @@ where
             LARGEST_MAVEN_FILE,
         )
         .await;
-        let is_reached =
-            !matches!(&pulled, Err(failed) if !matches!(failed, MavenPullThroughFailed::Kept(_)));
+        let is_reached = matches!(
+            &pulled,
+            Ok(_) | Err(MavenPullThroughFailed::Kept(_) | MavenPullThroughFailed::PastQuota)
+        );
         record(&self.repositories, repository, is_reached).await;
         if pulled.map_err(pull_failed)? == PulledFile::NotUpstream {
             return Ok(None);
@@ -501,6 +503,7 @@ where
 fn pull_failed(failed: MavenPullThroughFailed) -> PackageReadingUnavailable {
     match failed {
         MavenPullThroughFailed::Kept(error) => PackageReadingUnavailable::Unavailable(error),
+        MavenPullThroughFailed::PastQuota => PackageReadingUnavailable::PastQuota,
         MavenPullThroughFailed::Upstream(MavenUpstreamError::Limited { retry_after }) => {
             PackageReadingUnavailable::UpstreamLimited { retry_after }
         }
