@@ -17,15 +17,20 @@ const CHUNK_BYTES: u64 = 64 * 1024;
 
 pub struct CompressedJson(Vec<u8>);
 
-/// A compressed document its client is reading, and its share of the memory budget.
-struct Sending {
-    document: Vec<u8>,
+/// A compressed document in its share of the memory budget, given back once the last client it
+/// answers has read it.
+#[derive(Clone)]
+pub struct HeldJson(Bytes);
+
+/// Bytes, and the share of the memory budget they take.
+struct Held<B> {
+    bytes: B,
     _share: Share,
 }
 
-impl AsRef<[u8]> for Sending {
+impl<B: AsRef<[u8]>> AsRef<[u8]> for Held<B> {
     fn as_ref(&self) -> &[u8] {
-        &self.document
+        self.bytes.as_ref()
     }
 }
 
@@ -43,18 +48,27 @@ impl CompressedJson {
         Ok(Self(document))
     }
 
-    /// The document, encoded as the client that sent `asked` accepts it, holding its share of
-    /// `memory` until the client has read it.
+    pub async fn held_within(self, memory: &MemoryBudget) -> Result<HeldJson, ShareRefused> {
+        let share = memory.share(self.0.len()).await?;
+        Ok(HeldJson(Bytes::from_owner(Held {
+            bytes: self.0,
+            _share: share,
+        })))
+    }
+}
+
+impl HeldJson {
+    /// The document, encoded as the client that sent `asked` accepts it, sending it within a share
+    /// of `memory`.
     pub async fn answering(
         self,
         asked: &HeaderMap,
         memory: &MemoryBudget,
     ) -> Result<Response, ShareRefused> {
-        let share = memory.share(self.0.len() + CHUNK_BYTES as usize).await?;
         let length = [(header::CONTENT_LENGTH, self.length())];
-        let sending = Bytes::from_owner(Sending {
-            document: self.0,
-            _share: share,
+        let sending = Bytes::from_owner(Held {
+            bytes: self.0,
+            _share: memory.share(CHUNK_BYTES as usize).await?,
         });
         if accepts_gzip(asked) {
             let encoding = [(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"))];

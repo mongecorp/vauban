@@ -28,6 +28,10 @@ spec:
         app.kubernetes.io/component: serve
     spec:
       {{- include "vauban.podDefaults" . | nindent 6 }}
+      {{- with .Values.serve.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       terminationGracePeriodSeconds: {{ add .Values.serve.terminationGracePeriodSeconds (.Values.stopDelaySeconds | int64) }}
       containers:
         - name: serve

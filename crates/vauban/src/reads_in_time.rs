@@ -23,13 +23,16 @@ async fn in_time(request: Request, next: Next) -> Response {
         return next.run(request).await;
     }
     let path = request.uri().path().to_owned();
-    timeout(LONGEST, next.run(request))
-        .await
-        .unwrap_or_else(|_| {
-            tracing::warn!(
-                path,
-                "a read was refused: its answer took too long to start"
-            );
-            StatusCode::SERVICE_UNAVAILABLE.into_response()
-        })
+    answered_in_time(&path, next.run(request)).await
+}
+
+/// `answer`, to a read of `path`, or a refusal once it took too long to start.
+pub async fn answered_in_time(path: &str, answer: impl Future<Output = Response>) -> Response {
+    timeout(LONGEST, answer).await.unwrap_or_else(|_| {
+        tracing::warn!(
+            path,
+            "a read was refused: its answer took too long to start"
+        );
+        StatusCode::SERVICE_UNAVAILABLE.into_response()
+    })
 }

@@ -22,6 +22,7 @@ import { PasskeyEnrolment } from './components/passkey-enrolment';
 import { TotpEnrolment } from './components/totp-enrolment';
 import { OwnFactors } from './own-factors.service';
 import { Page } from '@shared/page';
+import { InFlight, Sending } from '@shared/sending';
 
 type Affordance = components['schemas']['Affordance'];
 
@@ -38,6 +39,7 @@ type Affordance = components['schemas']['Affordance'];
     PasskeyEnrolment,
     RecoveryCodes,
     TotpEnrolment,
+    Sending,
   ],
   providers: [FreshProof, OwnFactors, provideIcons({ signCheck })],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -136,6 +138,7 @@ type Affordance = components['schemas']['Affordance'];
               variant="outline"
               size="sm"
               type="button"
+              [vbSending]="inFlight.has('issue')"
               (click)="isAskingToIssue.set(true)"
               i18n
             >
@@ -174,6 +177,7 @@ export class SecondFactors implements OnInit {
 
   private readonly toasts = inject(Toasts);
   protected readonly isAskingToIssue = signal(false);
+  protected readonly inFlight = new InFlight();
 
   constructor() {
     afterRenderEffect(() => {
@@ -189,8 +193,8 @@ export class SecondFactors implements OnInit {
 
   protected async issue(offered: Affordance) {
     this.isAskingToIssue.set(false);
-    const issued = await this.own.issueRecoveryCodes(offered);
-    if ('problem' in issued) {
+    const issued = await this.inFlight.once('issue', () => this.own.issueRecoveryCodes(offered));
+    if (issued && 'problem' in issued) {
       this.toasts.refuse(
         $localize`:@@recovery-codes.not-issued:Could not issue new recovery codes.`,
         issued.problem,

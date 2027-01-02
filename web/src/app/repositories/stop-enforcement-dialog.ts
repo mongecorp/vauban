@@ -3,13 +3,14 @@ import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { FitsTheWindow, StaysInView } from '@shared/dialog-fit';
+import { Sending } from '@shared/sending';
 
 type Problem = components['schemas']['Problem'];
 
 /** Asks before a repository stops enforcing policy. */
 @Component({
   selector: 'vb-stop-enforcement-dialog',
-  imports: [FitsTheWindow, StaysInView, HlmButtonImports, HlmDialogImports],
+  imports: [FitsTheWindow, StaysInView, HlmButtonImports, HlmDialogImports, Sending],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="isAsking() ? 'open' : 'closed'" (closed)="cancelled.emit()">
@@ -29,7 +30,14 @@ type Problem = components['schemas']['Problem'];
               <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>
                 Cancel
               </button>
-              <button hlmBtn variant="destructive" type="button" (click)="confirmed.emit()" i18n>
+              <button
+                hlmBtn
+                variant="destructive"
+                type="button"
+                [vbSending]="isStopping()"
+                (click)="confirmed.emit()"
+                i18n
+              >
                 Stop enforcing
               </button>
             </hlm-dialog-footer>
@@ -43,6 +51,8 @@ export class StopEnforcementDialog {
   readonly repository = input.required<string>();
   readonly isAsking = input(false);
   readonly refusal = input<Problem | undefined>();
+  /** Whether the switch is on its way. */
+  readonly isStopping = input(false);
 
   readonly confirmed = output();
   readonly cancelled = output();

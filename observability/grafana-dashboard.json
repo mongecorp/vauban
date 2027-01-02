@@ -558,7 +558,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(vauban_requests_failed_total{job=\"$job\", status!=\"502\"}[5m])) / sum(rate(vauban_requests_answered_total{job=\"$job\"}[5m]))",
+          "expr": "sum(rate(vauban_requests_failed_total{job=\"$job\", status!=\"502\"}[5m])) / (sum(rate(vauban_requests_answered_total{job=\"$job\"}[5m])) > 0) or 0 * sum(rate(vauban_requests_answered_total{job=\"$job\"}[5m]))",
           "instant": true,
           "range": false,
           "legendFormat": "__auto"
@@ -1100,7 +1100,7 @@
       "id": 15,
       "type": "stat",
       "title": "Read cache",
-      "description": "Repeated failures disable the read cache until serve restarts. A full cache is a healthy one.",
+      "description": "Repeated failures disable the read cache until serve restarts. Not used: nothing was read through it since serve started, as when none is configured. A full cache is a healthy one.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1118,7 +1118,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max(vauban_read_cache_disabled{job=\"$job\"})",
+          "expr": "max(vauban_read_cache_disabled{job=\"$job\"}) + 2 * ((sum(vauban_read_cache_hits_total{job=\"$job\"}) + sum(vauban_read_cache_misses_total{job=\"$job\"}) + sum(vauban_read_cache_bypasses_total{job=\"$job\"}) + sum(vauban_read_cache_size_bytes{job=\"$job\"})) == bool 0)",
           "instant": true,
           "range": false,
           "legendFormat": "__auto"
@@ -1154,6 +1154,11 @@
                 "1": {
                   "text": "disabled",
                   "index": 1
+                },
+                "2": {
+                  "text": "not used",
+                  "color": "text",
+                  "index": 2
                 }
               }
             }
@@ -1182,7 +1187,7 @@
       "id": 16,
       "type": "stat",
       "title": "Cache bypassed",
-      "description": "The share of reads a cache error sent around it, over 30 minutes: VaubanReadCacheBypassing.",
+      "description": "The share of reads a cache error sent around it, over 30 minutes: VaubanReadCacheBypassing. Not used: nothing was read through it, as when none is configured and every read goes to the store.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1200,7 +1205,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m])) / (sum(rate(vauban_read_cache_hits_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_misses_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m])))",
+          "expr": "sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m])) / ((sum(rate(vauban_read_cache_hits_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_misses_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m]))) > 0) or 0 * sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m])) - 1",
           "instant": true,
           "range": false,
           "legendFormat": "__auto"
@@ -1225,7 +1230,18 @@
               }
             ]
           },
-          "mappings": [],
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "not used",
+                  "color": "text",
+                  "index": 0
+                }
+              }
+            }
+          ],
           "noValue": "no data",
           "decimals": 1
         },
@@ -1510,7 +1526,7 @@
       "id": 20,
       "type": "timeseries",
       "title": "Failures",
-      "description": "Requests serve failed to answer, by protocol and status; 502 is an upstream's failure. Empty is what you want.",
+      "description": "Requests serve failed to answer, by protocol and status; 502 is an upstream's failure. 0 is what you want; a gap is metrics missing.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1528,7 +1544,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (protocol, status) (rate(vauban_requests_failed_total{job=\"$job\"}[$__rate_interval])) > 0",
+          "expr": "sum by (protocol, status) (rate(vauban_requests_failed_total{job=\"$job\"}[$__rate_interval]))",
           "legendFormat": "{{protocol}} {{status}}",
           "range": true,
           "instant": false
@@ -1549,7 +1565,7 @@
             "mode": "palette-classic"
           },
           "min": 0,
-          "noValue": "none failed"
+          "noValue": "no data"
         },
         "overrides": []
       },
@@ -1561,7 +1577,9 @@
           "calcs": [
             "mean",
             "max"
-          ]
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1573,7 +1591,7 @@
       "id": 21,
       "type": "timeseries",
       "title": "Share of requests failing",
-      "description": "Without 502. VaubanServeFailing pages when a tenth keeps failing, the dashed line.",
+      "description": "Without 502, and 0 when nothing is asked; a gap is metrics missing. VaubanServeFailing pages when a tenth keeps failing, the dashed line.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1591,7 +1609,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (protocol) (rate(vauban_requests_failed_total{job=\"$job\", status!=\"502\"}[$__rate_interval])) / sum by (protocol) (rate(vauban_requests_answered_total{job=\"$job\"}[$__rate_interval]))",
+          "expr": "sum by (protocol) (rate(vauban_requests_failed_total{job=\"$job\", status!=\"502\"}[$__rate_interval])) / (sum by (protocol) (rate(vauban_requests_answered_total{job=\"$job\"}[$__rate_interval])) > 0) or 0 * sum by (protocol) (rate(vauban_requests_answered_total{job=\"$job\"}[$__rate_interval]))",
           "legendFormat": "{{protocol}}",
           "range": true,
           "instant": false
@@ -1994,7 +2012,7 @@
       "gridPos": {
         "x": 0,
         "y": 42,
-        "w": 12,
+        "w": 8,
         "h": 9
       },
       "targets": [
@@ -2115,9 +2133,9 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 12,
+        "x": 8,
         "y": 42,
-        "w": 12,
+        "w": 8,
         "h": 9
       },
       "targets": [
@@ -2211,6 +2229,69 @@
             ]
           }
         ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 66,
+      "type": "timeseries",
+      "title": "Requests not answered yet",
+      "description": "Requests being handled by each serve, or waiting to be. It handles 1024 at once, half of them npm documents at most; the others wait, and are refused after 30 seconds, an npm document after 80.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 42,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (pod) (vauban_requests_unanswered{job=\"$job\"})",
+          "legendFormat": "{{pod}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
       },
       "options": {
         "legend": {
@@ -4365,7 +4446,7 @@
           "id": 58,
           "type": "timeseries",
           "title": "Requests failed",
-          "description": "Requests the store failed, refused or never answered.",
+          "description": "Requests the store failed, refused or never answered. 0 is what you want; a gap is metrics missing.",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
@@ -4383,7 +4464,7 @@
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum by (operation) (rate(vauban_store_requests_failed_total{job=\"$job\"}[$__rate_interval])) > 0",
+              "expr": "sum by (operation) (rate(vauban_store_requests_failed_total{job=\"$job\"}[$__rate_interval]))",
               "legendFormat": "{{operation}}",
               "range": true,
               "instant": false
@@ -4404,7 +4485,7 @@
                 "mode": "palette-classic"
               },
               "min": 0,
-              "noValue": "none failed"
+              "noValue": "no data"
             },
             "overrides": [
               {

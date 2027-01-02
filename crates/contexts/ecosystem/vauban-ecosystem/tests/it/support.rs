@@ -174,6 +174,8 @@ pub struct Packages {
     /// How many reads of a package's versions are under way, and the most there were.
     reading: Arc<AtomicUsize>,
     pub most_reading: Arc<AtomicUsize>,
+    /// How many reads of a package's versions there were.
+    pub reads: Arc<AtomicUsize>,
 }
 
 /// A package whose upstream never answers.
@@ -188,6 +190,7 @@ impl Packages {
             deprecations: Arc::default(),
             reading: Arc::default(),
             most_reading: Arc::default(),
+            reads: Arc::default(),
         }
     }
 
@@ -293,6 +296,7 @@ impl NpmPackages for Packages {
         }
         let reading = self.reading.fetch_add(1, Ordering::SeqCst) + 1;
         self.most_reading.fetch_max(reading, Ordering::SeqCst);
+        self.reads.fetch_add(1, Ordering::SeqCst);
         tokio::task::yield_now().await;
         self.reading.fetch_sub(1, Ordering::SeqCst);
         Ok(self

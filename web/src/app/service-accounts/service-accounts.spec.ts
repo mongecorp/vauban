@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ApiHome } from '@core/api-home/api-home';
 import { ServiceAccounts } from './service-accounts';
-import { expectFocusedAndBusy } from '@shared/sending.testing';
+import { expectFocusedAndBusy, pressWhileBusy } from '@shared/sending.testing';
 import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
 
 const ACCOUNTS = { method: 'GET', href: '/offered/service-accounts' };
@@ -560,6 +560,21 @@ describe('ServiceAccounts', () => {
 
     expect(text(fixture)).toMatch(/revoked 2026-12-23 ?kept for audit/);
     expect(toasted()).toEqual(['success: The token release-pipeline is revoked.']);
+  });
+
+  it('says on a token’s Revoke… that its revocation waits, and asks nothing again meanwhile', async () => {
+    const fixture = await opened({ 'ci-releases': HELD });
+
+    await press(fixture, 'Revoke release-pipeline…');
+    await press(fixture, 'Revoke');
+    pressWhileBusy(
+      document.querySelector<HTMLButtonElement>('[aria-label="Revoke release-pipeline…"]')!,
+    );
+    await settled(fixture);
+
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    answer(PIPELINE.affordances.revoke, { detail: 'Not now.' }, FORBIDDEN);
+    await settled(fixture);
   });
 
   it('says over the page why a token could not be revoked', async () => {

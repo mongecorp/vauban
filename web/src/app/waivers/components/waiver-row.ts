@@ -14,6 +14,7 @@ import { Confirmation } from '@shared/confirmation';
 import { Sign } from '@shared/sign';
 import { TableImports } from '@shared/table';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { InFlight, Sending } from '@shared/sending';
 
 type ScopeView = components['schemas']['ScopeView'];
 type WaiverView = components['schemas']['WaiverView'];
@@ -21,7 +22,7 @@ type WaiverView = components['schemas']['WaiverView'];
 /** One registered waiver: what it covers, why, until when, and its revocation where offered. */
 @Component({
   selector: 'tbody[vbWaiverRow]',
-  imports: [Confirmation, HlmButtonImports, HlmTooltip, NgIcon, Sign, TableImports],
+  imports: [Confirmation, HlmButtonImports, HlmTooltip, NgIcon, Sign, TableImports, Sending],
   providers: [provideIcons({ signRevoke })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -66,6 +67,7 @@ type WaiverView = components['schemas']['WaiverView'];
             hlmTooltip="Revoke…"
             i18n-hlmTooltip
             [attr.aria-label]="revokeLabel()"
+            [vbSending]="inFlight.has('revoke')"
             (click)="isAskingToRevoke.set(true)"
           >
             <ng-icon name="signRevoke" aria-hidden="true" />
@@ -107,6 +109,7 @@ export class WaiverRow {
   private readonly revokeButton = viewChild<ElementRef<HTMLElement>>('revokeButton');
 
   protected readonly isAskingToRevoke = signal(false);
+  protected readonly inFlight = new InFlight();
   /** Whether all it covers, and why, is shown in full under it. */
   protected readonly isExpanded = signal(false);
   protected readonly noLongerDeclared = $localize`no longer declared`;
@@ -154,9 +157,9 @@ export class WaiverRow {
     return $localize`:@@waiver.revoke-question:Revoke the waiver of ${advisory}:advisory: for ${this.covers(scope)}:scope:?`;
   }
 
-  protected revoke(): Promise<void> {
+  protected revoke(): Promise<void | undefined> {
     this.isAskingToRevoke.set(false);
-    return this.revoking()(this.waiver());
+    return this.inFlight.once('revoke', () => this.revoking()(this.waiver()));
   }
 
   /** Moves focus to its Revoke. */

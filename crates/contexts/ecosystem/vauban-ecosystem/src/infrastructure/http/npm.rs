@@ -13,15 +13,15 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use axum::{Json, Router};
 use serde_json::json;
-use tokio::sync::Semaphore;
 use tokio_util::io::ReaderStream;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
 use vauban_memory_budget::{BodyRefused, MemoryBudget, ShareRefused};
 use vauban_public_origin::PublicOrigin;
 use vauban_telemetry::RefusedOnPurpose;
 
-use super::compressed_json::CompressedJson;
+use super::compressed_json::{CompressedJson, HeldJson};
 use super::npm_audit::audit;
+use super::packument_turns::{AskedPackument, PackumentTurns};
 use crate::application::addressed;
 use crate::application::port::{
     DeprecateRefused, NpmAdvisories, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
@@ -36,9 +36,6 @@ pub const PREFIX: &str = "/npm";
 
 /// The largest publication accepted: a 64 MiB tarball in base64, with its metadata.
 pub const MAX_PUBLICATION_BYTES: usize = 64 * 1024 * 1024 / 3 * 4 + 1024 * 1024;
-
-/// How many packuments are assembled at once: each holds its whole document in memory.
-const PACKUMENTS_AT_ONCE: usize = 2;
 
 const PING: &str = "-/ping";
 
@@ -83,7 +80,7 @@ pub struct Npm<I, N, R, P, A> {
     advisories: A,
     /// Where a client reached this install, as the tarballs it is pointed at are addressed.
     origin: PublicOrigin,
-    packument_places: Semaphore,
+    packument_turns: PackumentTurns<Assembled>,
     memory: MemoryBudget,
 }
 
@@ -96,7 +93,7 @@ impl<I, N, R, P, A> Npm<I, N, R, P, A> {
             packages,
             advisories,
             origin: PublicOrigin::default(),
-            packument_places: Semaphore::new(PACKUMENTS_AT_ONCE),
+            packument_turns: PackumentTurns::default(),
             memory: MemoryBudget::of_this_container(),
         }
     }
@@ -244,10 +241,10 @@ async fn answer<
             };
             serve_packument(
                 &npm.packages,
-                &npm.packument_places,
+                &npm.packument_turns,
                 &npm.memory,
                 asked,
-                &tarballs,
+                tarballs,
             )
             .await
         }
@@ -561,18 +558,27 @@ struct Asked<'a> {
     headers: &'a HeaderMap,
 }
 
+/// A packument every request that waited for it is answered, or why it has none to send.
+type Assembled = Result<HeldJson, NotAssembled>;
+
+#[derive(Clone)]
+enum NotAssembled {
+    /// The package has no version the caller may read.
+    NoVersion,
+    Packages(Arc<NpmPackagesUnavailable>),
+    /// A version's metadata is no JSON.
+    Metadata,
+    NoMemoryLeft(ShareRefused),
+}
+
 /// The package's packument, in the form the client accepts.
 async fn serve_packument(
     packages: &impl NpmPackages,
-    places: &Semaphore,
+    turns: &PackumentTurns<Assembled>,
     memory: &MemoryBudget,
     asked: Asked<'_>,
-    tarballs: &str,
+    tarballs: String,
 ) -> Response {
-    let failed = |failed: NpmPackagesUnavailable| {
-        log_failed(&failed, "the npm packages failed a packument");
-        packages_failed(&failed)
-    };
     // The tags come first: a remote that never read the package waits on its upstream for them,
     // and no such wait may take a place.
     let tags = match packages
@@ -580,21 +586,30 @@ async fn serve_packument(
         .await
     {
         Ok(tags) => tags,
-        Err(error) => return failed(error),
+        Err(error) => {
+            log_failed(&error, "the npm packages failed a packument");
+            return packages_failed(&error);
+        }
     };
-    let _place = places.acquire().await;
-    let content_type = match accepts_abbreviated(asked.headers) {
+    let is_abbreviated = accepts_abbreviated(asked.headers);
+    let same = AskedPackument {
+        package: asked.package.clone(),
+        tarballs: tarballs.clone(),
+        caller: asked.caller.clone(),
+        is_abbreviated,
+        tags: tags.clone(),
+    };
+    let assembling = assembled(packages, memory, &asked, &tags, &tarballs);
+    let served = match turns.answer(same, assembling).await {
+        Ok(served) => served,
+        Err(NotAssembled::NoVersion) => return not_found(),
+        Err(NotAssembled::Packages(error)) => return packages_failed(&error),
+        Err(NotAssembled::Metadata) => return unavailable(),
+        Err(NotAssembled::NoMemoryLeft(refused)) => return no_memory_left(&refused),
+    };
+    let content_type = match is_abbreviated {
         true => ABBREVIATED,
         false => JSON,
-    };
-    let served = match assembled(packages, &asked, &tags, tarballs).await {
-        Ok(Some(Ok(served))) => served,
-        Ok(None) => return not_found(),
-        Ok(Some(Err(error))) => {
-            tracing::error!(%error, "a version's metadata is no JSON");
-            return unavailable();
-        }
-        Err(error) => return failed(error),
     };
     let headers = [
         (header::CONTENT_TYPE, content_type),
@@ -606,22 +621,41 @@ async fn serve_packument(
     }
 }
 
-/// The packument as it is sent, the versions it was assembled from let go; none for a package
-/// with no version the caller may read.
+/// The packument as it is sent, the versions it was assembled from let go.
 async fn assembled(
+    packages: &impl NpmPackages,
+    memory: &MemoryBudget,
+    asked: &Asked<'_>,
+    tags: &BTreeMap<String, String>,
+    tarballs: &str,
+) -> Assembled {
+    let compressed = compressed(packages, asked, tags, tarballs).await?;
+    let held = compressed.held_within(memory).await;
+    held.map_err(NotAssembled::NoMemoryLeft)
+}
+
+async fn compressed(
     packages: &impl NpmPackages,
     asked: &Asked<'_>,
     tags: &BTreeMap<String, String>,
     tarballs: &str,
-) -> Result<Option<serde_json::Result<CompressedJson>>, NpmPackagesUnavailable> {
+) -> Result<CompressedJson, NotAssembled> {
     let versions = packages
         .versions(asked.caller, asked.repository, &asked.package.to_string())
-        .await?;
+        .await
+        .map_err(|error| {
+            log_failed(&error, "the npm packages failed a packument");
+            NotAssembled::Packages(Arc::new(error))
+        })?;
     let packument = match accepts_abbreviated(asked.headers) {
         true => abbreviated_packument(asked.package, &versions, tags, tarballs),
         false => packument(asked.package, &versions, tags, tarballs),
-    };
-    Ok(packument.as_ref().map(CompressedJson::of))
+    }
+    .ok_or(NotAssembled::NoVersion)?;
+    CompressedJson::of(&packument).map_err(|error| {
+        tracing::error!(%error, "a version's metadata is no JSON");
+        NotAssembled::Metadata
+    })
 }
 
 fn accepts_abbreviated(headers: &HeaderMap) -> bool {

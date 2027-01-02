@@ -24,6 +24,7 @@ import { ecosystemSaid } from '@shared/ecosystem';
 import { SIZE_UNITS, SizeUnit } from '@shared/size';
 import { kindSaid } from './words';
 import { Page } from '@shared/page';
+import { InFlight, Sending } from '@shared/sending';
 
 type QuotaView = components['schemas']['RepositoryQuotaView'];
 type RetentionView = components['schemas']['RepositoryRetentionView'];
@@ -44,6 +45,7 @@ const QUOTA_WARNING_SHARE = 0.9;
     StopEnforcementDialog,
     TrustedSigners,
     UpstreamStanding,
+    Sending,
   ],
   providers: [RepositorySettings, RepositoryTrust],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -85,6 +87,7 @@ const QUOTA_WARNING_SHARE = 0.9;
                 size="sm"
                 type="button"
                 #switching
+                [vbSending]="inFlight.has('preview ' + repository.name)"
                 (click)="previewEnforcement(repository.name)"
                 i18n
               >
@@ -221,6 +224,7 @@ const QUOTA_WARNING_SHARE = 0.9;
           [repository]="repository.name"
           [impact]="settings.impact()"
           [refusal]="settings.enforcementRefusal()"
+          [isEnforcing]="inFlight.has('enforce ' + repository.name)"
           [isAdjustable]="!!repository.links.adjustPolicy"
           (adjusting)="adjustPolicy(repository.name)"
           (confirmed)="enforce(repository.name)"
@@ -230,6 +234,7 @@ const QUOTA_WARNING_SHARE = 0.9;
           [repository]="repository.name"
           [isAsking]="settings.isStopping()"
           [refusal]="settings.stopRefusal()"
+          [isStopping]="inFlight.has('stop ' + repository.name)"
           (confirmed)="stopEnforcing(repository.name)"
           (cancelled)="settings.dismissStopping()"
         />
@@ -240,6 +245,7 @@ const QUOTA_WARNING_SHARE = 0.9;
 export class Repository {
   protected readonly settings = inject(RepositorySettings);
   protected readonly signing = inject(RepositoryTrust);
+  protected readonly inFlight = new InFlight();
 
   private readonly router = inject(Router);
   private readonly toasts = inject(Toasts);
@@ -283,7 +289,9 @@ export class Repository {
 
   /** Asks whether to enforce policy, once what that would refuse is counted. */
   protected async previewEnforcement(name: string): Promise<void> {
-    const problem = await this.settings.previewEnforcement();
+    const problem = await this.inFlight.once(`preview ${name}`, () =>
+      this.settings.previewEnforcement(),
+    );
     if (problem) {
       this.toasts.refuse(
         $localize`:@@enforcement.not-previewed:Could not count what enforcing policy on ${name}:repository: would refuse.`,
@@ -293,13 +301,13 @@ export class Repository {
   }
 
   protected async enforce(name: string): Promise<void> {
-    if (await this.settings.enforce()) {
+    if (await this.inFlight.once(`enforce ${name}`, () => this.settings.enforce())) {
       this.switched($localize`:@@enforcement.now:${name}:repository: now enforces policy.`);
     }
   }
 
   protected async stopEnforcing(name: string): Promise<void> {
-    if (await this.settings.stopEnforcing()) {
+    if (await this.inFlight.once(`stop ${name}`, () => this.settings.stopEnforcing())) {
       this.switched(
         $localize`:@@enforcement.no-longer:${name}:repository: no longer enforces policy.`,
       );

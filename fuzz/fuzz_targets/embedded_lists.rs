@@ -7,27 +7,18 @@ use flate2::{Compression, write::ZlibEncoder};
 use libfuzzer_sys::fuzz_target;
 use vauban_composition::domain::read_embedded_list;
 
-const MOST_INFLATED: u64 = 1 << 20;
 const GO_BUILD_INFO: &[u8; 32] = b"\xff Go buildinf:\x08\x02\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
 const ELF_HEADER_SIZE: usize = 64;
 const SECTION_HEADER_SIZE: usize = 64;
 
 fuzz_target!(|contents: &[u8]| {
-    let _ = read_embedded_list("usr/bin/program", contents, MOST_INFLATED);
+    let _ = read_embedded_list("usr/bin/program", contents);
     let go = [GO_BUILD_INFO, contents].concat();
-    read_embedded_list(
-        "usr/bin/go",
-        &elf_holding(".go.buildinfo", &go),
-        MOST_INFLATED,
-    )
-    .expect("a section that is found");
+    read_embedded_list("usr/bin/go", &elf_holding(".go.buildinfo", &go))
+        .expect("a section that is found");
     let rust = deflated(contents);
-    read_embedded_list(
-        "usr/bin/rust",
-        &elf_holding(".dep-v0", &rust),
-        MOST_INFLATED,
-    )
-    .expect("a section that is found");
+    read_embedded_list("usr/bin/rust", &elf_holding(".dep-v0", &rust))
+        .expect("a section that is found");
 });
 
 fn deflated(contents: &[u8]) -> Vec<u8> {

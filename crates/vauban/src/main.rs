@@ -19,6 +19,7 @@ mod maven_repositories;
 mod migrate;
 mod migration_runs;
 mod migration_timings;
+mod npm_documents_in_turn;
 mod npm_repositories;
 mod openapi;
 mod outbound;

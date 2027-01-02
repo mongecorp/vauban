@@ -15,7 +15,8 @@ use crate::logged::Logged;
 use vauban_memory_budget::{MIB, MemoryBudget};
 
 use crate::support::{
-    Advisories, Answer, Answering, Packages, TOKEN, Tokens, UNANSWERED, answered, declared,
+    Advisories, Answer, Answering, FORGOTTEN_TOKEN, Packages, TOKEN, Tokens, UNANSWERED, answered,
+    declared,
 };
 
 const ABBREVIATED: &str = "application/vnd.npm.install-v1+json";
@@ -291,26 +292,80 @@ async fn serves_a_legacy_name_npm_still_serves() {
 
 /// Asks `router` for the packument at each of `paths` at once.
 async fn get_at_once(router: &axum::Router, paths: &[&str]) -> Vec<Answer> {
-    let asked = paths.iter().map(|path| {
-        let request = Request::get(*path)
-            .header("host", "vauban.example")
-            .header("authorization", format!("Bearer {TOKEN}"))
-            .body(Body::empty())
-            .expect("a request");
-        answered(router.clone(), request)
-    });
-    join_all(asked).await
+    join_all(paths.iter().map(|path| get_as(router, TOKEN, path))).await
+}
+
+/// Asks `router` for the packument at `path` with `token`.
+async fn get_as(router: &axum::Router, token: &str, path: &str) -> Answer {
+    let request = Request::get(path)
+        .header("host", "vauban.example")
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::empty())
+        .expect("a request");
+    answered(router.clone(), request).await
 }
 
 #[tokio::test]
 async fn assembles_two_packuments_at_once_however_many_are_asked_for() {
     let packages = holding_left_pad();
     let most_reading = packages.most_reading.clone();
+    let paths: Vec<String> = (0..20).map(|n| format!("/npm/team/js/pad-{n}")).collect();
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+
+    get_at_once(&router(npm(packages)), &paths).await;
+
+    assert_eq!(most_reading.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn assembles_once_a_packument_several_requests_wait_for() {
+    let packages = holding_left_pad();
+    let reads = packages.reads.clone();
 
     let answers = get_at_once(&router(npm(packages)), &["/npm/team/js/left-pad"; 20]).await;
 
-    assert!(answers.iter().all(|answer| answer.status == StatusCode::OK));
-    assert_eq!(most_reading.load(Ordering::SeqCst), 2);
+    assert!(
+        answers
+            .iter()
+            .all(|answer| answer.body["name"] == "left-pad")
+    );
+    let the_two_begun_at_once_and_the_one_the_others_waited_for = 3;
+    assert_eq!(
+        reads.load(Ordering::SeqCst),
+        the_two_begun_at_once_and_the_one_the_others_waited_for
+    );
+}
+
+#[tokio::test]
+async fn assembles_apart_what_each_caller_waits_for() {
+    let packages = holding_left_pad();
+    let reads = packages.reads.clone();
+    let router = router(npm(packages));
+    let asked_by = |token| get_as(&router, token, "/npm/team/js/left-pad");
+
+    join_all([TOKEN, TOKEN, TOKEN, FORGOTTEN_TOKEN, TOKEN, FORGOTTEN_TOKEN].map(asked_by)).await;
+
+    let the_two_begun_at_once_and_one_for_each_caller = 4;
+    assert_eq!(
+        reads.load(Ordering::SeqCst),
+        the_two_begun_at_once_and_one_for_each_caller
+    );
+}
+
+#[tokio::test]
+async fn a_request_that_leaves_hands_its_turn_to_those_waiting_with_it() {
+    let router = router(npm(holding_left_pad()));
+    let asked = || Box::pin(get_as(&router, TOKEN, "/npm/team/js/left-pad"));
+    let (mut first, mut second, mut leaving, mut staying) = (asked(), asked(), asked(), asked());
+    assert!(futures_util::poll!(&mut first).is_pending());
+    assert!(futures_util::poll!(&mut second).is_pending());
+    assert!(futures_util::poll!(&mut leaving).is_pending());
+    assert!(futures_util::poll!(&mut staying).is_pending());
+
+    drop(leaving);
+
+    let (_, _, answer) = futures_util::join!(first, second, staying);
+    assert_eq!(answer.body["name"], "left-pad");
 }
 
 #[tokio::test]

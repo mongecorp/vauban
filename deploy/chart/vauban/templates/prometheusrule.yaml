@@ -69,6 +69,14 @@ spec:
           annotations:
             summary: serve keeps failing {{ "{{ $labels.protocol }}" }} requests.
             runbook_url: {{ $runbook }}#VaubanServeFailing
+        # serve handles 1024 at once. A shorter burst is left to the autoscaler.
+        - alert: VaubanRequestsWaiting
+          expr: max by (pod) (vauban_requests_unanswered{ {{- $scraped -}} }) > 1024
+          for: 5m
+          labels: { severity: ticket }
+          annotations:
+            summary: "{{ "{{ $labels.pod }}" }} has had more requests than it handles at once for five minutes; those that wait 30 seconds are refused, an npm document after 80."
+            runbook_url: {{ $runbook }}#VaubanRequestsWaiting
         - alert: VaubanReadCacheBypassing
           expr: |
             sum(rate(vauban_read_cache_bypasses_total{ {{- $scraped -}} }[30m]))

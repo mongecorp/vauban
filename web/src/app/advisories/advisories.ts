@@ -20,6 +20,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { AdvisoryFilters } from './components/advisory-filters';
 import { KnownAdvisories } from './known-advisories';
+import { InFlight, Sending } from '@shared/sending';
 
 /** Advisories: every one the feeds have published, whether or not it reaches what is held. */
 @Component({
@@ -35,6 +36,7 @@ import { KnownAdvisories } from './known-advisories';
     RouterLink,
     SeverityScale,
     TableImports,
+    Sending,
   ],
   providers: [KnownAdvisories],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -179,9 +181,16 @@ import { KnownAdvisories } from './known-advisories';
           @if (known.refusal(); as refusal) {
             <vb-refusal [problem]="refusal" />
           }
-          @if (known.more()) {
+          @if (known.more(); as more) {
             <div>
-              <button hlmBtn variant="outline" type="button" (click)="known.showMore()" i18n>
+              <button
+                hlmBtn
+                variant="outline"
+                type="button"
+                [vbSending]="inFlight.has(more.href)"
+                (click)="inFlight.once(more.href, () => known.showMore())"
+                i18n
+              >
                 Show more
               </button>
             </div>
@@ -201,6 +210,7 @@ import { KnownAdvisories } from './known-advisories';
 })
 export class Advisories implements OnInit {
   protected readonly known = inject(KnownAdvisories);
+  protected readonly inFlight = new InFlight();
   protected readonly placeholders = [1, 2, 3, 4, 5];
   protected readonly noLongerSyncedSaid = noLongerSyncedSaid;
   protected readonly scoreSaid = scoreSaid;

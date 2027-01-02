@@ -5,6 +5,7 @@
 {{- end }}
 {{- $pods := printf "namespace=%q,pod=~%q" $.Release.Namespace (printf "%s-serve-.+" $.Release.Name) }}
 {{- $waiting := printf "vauban_memory_budget_waiting{namespace=%q}" $.Release.Namespace }}
+{{- $unanswered := printf "vauban_requests_unanswered{namespace=%q}" $.Release.Namespace }}
 {{- $memory := printf "container_memory_rss{%s,container=\"serve\"}" $pods }}
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -42,6 +43,13 @@ spec:
         serverAddress: {{ include "vauban.prometheusUrl" $ }}
         query: sum(max by (pod) (max_over_time({{ $waiting }}[2m]) and {{ $waiting }}))
         threshold: {{ .waitingTransfersPerReplica | quote }}
+        ignoreNullValues: "false"
+    - type: prometheus
+      name: unanswered-requests
+      metadata:
+        serverAddress: {{ include "vauban.prometheusUrl" $ }}
+        query: sum(max by (pod) (max_over_time({{ $unanswered }}[2m]) and {{ $unanswered }}))
+        threshold: {{ .unansweredRequestsPerReplica | quote }}
         ignoreNullValues: "false"
     - type: prometheus
       name: bytes-sent

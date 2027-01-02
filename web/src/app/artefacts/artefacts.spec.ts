@@ -6,6 +6,7 @@ import { Session } from '@core/session/session';
 import { ApiHome } from '@core/api-home/api-home';
 import { Artefacts } from './artefacts';
 import { AvailableArtefacts, NO_FILTERS } from './available-artefacts';
+import { pressWhileBusy } from '@shared/sending.testing';
 
 const ARTEFACTS = { method: 'GET', href: '/api/artefacts' };
 const GETTING_STARTED = { method: 'GET', href: '/api/getting-started' };
@@ -759,6 +760,16 @@ describe('Artefacts', () => {
 
     expect(rows()).toHaveLength(2);
     expect(control('Show more')).toBeUndefined();
+  });
+
+  it('reads the next page once while it waits, and says so on its button', async () => {
+    const fixture = await opened(page({ next: NEXT }));
+
+    control('Show more')!.click();
+    await settled(fixture);
+    pressWhileBusy(control('Show more'));
+    server.expectOne(NEXT.href).flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
   });
 
   it('shows only the filtered artefacts when the first read answers after the filter', async () => {

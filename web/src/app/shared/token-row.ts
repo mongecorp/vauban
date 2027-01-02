@@ -18,6 +18,7 @@ import { signRevoke } from '@shared/signs';
 import { TableImports } from '@shared/table';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmTooltip } from '@spartan-ng/helm/tooltip';
+import { InFlight, Sending } from '@shared/sending';
 
 type ScopeEntry = components['schemas']['ScopeEntry'];
 type TokenView = components['schemas']['TokenView'];
@@ -28,7 +29,7 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
 /** A token as a row: what it reaches, until when, or when it was revoked. */
 @Component({
   selector: 'tr[vbTokenRow]',
-  imports: [Confirmation, HlmButtonImports, HlmTooltip, NgIcon, Sign, TableImports],
+  imports: [Confirmation, HlmButtonImports, HlmTooltip, NgIcon, Sign, TableImports, Sending],
   providers: [provideIcons({ signRevoke })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -89,6 +90,7 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
           hlmTooltip="Revoke…"
           i18n-hlmTooltip
           [attr.aria-label]="revokeLabel()"
+          [vbSending]="inFlight.has('revoke')"
           (click)="isAskingToRevoke.set(true)"
         >
           <ng-icon name="signRevoke" aria-hidden="true" />
@@ -115,6 +117,7 @@ export class TokenRow {
 
   private readonly toasts = inject(Toasts);
   protected readonly isAskingToRevoke = signal(false);
+  protected readonly inFlight = new InFlight();
   private readonly state = viewChild.required<ElementRef<HTMLElement>>('state');
 
   protected readonly isWholeScopeShown = signal(false);
@@ -168,7 +171,7 @@ export class TokenRow {
     this.isAskingToRevoke.set(false);
     const { name } = this.token();
     this.toasts.settle(
-      await this.revoking()(this.token()),
+      await this.inFlight.once('revoke', () => this.revoking()(this.token())),
       {
         done: $localize`:@@token.revoked:The token ${name}:name: is revoked.`,
         refused: $localize`:@@token.not-revoked:Could not revoke the token ${name}:name:.`,

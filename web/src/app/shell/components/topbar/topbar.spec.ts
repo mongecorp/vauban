@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { Session } from '@core/session/session';
 import { Topbar } from './topbar';
+import { pressWhileBusy } from '@shared/sending.testing';
 
 @Component({ template: '' })
 class Screen {}
@@ -111,6 +112,25 @@ describe('Topbar', () => {
     );
 
     expect(entry?.getAttribute('href')).toBe('/settings/tokens');
+  });
+
+  it('says on the person’s menu that signing out waits, and opens it no more', async () => {
+    const fixture = await opened();
+    const menu = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      '[aria-label="Signed in as alex"]',
+    )!;
+    menu.click();
+    await fixture.whenStable();
+
+    Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find((item) => item.textContent?.trim() === 'Sign out')!
+      .click();
+    await fixture.whenStable();
+    pressWhileBusy(menu);
+    await fixture.whenStable();
+
+    expect(document.querySelector('[role="menuitem"]')).toBeNull();
+    server.expectOne({ method: 'DELETE', url: '/api/session/offered-sign-out' });
   });
 
   it('signs out through the sign-out the server offered, then goes to sign in', async () => {

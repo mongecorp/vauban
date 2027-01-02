@@ -5,7 +5,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { PASSKEYS } from '@core/passkeys/passkeys';
 import { Session } from '@core/session/session';
 import { SecondFactors } from './second-factors';
-import { expectFocusedAndBusy } from '@shared/sending.testing';
+import { expectFocusedAndBusy, pressWhileBusy } from '@shared/sending.testing';
 import { dismissToasts, toasted } from '@core/toasts/toasts.testing';
 
 const SECOND_FACTORS = { method: 'GET', href: '/api/second-factors/offered' };
@@ -551,6 +551,39 @@ describe('SecondFactors', () => {
     expect(text(fixture)).not.toContain('Phone');
     expect(toasted()).toEqual(['success: Phone is removed.']);
     expect(document.activeElement?.id).toBe('authenticator-apps');
+  });
+
+  it('says on a factor’s Remove… that its removal waits, until the proof asked for is given up', async () => {
+    const fixture = await opened();
+
+    await confirmedRemoval(fixture);
+    await settled(fixture);
+    pressWhileBusy(control('Remove Phone…'));
+    answer(
+      { method: 'DELETE', url: PHONE.remove.href },
+      proofRequired({ proveWithTotp: PROVE_WITH_CODE }),
+      FORBIDDEN,
+    );
+    await settled(fixture);
+    pressWhileBusy(control('Remove Phone…'));
+    control('Cancel')!.click();
+    await settled(fixture);
+
+    expect(control('Remove Phone…')!.hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('issues recovery codes once while it waits, and says so on its button', async () => {
+    const fixture = await opened();
+
+    control('Issue new recovery codes…')!.click();
+    await settled(fixture);
+    control('Issue new codes')!.click();
+    await settled(fixture);
+    pressWhileBusy(control('Issue new recovery codes…'));
+    answer({ method: 'POST', url: ISSUE_RECOVERY_CODES.href }, { detail: 'Not now.' }, FORBIDDEN);
+    await settled(fixture);
+
+    expect(control('Issue new recovery codes…')!.hasAttribute('aria-busy')).toBe(false);
   });
 
   it('asks before removing a factor, and keeps it when that is cancelled', async () => {

@@ -5,6 +5,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { ApiHome } from '@core/api-home/api-home';
 import { Audit } from './audit';
 import { AuditRecords, NO_FILTERS } from './audit-record.service';
+import { pressWhileBusy } from '@shared/sending.testing';
 
 const AUDIT = { method: 'GET', href: '/api/audit' };
 
@@ -329,6 +330,16 @@ describe('Audit', () => {
 
     expect(rows()).toHaveLength(2);
     expect(control('Show older records')).toBeUndefined();
+  });
+
+  it('reads the next page once while it waits, and says so on its button', async () => {
+    const fixture = await opened(page({ next: NEXT }));
+
+    control('Show older records')!.click();
+    await settled(fixture);
+    pressWhileBusy(control('Show older records'));
+    server.expectOne(NEXT.href).flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
   });
 
   it('offers the export the server named for these filters', async () => {

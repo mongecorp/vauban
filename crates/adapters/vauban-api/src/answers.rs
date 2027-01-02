@@ -1,7 +1,7 @@
 //! What `serve` answered, by protocol, how much of it was a failure of its own, and how long it took.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::repository_answers::{CountedRepository, Outcome, RepositoryAnswers};
@@ -61,6 +61,7 @@ impl Protocol {
 pub struct Answers {
     protocols: Vec<Protocol>,
     repositories: RepositoryAnswers,
+    unanswered: AtomicUsize,
 }
 
 impl Default for Answers {
@@ -69,6 +70,7 @@ impl Default for Answers {
         Self {
             protocols: names.chain([API]).map(Protocol::named).collect(),
             repositories: RepositoryAnswers::default(),
+            unanswered: AtomicUsize::new(0),
         }
     }
 }
@@ -125,7 +127,34 @@ impl Answers {
                     &[(Label::Protocol, protocol.name), (Label::Operation, operation)],
                 ))
         });
-        answered.chain(failed).chain(timed).collect()
+        let unanswered = Sample {
+            name: "vauban_requests_unanswered",
+            help: "Requests being handled, or waiting to be, whose answer has not begun.",
+            kind: Kind::Gauge,
+            value: self.unanswered.load(Ordering::Relaxed) as f64,
+            labels: Vec::new(),
+        };
+        answered
+            .chain(failed)
+            .chain(timed)
+            .chain([unanswered])
+            .collect()
+    }
+}
+
+/// One request counted as unanswered, until it is dropped.
+struct Unanswered<'a>(&'a AtomicUsize);
+
+impl<'a> Unanswered<'a> {
+    fn among(unanswered: &'a AtomicUsize) -> Self {
+        unanswered.fetch_add(1, Ordering::Relaxed);
+        Self(unanswered)
+    }
+}
+
+impl Drop for Unanswered<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -145,6 +174,7 @@ pub fn counting_answers(router: Router, answers: Arc<Answers>) -> Router {
                     .split_once('/')?;
                 answers.repositories.counted_at(protocol, below)
             });
+            let _unanswered = protocol.map(|_| Unanswered::among(&answers.unanswered));
             let asked = Instant::now();
             let response = next.run(request).await;
             if let Some(protocol) = protocol {
@@ -291,6 +321,37 @@ mod tests {
             counted(&["/nowhere"]).await,
             [r#"answered_total{protocol="api"} 1"#]
         );
+    }
+
+    /// How many requests `answers` counts as not answered yet.
+    fn unanswered(answers: &Answers) -> f64 {
+        let samples = answers.samples();
+        let unanswered = samples
+            .iter()
+            .find(|sample| sample.name == "vauban_requests_unanswered");
+        unanswered.expect("it is told").value
+    }
+
+    #[tokio::test]
+    async fn counts_a_request_as_unanswered_until_its_client_gives_up_and_never_a_probe() {
+        let answers = Arc::new(Answers::default());
+        let served = Router::new()
+            .route("/npm/held", get(std::future::pending::<StatusCode>))
+            .route("/metrics", get(std::future::pending::<StatusCode>));
+        let served = counting_answers(served, answers.clone());
+        let held = ["/npm/held", "/metrics"].map(|path| {
+            let request = Request::get(path).body(Body::empty()).unwrap();
+            tokio::spawn(served.clone().oneshot(request))
+        });
+        tokio::task::yield_now().await;
+        assert_eq!(unanswered(&answers), 1.0);
+
+        for request in held {
+            request.abort();
+            let _ = request.await;
+        }
+
+        assert_eq!(unanswered(&answers), 0.0);
     }
 
     #[tokio::test]
