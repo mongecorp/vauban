@@ -1,7 +1,7 @@
 //! A read whose answer does not start in time is refused for now.
 
 #[path = "../../src/reads_in_time.rs"]
-mod reads_in_time;
+pub(crate) mod reads_in_time;
 
 use std::time::Duration;
 
