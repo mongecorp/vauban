@@ -23,14 +23,11 @@ export class HeaderCell {}
 @Directive({ selector: 'tbody[vbTableBody]' })
 export class TableBody {}
 
-@Directive({ selector: 'td[vbCell]', host: { class: 'border-b py-3 pr-4 align-top' } })
-export class Cell {}
-
-/** A cell of a list whose items are all as tall: two lines of text, centred. */
+/** A cell of a row as tall as two lines of text, and centred in it. */
 @Directive({
-  selector: 'td[vbItemCell], th[vbItemCell]',
+  selector: 'td[vbCell], th[vbCell]',
   host: { class: 'h-16 border-b py-2 pr-4 align-middle font-normal' },
 })
-export class ItemCell {}
+export class Cell {}
 
-export const TableImports = [Table, TableHead, HeaderCell, TableBody, Cell, ItemCell] as const;
+export const TableImports = [Table, TableHead, HeaderCell, TableBody, Cell] as const;

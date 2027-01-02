@@ -13,3 +13,6 @@ export const signPlus = sign('M8 3v10M3 8h10');
 export const signRevoke = sign(
   'M8 2.25a5.75 5.75 0 1 0 0 11.5a5.75 5.75 0 1 0 0-11.5M4.2 4.2l7.6 7.6',
 );
+export const signRename = sign('M3 13l.7-3.2 7-7 2.5 2.5-7 7zM9 4.5l2.5 2.5');
+export const signReset = sign('M13 8a5 5 0 1 1-1.6-3.7M12 1.8v3h-3');
+export const signRestore = sign('M3 6.5h6.5a3.5 3.5 0 0 1 0 7H6M5.8 3.5l-3 3 3 3');

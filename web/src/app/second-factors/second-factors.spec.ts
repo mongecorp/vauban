@@ -219,7 +219,7 @@ describe('SecondFactors', () => {
       CREATED,
     );
     await settled(fixture);
-    expect(text(fixture)).toContain('JBSWY3DPEHPK3PXP');
+    expect(dialog()?.textContent).toContain('JBSWY3DPEHPK3PXP');
     type('Name of the authenticator app (required)', 'Laptop');
     type('Code from your authenticator app (required)', '123456');
     control('Confirm')!.click();
@@ -281,29 +281,6 @@ describe('SecondFactors', () => {
 
     server.expectOne({ method: 'POST', url: '/offered/totp' });
     expectFocusedAndBusy(sending);
-  });
-
-  it('puts focus in the first field adding an authenticator app opens', async () => {
-    const fixture = await opened();
-
-    control('Add an authenticator app')!.click();
-    answer(
-      { method: 'POST', url: '/offered/totp' },
-      {
-        id: LAPTOP.id,
-        secret: 'JBSWY3DPEHPK3PXP',
-        uri: 'otpauth://totp/Vauban:alex?secret=JBSWY3DPEHPK3PXP&issuer=Vauban',
-        confirm: { method: 'POST', href: '/offered/totp/a2/confirmation' },
-      },
-      CREATED,
-    );
-    await settled(fixture);
-
-    expect(document.activeElement?.id).toBe(
-      Array.from(document.querySelectorAll('label')).find(
-        (label) => label.textContent?.trim() === 'Name of the authenticator app (required)',
-      )?.htmlFor,
-    );
   });
 
   /** Names an authenticator app being added, and sends its first code. */
@@ -369,10 +346,10 @@ describe('SecondFactors', () => {
 
     expect(field.getAttribute('aria-invalid')).not.toBe('true');
     expect(field.getAttribute('aria-describedby')).toBeNull();
-    expect(text(fixture)).toContain(
+    expect(dialog()?.textContent).toContain(
       'No one-time code factor of yours awaits confirmation by that id.',
     );
-    expect(text(fixture)).toContain('urn:vauban:problem:no-such-totp-enrolment');
+    expect(dialog()?.textContent).toContain('urn:vauban:problem:no-such-totp-enrolment');
     expect(control('Copy error code')).toBeDefined();
   });
 

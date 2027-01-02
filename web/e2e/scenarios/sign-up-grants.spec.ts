@@ -46,6 +46,7 @@ test('a pending request says what approving gives its name, and approving it say
   );
 
   await page.reload();
+  await page.getByRole('tab', { name: /^Sign-up/ }).click();
   const approveDeclared = page.getByRole('button', { name: `Approve ${declared}` });
   await expect(approveDeclared).toHaveAccessibleDescription(
     `Approving gives ${declared} read and write on ${APP} and read on ${RELEASED}.`,

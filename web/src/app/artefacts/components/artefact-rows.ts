@@ -58,7 +58,7 @@ type ReferredSubjectView = components['schemas']['ReferredSubjectView'];
       </thead>
       <tbody vbTableBody>
         @for (artefact of artefacts(); track artefact.repository + artefact.digest) {
-          <tr class="align-top">
+          <tr>
             <td vbCell>
               <div class="flex flex-col gap-1">
                 <div class="flex flex-wrap items-center gap-2">

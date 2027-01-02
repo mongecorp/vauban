@@ -11,7 +11,7 @@ type RepositoryTrustView = components['schemas']['RepositoryTrustView'];
   host: { class: 'flex flex-col gap-3' },
   template: `
     @if (trust().signers.length > 0) {
-      <ul class="ruled divide-y border-b *:py-2.5">
+      <ul class="ruled item-list divide-y border-b">
         @for (signer of trust().signers; track $index) {
           <li class="break-all">
             @if (signer.workflow) {

@@ -30,6 +30,7 @@ test('a person asks for an account, an administrator approves it, and the person
   await expectAccessible(asking, 'Sign up, a request filed');
 
   await page.reload();
+  await page.getByRole('tab', { name: /^Sign-up/ }).click();
   await page.getByRole('button', { name: `Approve ${person.name}` }).click();
   await expect(page.getByRole('button', { name: `Approve ${person.name}` })).toBeHidden();
 

@@ -29,7 +29,7 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
         </caption>
         <thead vbTableHead>
           <tr>
-            <th vbHeaderCell scope="col" class="w-44" i18n>When</th>
+            <th vbHeaderCell scope="col" class="w-50" i18n>When</th>
             <th vbHeaderCell scope="col" i18n>Who</th>
             <th vbHeaderCell scope="col" i18n>What</th>
             <th vbHeaderCell scope="col" i18n>On</th>
@@ -38,7 +38,7 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
         </thead>
         <tbody vbTableBody>
           @for (record of records(); track record.id) {
-            <tr class="align-top">
+            <tr>
               <td vbCell class="font-mono text-xs">{{ moment(record.recordedAt) }}</td>
               <td vbCell class="break-words">
                 <div>{{ named(record.actor) }}</div>

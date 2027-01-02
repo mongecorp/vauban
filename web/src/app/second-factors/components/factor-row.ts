@@ -1,10 +1,12 @@
 import { DatePipe, formatDate } from '@angular/common';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   ElementRef,
   inject,
+  Injector,
   input,
   LOCALE_ID,
   signal,
@@ -12,8 +14,13 @@ import {
 } from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { signCross, signRename } from '@shared/signs';
+import { HlmTooltip } from '@spartan-ng/helm/tooltip';
 import { Toasts } from '@core/toasts/toasts';
 import { Confirmation } from '@shared/confirmation';
+import { FitsTheWindow } from '@shared/dialog-fit';
+import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -37,6 +44,10 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
 @Component({
   selector: 'vb-factor-row',
   imports: [
+    FitsTheWindow,
+    HlmDialogImports,
+    HlmTooltip,
+    NgIcon,
     Confirmation,
     DatePipe,
     FormRoot,
@@ -47,78 +58,103 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
     Refusal,
     Sending,
   ],
+  providers: [provideIcons({ signCross, signRename })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="flex flex-wrap items-center gap-3 py-3">
-      <div class="flex flex-col">
-        <span class="font-medium">{{ label() }}</span>
-        <span class="text-muted-foreground text-sm" i18n>
+    <div class="flex items-center justify-between gap-3 text-sm">
+      <div class="flex min-w-0 flex-col">
+        <span class="font-medium break-words">{{ label() }}</span>
+        <span class="text-muted-foreground text-xs" i18n>
           enrolled {{ factor().enrolledAt * 1000 | date: enrolledAt : 'UTC' }} UTC
         </span>
       </div>
-      @if (!isRenaming()) {
+      <div class="flex shrink-0">
         <button
           #renameButton
           hlmBtn
           variant="ghost"
-          size="sm"
+          size="icon"
           type="button"
-          class="ml-auto"
+          hlmTooltip="Rename"
+          i18n-hlmTooltip
           [attr.aria-label]="said.rename(label())"
           (click)="isRenaming.set(true)"
-          i18n
         >
-          Rename
+          <ng-icon name="signRename" aria-hidden="true" />
         </button>
         <button
           hlmBtn
-          variant="outline"
-          size="sm"
+          variant="ghost"
+          size="icon"
           type="button"
+          hlmTooltip="Remove…"
+          i18n-hlmTooltip
           [attr.aria-label]="said.remove(label())"
           (click)="isAskingToRemove.set(true)"
-          i18n
         >
-          Remove…
+          <ng-icon name="signCross" aria-hidden="true" />
         </button>
-        <vb-confirmation
-          [question]="said.removeQuestion(label())"
-          [consequence]="said.removeConsequence(isLast())"
-          action="Remove"
-          i18n-action
-          [isAsking]="isAskingToRemove()"
-          (confirmed)="remove()"
-          (cancelled)="isAskingToRemove.set(false)"
-        />
-      }
+      </div>
     </div>
+    <vb-confirmation
+      [question]="said.removeQuestion(label())"
+      [consequence]="said.removeConsequence(isLast())"
+      action="Remove"
+      i18n-action
+      [isAsking]="isAskingToRemove()"
+      (confirmed)="remove()"
+      (cancelled)="isAskingToRemove.set(false)"
+    />
     @if (isRenaming()) {
-      <form [formRoot]="nameForm" class="flex flex-wrap items-end gap-2 pb-3">
-        <hlm-field class="min-w-48 flex-1">
-          <label hlmFieldLabel [for]="'name-' + factor().id" i18n>
-            New name for {{ label() }} (required)
-          </label>
-          <input hlmInput type="text" [id]="'name-' + factor().id" [formField]="nameForm.name" />
-          @if (nameForm.name().touched()) {
-            @for (error of nameForm.name().errors(); track error) {
-              <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+      <hlm-dialog [state]="'open'" (closed)="stopRenaming()">
+        <ng-template hlmDialogPortal>
+          <hlm-dialog-content [showCloseButton]="false" vbFitsTheWindow>
+            <hlm-dialog-header>
+              <h2 hlmDialogTitle i18n>Rename {{ label() }}</h2>
+            </hlm-dialog-header>
+            <form [formRoot]="nameForm" class="flex flex-col gap-3 text-sm">
+              <hlm-field>
+                <label hlmFieldLabel [for]="'name-' + factor().id" i18n>
+                  New name for {{ label() }} (required)
+                </label>
+                <input
+                  hlmInput
+                  type="text"
+                  [id]="'name-' + factor().id"
+                  [formField]="nameForm.name"
+                />
+                @if (nameForm.name().touched()) {
+                  @for (error of nameForm.name().errors(); track error) {
+                    <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+                  }
+                }
+              </hlm-field>
+              <div class="flex gap-2">
+                <button hlmBtn size="sm" type="submit" [vbSending]="nameForm().submitting()">
+                  @if (nameForm().submitting()) {
+                    <ng-container i18n="@@second-factor.saving">Saving…</ng-container>
+                  } @else {
+                    <ng-container i18n>Save</ng-container>
+                  }
+                </button>
+                <button
+                  hlmBtn
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  (click)="stopRenaming()"
+                  i18n
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+            @if (refusal(); as refusal) {
+              <vb-refusal [problem]="refusal" />
             }
-          }
-        </hlm-field>
-        <button hlmBtn size="sm" type="submit" [vbSending]="nameForm().submitting()">
-          @if (nameForm().submitting()) {
-            <ng-container i18n="@@second-factor.saving">Saving…</ng-container>
-          } @else {
-            <ng-container i18n>Save</ng-container>
-          }
-        </button>
-        <button hlmBtn variant="ghost" size="sm" type="button" (click)="isRenaming.set(false)" i18n>
-          Cancel
-        </button>
-      </form>
-    }
-    @if (refusal(); as refusal) {
-      <vb-refusal class="block px-3 pb-3" [problem]="refusal" />
+          </hlm-dialog-content>
+        </ng-template>
+      </hlm-dialog>
     }
   `,
 })
@@ -126,6 +162,7 @@ export class FactorRow {
   private readonly own = inject(OwnFactors);
   private readonly locale = inject(LOCALE_ID);
   private readonly toasts = inject(Toasts);
+  private readonly injector = inject(Injector);
 
   public readonly factor = input.required<Factor>();
   /** The kind of factor, which names it until it has a name of its own. */
@@ -171,6 +208,13 @@ export class FactorRow {
       },
     },
   );
+
+  /** Leaves the name as it is, and focus where renaming was asked for. */
+  protected stopRenaming() {
+    this.isRenaming.set(false);
+    this.refusal.set(undefined);
+    afterNextRender(() => this.renameButton()?.nativeElement.focus(), { injector: this.injector });
+  }
 
   protected async remove() {
     this.isAskingToRemove.set(false);

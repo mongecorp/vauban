@@ -16,9 +16,9 @@ type FindingView = components['schemas']['FindingView'];
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (findings().length > 0) {
-      <ul class="flex flex-col divide-y border-b">
+      <ul class="flex flex-col item-list divide-y border-b">
         @for (finding of findings(); track finding.advisory + finding.component + finding.path) {
-          <li class="flex flex-col gap-1 py-3 text-sm">
+          <li class="flex flex-col gap-1 text-sm">
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-medium">{{ finding.advisory }}</span>
               @if (finding.severity) {
