@@ -109,8 +109,9 @@ docker compose -f deploy/try/compose.yaml up -d --wait
 docker compose -f deploy/try/compose.yaml logs secrets   # the address, and the password of `operator`
 ```
 
-Sign in at `http://localhost:8080` and follow **Get started** for a token. Then pull an old image from
-Docker Hub through Vauban, which keeps a copy, and push it to a repository of your own:
+Sign in at `http://localhost:8080` and follow **Get started** for a token. Then pull Alpine 3.18.0
+from Docker Hub through Vauban, which keeps a copy, and push it to a repository of your own. It dates from
+2023 and has known vulnerabilities, so Vauban has something to find:
 
 ```sh
 docker login localhost:8080 -u operator   # the token is the password
