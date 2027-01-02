@@ -213,6 +213,7 @@ fn held_as_occurrence(held_as: &HeldAs, digest: &Digest) -> Occurrence {
     let package_type = match held_as.ecosystem {
         HeldEcosystem::Npm => PackageType::Npm,
         HeldEcosystem::Maven => PackageType::Maven,
+        HeldEcosystem::Cargo => PackageType::Cargo,
     };
     let package = Package {
         package_type,
@@ -240,5 +241,6 @@ fn held_path(held_as: &HeldAs) -> String {
         }
         (HeldEcosystem::Npm, Some(scope)) => format!("{scope}/{name}/-/{name}-{version}.tgz"),
         (HeldEcosystem::Npm, None) => format!("{name}/-/{name}-{version}.tgz"),
+        (HeldEcosystem::Cargo, _) => format!("{name}/{version}/download"),
     }
 }

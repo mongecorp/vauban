@@ -64,11 +64,13 @@ where
         else {
             return Ok(Downloaded::NotKept);
         };
-        if let Some(stopped) = self.judged(caller, &kept, &version).await {
+        if let Some(stopped) = judged(&self.enforcement, &self.trail, caller, &kept, &version).await
+        {
             return Ok(stopped);
         }
         if holder.name() != kept.name()
-            && let Some(stopped) = self.judged(caller, &holder, &version).await
+            && let Some(stopped) =
+                judged(&self.enforcement, &self.trail, caller, &holder, &version).await
         {
             return Ok(stopped);
         }
@@ -171,53 +173,53 @@ where
         }
         Ok(None)
     }
+}
 
-    /// What policy stops a download of `version` from `repository` with, where the repository
-    /// enforces it; none where the tarball may be served.
-    async fn judged(
-        &self,
-        caller: &Caller,
-        repository: &Repository,
-        version: &KeptVersion,
-    ) -> Option<Downloaded> {
-        if !repository.is_enforcement_enabled() {
-            return None;
-        }
-        let name = repository.name();
-        let decision = self
-            .enforcement
-            .on_pull(
-                &name.to_string(),
-                repository.authority().as_uuid(),
-                &version.tarball,
-                &version.published_at,
-            )
-            .await;
-        if let Some(undecided) = decision.undecided() {
-            match undecided {
-                Undecided::BeingEvaluated | Undecided::PolicyUnavailable => {}
-                Undecided::GivenUp(step) => {
-                    tracing::warn!(repository = %name, digest = %version.tarball, ?step, "download refused as evaluating the version was given up on");
-                }
+/// What policy stops a download of `version` from `repository` with, where the repository
+/// enforces it; none where the tarball may be served.
+pub(super) async fn judged(
+    enforcement: &impl Enforcement,
+    trail: &impl AuditTrail,
+    caller: &Caller,
+    repository: &Repository,
+    version: &KeptVersion,
+) -> Option<Downloaded> {
+    if !repository.is_enforcement_enabled() {
+        return None;
+    }
+    let name = repository.name();
+    let decision = enforcement
+        .on_pull(
+            &name.to_string(),
+            repository.authority().as_uuid(),
+            &version.tarball,
+            &version.published_at,
+        )
+        .await;
+    if let Some(undecided) = decision.undecided() {
+        match undecided {
+            Undecided::BeingEvaluated | Undecided::PolicyUnavailable => {}
+            Undecided::GivenUp(step) => {
+                tracing::warn!(repository = %name, digest = %version.tarball, ?step, "download refused as evaluating the version was given up on");
             }
-            return Some(Downloaded::Undecided(undecided));
         }
-        match decision {
-            PullDecision::Refuse(refusal) => {
-                self.trail
-                    .pull_refused(caller, repository, &version.tarball, &refusal.reference)
-                    .await;
-                Some(Downloaded::Refused(Box::new(refusal)))
-            }
-            PullDecision::ServeUnevaluated => {
-                tracing::warn!(repository = %name, digest = %version.tarball, "download served unevaluated");
-                None
-            }
-            PullDecision::Serve
-            | PullDecision::RefuseUnjudged
-            | PullDecision::RefuseCompositionNotRecorded
-            | PullDecision::RefuseGivenUp(_)
-            | PullDecision::RefuseUnavailable => None,
+        return Some(Downloaded::Undecided(undecided));
+    }
+    match decision {
+        PullDecision::Refuse(refusal) => {
+            trail
+                .pull_refused(caller, repository, &version.tarball, &refusal.reference)
+                .await;
+            Some(Downloaded::Refused(Box::new(refusal)))
         }
+        PullDecision::ServeUnevaluated => {
+            tracing::warn!(repository = %name, digest = %version.tarball, "download served unevaluated");
+            None
+        }
+        PullDecision::Serve
+        | PullDecision::RefuseUnjudged
+        | PullDecision::RefuseCompositionNotRecorded
+        | PullDecision::RefuseGivenUp(_)
+        | PullDecision::RefuseUnavailable => None,
     }
 }

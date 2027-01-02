@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::rejection::ExtensionRejection;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -15,14 +15,15 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use tokio_util::io::ReaderStream;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
 use vauban_public_origin::PublicOrigin;
 use vauban_telemetry::RefusedOnPurpose;
 
 use crate::application::addressed_cargo;
 use crate::application::port::{
-    CargoIndex, CargoRepositories, CargoRepositoriesUnavailable, CargoRepository,
-    CratesUnavailable, FoundCargoRepository,
+    CargoCrates, CargoIndex, CargoRepositories, CargoRepositoriesUnavailable, CargoRepository,
+    CrateFile, CratesUnavailable, FoundCargoRepository,
 };
 use crate::contract::CrateName;
 
@@ -31,43 +32,49 @@ pub const PREFIX: &str = "/cargo";
 /// Where an index says what its registry is, which Cargo reads before any crate.
 const CONFIG: &str = "config.json";
 
+/// Where a repository's crates are, below it.
+const CRATES: &str = "api/v1/crates";
+
 /// The page where a principal makes a token, which `cargo login` is pointed at.
 const TOKENS: &str = "/tokens";
 
 /// What the protocol answers from: who a token names, the Cargo repositories they may read, and
-/// the index of each.
-pub struct Cargo<I, R, X> {
+/// the index and the crates of each.
+pub struct Cargo<I, R, X, C> {
     identity: I,
     repositories: R,
     index: X,
+    crates: C,
     /// Where a client reached this install, as the crates it is pointed at are addressed.
     origin: PublicOrigin,
 }
 
-impl<I, R, X> Cargo<I, R, X> {
-    pub fn new(identity: I, repositories: R, index: X, origin: PublicOrigin) -> Self {
+impl<I, R, X, C> Cargo<I, R, X, C> {
+    pub fn new(identity: I, repositories: R, index: X, crates: C, origin: PublicOrigin) -> Self {
         Self {
             identity,
             repositories,
             index,
+            crates,
             origin,
         }
     }
 }
 
-pub fn router<I, R, X>(cargo: Cargo<I, R, X>) -> Router
+pub fn router<I, R, X, C>(cargo: Cargo<I, R, X, C>) -> Router
 where
     I: Identity + 'static,
     R: CargoRepositories + 'static,
     X: CargoIndex + 'static,
+    C: CargoCrates + 'static,
 {
     Router::new()
-        .route("/cargo/{*path}", get(answer::<I, R, X>))
+        .route("/cargo/{*path}", get(answer::<I, R, X, C>))
         .with_state(Arc::new(cargo))
 }
 
-async fn answer<I: Identity, R: CargoRepositories, X: CargoIndex>(
-    State(cargo): State<Arc<Cargo<I, R, X>>>,
+async fn answer<I: Identity, R: CargoRepositories, X: CargoIndex, C: CargoCrates>(
+    State(cargo): State<Arc<Cargo<I, R, X, C>>>,
     peer: Result<ConnectInfo<SocketAddr>, ExtensionRejection>,
     headers: HeaderMap,
     Path(path): Path<String>,
@@ -90,6 +97,13 @@ async fn answer<I: Identity, R: CargoRepositories, X: CargoIndex>(
     };
     if addressed.request == CONFIG {
         return config(&cargo.repositories, addressed.repository, &origin).await;
+    }
+    if let Some((name, version)) = download_request(addressed.request) {
+        let file = cargo
+            .crates
+            .crate_file(&caller, &addressed.repository, name, version)
+            .await;
+        return crate_file(file);
     }
     let Some(crate_name) = CrateName::filed_at(addressed.request) else {
         return StatusCode::NOT_FOUND.into_response();
@@ -118,10 +132,34 @@ async fn config(
         Err(error) => return unavailable(&error),
     };
     Json(json!({
-        "dl": format!("{origin}{PREFIX}/{name}/api/v1/crates"),
+        "dl": format!("{origin}{PREFIX}/{name}/{CRATES}"),
         "auth-required": is_token_required,
     }))
     .into_response()
+}
+
+/// The crate and version a download names: `api/v1/crates/<crate>/<version>/download`.
+fn download_request(request: &str) -> Option<(&str, &str)> {
+    let named = request.strip_prefix(CRATES)?.strip_prefix('/')?;
+    named.strip_suffix("/download")?.split_once('/')
+}
+
+/// The `.crate`, or why it may not pass.
+fn crate_file(file: Result<CrateFile, CratesUnavailable>) -> Response {
+    match file {
+        Ok(CrateFile::Served { size, content }) => (
+            [
+                (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
+                (header::CONTENT_LENGTH, size.to_string()),
+            ],
+            Body::from_stream(ReaderStream::new(content)),
+        )
+            .into_response(),
+        Ok(CrateFile::Refused) => StatusCode::FORBIDDEN.into_response(),
+        Ok(CrateFile::Undecided { retry_after }) => undecided(retry_after),
+        Ok(CrateFile::NotKept) => StatusCode::NOT_FOUND.into_response(),
+        Err(failed) => crates_failed(&failed),
+    }
 }
 
 /// The index file `content`, unless the client already holds it.

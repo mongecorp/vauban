@@ -4,6 +4,7 @@ mod attach_referrer;
 mod declare_repositories;
 mod deploy_maven_file;
 mod deprecate_package_versions;
+mod download_crate;
 mod download_maven_file;
 mod download_package_version;
 mod download_places;
@@ -44,6 +45,7 @@ pub use deploy_maven_file::{
     WITHDRAWAL_WINDOW,
 };
 pub use deprecate_package_versions::{DeprecationRefused, PackageDeprecation};
+pub use download_crate::CrateDownload;
 pub use download_maven_file::{MavenDownload, MavenDownloaded};
 pub use download_package_version::{Downloaded, PackageDownload};
 pub use download_places::DownloadPlaces;

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.media_type AS \"media_type!\"\n                 FROM artefact a JOIN manifest m ON m.artefact_id = a.id\n                WHERE a.digest = $1\n               UNION\n               SELECT CASE r.ecosystem WHEN 'cargo' THEN $4::text ELSE $2::text END\n                 FROM artefact a JOIN package_version v ON v.artefact_id = a.id\n                 JOIN repository r ON r.id = v.repository_id\n                WHERE a.digest = $1\n               UNION\n               SELECT $3\n                 FROM artefact a JOIN maven_file f ON f.held_artefact_id = a.id\n                WHERE a.digest = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "media_type!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f82ebfd00968f49769131f6cda234746b30d556f4b0bca72069155e85e84957d"
+}

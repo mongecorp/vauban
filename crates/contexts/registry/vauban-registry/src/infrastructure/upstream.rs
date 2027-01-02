@@ -31,9 +31,9 @@ const OCI_INDEX: &str = "application/vnd.oci.image.index.v1+json";
 
 const MOST_REDIRECTS: usize = 10;
 
-const LONGEST_CONNECTING: Duration = Duration::from_secs(10);
+pub(super) const LONGEST_CONNECTING: Duration = Duration::from_secs(10);
 /// How long an upstream may send nothing; a download that goes on has no limit.
-const LONGEST_SILENCE: Duration = Duration::from_secs(30);
+pub(super) const LONGEST_SILENCE: Duration = Duration::from_secs(30);
 /// The slowest a blob may come: past it, a download goes on for as long as it takes.
 const SLOWEST_PACE: Pace = Pace {
     least: 1024,
@@ -103,7 +103,7 @@ impl Default for HttpUpstream {
 }
 
 /// The clients that ask the upstream itself, and wherever it redirects.
-fn clients(
+pub(super) fn clients(
     connecting: Duration,
     silence: Duration,
     proxy: Option<&OutboundProxy>,
@@ -887,7 +887,7 @@ fn to_public_addresses(attempt: Attempt, proxy: Option<&OutboundProxy>) -> Actio
 }
 
 /// Where a redirect to another origin than the one asked leads; none for any other response.
-fn elsewhere(response: &reqwest::Response) -> Option<Url> {
+pub(super) fn elsewhere(response: &reqwest::Response) -> Option<Url> {
     if !response.status().is_redirection() {
         return None;
     }
@@ -898,7 +898,7 @@ fn elsewhere(response: &reqwest::Response) -> Option<Url> {
 
 /// A name, resolved to public addresses only when it is asked, or a public address; never the
 /// proxy's own host.
-fn may_follow(url: &Url, proxy: Option<&OutboundProxy>) -> bool {
+pub(super) fn may_follow(url: &Url, proxy: Option<&OutboundProxy>) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };

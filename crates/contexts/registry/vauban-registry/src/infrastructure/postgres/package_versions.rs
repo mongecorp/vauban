@@ -2,13 +2,15 @@ use std::collections::BTreeMap;
 
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
+use vauban_ecosystem::contract::Ecosystem;
 use vauban_storage::contract::Digest;
 
 use super::holdings_changes::publish_holdings_changed;
 use super::usage::quota_held;
 use crate::application::port::{PackageVersions, PackageVersionsError};
 use crate::contract::{
-    ARTEFACT_HELD_AS, ARTEFACT_INGESTED, ArtefactHeldAs, ArtefactIngested, HeldAs, NPM_TARBALL,
+    ARTEFACT_HELD_AS, ARTEFACT_INGESTED, ArtefactHeldAs, ArtefactIngested, CARGO_CRATE, HeldAs,
+    NPM_TARBALL,
 };
 use crate::domain::{HeldVersion, KeptVersion, RepositoryName};
 
@@ -189,7 +191,8 @@ impl PackageVersions for PostgresPackageVersions {
         limit: u64,
     ) -> Result<Vec<ArtefactIngested>, PackageVersionsError> {
         let rows = sqlx::query!(
-            "SELECT repository.name, artefact.digest, package_version.published_by,
+            "SELECT repository.name, repository.ecosystem, artefact.digest,
+                    package_version.published_by,
                     package_version.package, package_version.version
              FROM package_version
              JOIN repository ON repository.id = package_version.repository_id
@@ -213,8 +216,7 @@ impl PackageVersions for PostgresPackageVersions {
                     row.name,
                     row.digest,
                     row.published_by,
-                    row.package,
-                    row.version,
+                    held_as(&row.ecosystem, &row.package, &row.version),
                 )
             })
             .collect())
@@ -228,7 +230,8 @@ impl PackageVersions for PostgresPackageVersions {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let rows = sqlx::query!(
             "SELECT package_version.repository_id, package_version.package,
-                    package_version.version, repository.name, artefact.digest
+                    package_version.version, repository.name, repository.ecosystem,
+                    artefact.digest
              FROM package_version
              JOIN repository ON repository.id = package_version.repository_id
              JOIN artefact ON artefact.id = package_version.artefact_id
@@ -243,11 +246,12 @@ impl PackageVersions for PostgresPackageVersions {
         .await
         .map_err(unavailable)?;
         for row in &rows {
+            let (media_type, held_as) = held_as(&row.ecosystem, &row.package, &row.version);
             let held = ArtefactHeldAs {
                 repository: row.name.clone(),
                 digest: row.digest.clone(),
-                media_type: NPM_TARBALL.to_owned(),
-                held_as: HeldAs::npm(&row.package, &row.version),
+                media_type: media_type.to_owned(),
+                held_as,
             };
             vauban_outbox::enqueue_at(&mut transaction, ARTEFACT_HELD_AS, &held, due)
                 .await
@@ -338,14 +342,15 @@ async fn hold(
     .execute(&mut *transaction)
     .await
     .map_err(unavailable)?;
-    let inserted = sqlx::query!(
-        "INSERT INTO package_version
+    let ecosystem = sqlx::query_scalar!(
+        r#"INSERT INTO package_version
            (repository_id, package, version, artefact_id, integrity, metadata, published_by,
             published_at)
          SELECT repository.id, $2, $3, artefact.id, $5, $6, $7, coalesce($8, now())
          FROM repository, artefact
          WHERE repository.name = $1 AND artefact.digest = $4
-         ON CONFLICT (repository_id, package, version) DO NOTHING",
+         ON CONFLICT (repository_id, package, version) DO NOTHING
+         RETURNING (SELECT ecosystem FROM repository WHERE id = repository_id) AS "ecosystem!""#,
         repository,
         version.package,
         version.version,
@@ -355,12 +360,10 @@ async fn hold(
         version.published_by.as_uuid(),
         version.published_at,
     )
-    .execute(&mut *transaction)
+    .fetch_optional(&mut *transaction)
     .await
-    .map_err(unavailable)?;
-    if inserted.rows_affected() == 0 {
-        return Err(PackageVersionsError::VersionTaken);
-    }
+    .map_err(unavailable)?
+    .ok_or(PackageVersionsError::VersionTaken)?;
     let referenced = sqlx::query!(
         "UPDATE blob SET reference_count = reference_count + 1, unreferenced_since = NULL
          WHERE digest = $1 AND NOT is_deleting",
@@ -392,42 +395,49 @@ async fn hold(
         )
         .await?;
     }
-    ingest(transaction, version).await
+    ingest(transaction, version, &ecosystem).await
 }
 
 /// The version's tarball, ingested so analysis may begin, in the same transaction it is held in.
 async fn ingest(
     transaction: &mut PgConnection,
     version: &HeldVersion,
+    ecosystem: &str,
 ) -> Result<(), PackageVersionsError> {
     let ingested = ingested_tarball(
         version.repository.to_string(),
         version.tarball.to_string(),
         version.published_by.as_uuid(),
-        version.package.clone(),
-        version.version.clone(),
+        held_as(ecosystem, &version.package, &version.version),
     );
     vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
         .await
         .map_err(unavailable)
 }
 
-/// A held version's tarball, ingested as an npm tarball on its publisher's account, as the
-/// package it is held as.
+/// The media type and the package a repository of `ecosystem` holds a version as.
+fn held_as(ecosystem: &str, package: &str, version: &str) -> (&'static str, HeldAs) {
+    if ecosystem == Ecosystem::Cargo.as_str() {
+        (CARGO_CRATE, HeldAs::cargo(package, version))
+    } else {
+        (NPM_TARBALL, HeldAs::npm(package, version))
+    }
+}
+
+/// A held version's tarball, ingested on its publisher's account as the package it is held as.
 fn ingested_tarball(
     repository: String,
     tarball: String,
     published_by: uuid::Uuid,
-    package: String,
-    version: String,
+    (media_type, held_as): (&str, HeldAs),
 ) -> ArtefactIngested {
     ArtefactIngested {
         repository,
         digest: tarball,
-        media_type: NPM_TARBALL.to_owned(),
+        media_type: media_type.to_owned(),
         pushed_by: Some(published_by.to_string()),
         is_pulled_through: false,
-        held_as: Some(HeldAs::npm(&package, &version)),
+        held_as: Some(held_as),
     }
 }
 

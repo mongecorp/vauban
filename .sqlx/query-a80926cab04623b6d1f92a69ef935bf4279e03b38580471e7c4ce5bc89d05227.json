@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT repository.name, artefact.digest, package_version.published_by,\n                    package_version.package, package_version.version\n             FROM package_version\n             JOIN repository ON repository.id = package_version.repository_id\n             JOIN artefact ON artefact.id = package_version.artefact_id\n             WHERE package_version.ingested_again_at IS NULL\n               AND package_version.published_at < $3\n             ORDER BY package_version.published_at, package_version.repository_id,\n                      package_version.package, package_version.version\n             OFFSET $1 LIMIT $2",
+  "query": "SELECT repository.name, repository.ecosystem, artefact.digest,\n                    package_version.published_by,\n                    package_version.package, package_version.version\n             FROM package_version\n             JOIN repository ON repository.id = package_version.repository_id\n             JOIN artefact ON artefact.id = package_version.artefact_id\n             WHERE package_version.ingested_again_at IS NULL\n               AND package_version.published_at < $3\n             ORDER BY package_version.published_at, package_version.repository_id,\n                      package_version.package, package_version.version\n             OFFSET $1 LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,17 @@
       },
       {
         "ordinal": 1,
+        "name": "ecosystem",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "ecosystem"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "digest",
         "type_info": "Text",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "published_by",
         "type_info": "Uuid",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "package",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "version",
         "type_info": "Text",
         "origin": {
@@ -71,8 +82,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "9b580e9d9cca8b54484139b6d339c2ce0b21c2945d43f07b477c902b2ba30ceb"
+  "hash": "a80926cab04623b6d1f92a69ef935bf4279e03b38580471e7c4ce5bc89d05227"
 }
