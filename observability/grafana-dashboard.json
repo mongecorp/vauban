@@ -558,7 +558,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(vauban_requests_failed_total{job=\"$job\", status!=\"502\"}[5m])) / sum(rate(vauban_requests_answered_total{job=\"$job\"}[5m]))",
+          "expr": "sum(rate(vauban_requests_failed_total{job=\"$job\", status!=\"502\"}[5m])) / (sum(rate(vauban_requests_answered_total{job=\"$job\"}[5m])) > 0) or 0 * sum(rate(vauban_requests_answered_total{job=\"$job\"}[5m]))",
           "instant": true,
           "range": false,
           "legendFormat": "__auto"
@@ -1100,7 +1100,7 @@
       "id": 15,
       "type": "stat",
       "title": "Read cache",
-      "description": "Repeated failures disable the read cache until serve restarts. A full cache is a healthy one.",
+      "description": "Repeated failures disable the read cache until serve restarts. Not used: nothing was read through it since serve started, as when none is configured. A full cache is a healthy one.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1118,7 +1118,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max(vauban_read_cache_disabled{job=\"$job\"})",
+          "expr": "max(vauban_read_cache_disabled{job=\"$job\"}) + 2 * ((sum(vauban_read_cache_hits_total{job=\"$job\"}) + sum(vauban_read_cache_misses_total{job=\"$job\"}) + sum(vauban_read_cache_bypasses_total{job=\"$job\"}) + sum(vauban_read_cache_size_bytes{job=\"$job\"})) == bool 0)",
           "instant": true,
           "range": false,
           "legendFormat": "__auto"
@@ -1154,6 +1154,11 @@
                 "1": {
                   "text": "disabled",
                   "index": 1
+                },
+                "2": {
+                  "text": "not used",
+                  "color": "text",
+                  "index": 2
                 }
               }
             }
@@ -1182,7 +1187,7 @@
       "id": 16,
       "type": "stat",
       "title": "Cache bypassed",
-      "description": "The share of reads a cache error sent around it, over 30 minutes: VaubanReadCacheBypassing.",
+      "description": "The share of reads a cache error sent around it, over 30 minutes, 0 when nothing is read through it: VaubanReadCacheBypassing.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1200,7 +1205,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m])) / (sum(rate(vauban_read_cache_hits_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_misses_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m])))",
+          "expr": "sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m])) / ((sum(rate(vauban_read_cache_hits_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_misses_total{job=\"$job\"}[30m])) + sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m]))) > 0) or 0 * sum(rate(vauban_read_cache_bypasses_total{job=\"$job\"}[30m]))",
           "instant": true,
           "range": false,
           "legendFormat": "__auto"
@@ -4367,7 +4372,7 @@
           "id": 58,
           "type": "timeseries",
           "title": "Requests failed",
-          "description": "Requests the store failed, refused or never answered.",
+          "description": "Requests the store failed, refused or never answered. 0 is what you want; a gap is metrics missing.",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
@@ -4385,7 +4390,7 @@
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum by (operation) (rate(vauban_store_requests_failed_total{job=\"$job\"}[$__rate_interval])) > 0",
+              "expr": "sum by (operation) (rate(vauban_store_requests_failed_total{job=\"$job\"}[$__rate_interval]))",
               "legendFormat": "{{operation}}",
               "range": true,
               "instant": false
@@ -4406,7 +4411,7 @@
                 "mode": "palette-classic"
               },
               "min": 0,
-              "noValue": "none failed"
+              "noValue": "no data"
             },
             "overrides": [
               {
