@@ -1,5 +1,7 @@
 //! The npm, Maven and Cargo protocols, answered from the registry.
 
+use std::time::Duration;
+
 use axum::Router;
 use vauban_ecosystem::infrastructure::feed_advisories::FeedAdvisories;
 use vauban_ecosystem::infrastructure::http::cargo::Cargo;
@@ -16,15 +18,17 @@ use vauban_intel::infrastructure::postgres::PostgresFiledAdvisories;
 use vauban_memory_budget::MemoryBudget;
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::{
-    DownloadPlaces, LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, MavenPullThrough,
-    PackageDeprecation, PackageDownload, PackagePublication, PackageReading, PackageTagging,
-    WITHDRAWAL_WINDOW,
+    DownloadPlaces, IndexReading, LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload,
+    MavenPullThrough, PackageDeprecation, PackageDownload, PackagePublication, PackageReading,
+    PackageTagging, WITHDRAWAL_WINDOW,
 };
+use vauban_registry::infrastructure::cargo_upstream::HttpCrateUpstream;
 use vauban_registry::infrastructure::postgres::{
-    PostgresMavenFiles, PostgresPackageVersions, PostgresRemoteMavenVersions, PostgresRepositories,
+    PostgresIndexFiles, PostgresMavenFiles, PostgresPackageVersions, PostgresRemoteMavenVersions,
+    PostgresRepositories,
 };
 
-use crate::cargo_repositories::RegistryCargoRepositories;
+use crate::cargo_repositories::{RegistryCargoIndex, RegistryCargoRepositories};
 use crate::contexts::authorising;
 use crate::contexts::registry::NpmUpstreamSettings;
 use crate::contexts::registry::protocols::Protocols;
@@ -32,6 +36,10 @@ use crate::maven_repositories::{
     RegistryMavenDeployments, RegistryMavenDownloads, RegistryMavenRepositories,
 };
 use crate::npm_repositories::{RegistryNpmPackages, RegistryNpmRepositories};
+
+/// How long an index file kept from an upstream is served before the upstream is asked again, as long
+/// as crates.io lets a cache keep one.
+const INDEX_FILE_FRESH_FOR: Duration = Duration::from_secs(600);
 
 pub fn npm_protocol(
     shared: &Protocols,
@@ -90,11 +98,18 @@ pub fn npm_protocol(
     Ok(npm::router(npm.reached_through(origin).within(memory)))
 }
 
-pub fn cargo_protocol(shared: &Protocols, origin: PublicOrigin) -> Router {
+pub fn cargo_protocol(shared: &Protocols, memory: MemoryBudget, origin: PublicOrigin) -> Router {
     let pool = &shared.pool;
     let repositories =
         RegistryCargoRepositories::new(PostgresRepositories::new(pool.clone()), authorising(pool));
-    cargo::router(Cargo::new(shared.bearers(), repositories, origin))
+    let index = RegistryCargoIndex(IndexReading {
+        repositories: PostgresRepositories::new(pool.clone()),
+        access: shared.access(),
+        upstream: HttpCrateUpstream::default().within(memory.clone()),
+        index_files: PostgresIndexFiles::new(pool.clone(), memory),
+        fresh_for: INDEX_FILE_FRESH_FOR,
+    });
+    cargo::router(Cargo::new(shared.bearers(), repositories, index, origin))
 }
 
 pub fn maven_protocol(shared: &Protocols, proxies: TrustedProxies, origin: PublicOrigin) -> Router {

@@ -9,6 +9,7 @@ mod attachments_beside_their_image;
 mod attested_on_its_index;
 mod audited_registry;
 mod cargo_protocol;
+mod cargo_remote;
 mod carried_bundle_age;
 mod components_not_compared;
 mod composition;

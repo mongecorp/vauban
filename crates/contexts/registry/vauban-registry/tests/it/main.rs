@@ -11,6 +11,7 @@ mod fetched_again;
 mod held_under;
 mod holdings_changes;
 mod idle_uploads;
+mod index_file_memory;
 mod indexed_images_api;
 mod ingest_activity;
 mod logged;

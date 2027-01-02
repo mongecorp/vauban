@@ -5,8 +5,9 @@ use futures_util::StreamExt;
 use reqwest::redirect::{Attempt, Policy};
 use reqwest::{StatusCode, header};
 use serde::de::IgnoredAny;
-use vauban_memory_budget::{MemoryBudget, Share};
+use vauban_memory_budget::MemoryBudget;
 
+use super::held_bytes::read_within;
 use super::upstream::retry_after_seconds;
 use crate::application::port::{PackageUpstream, PackageUpstreamError};
 use crate::domain::{Upstream, UpstreamPackument};
@@ -24,18 +25,6 @@ pub struct HttpPackageUpstream {
     client: reqwest::Client,
     tokens: Tokens,
     memory: MemoryBudget,
-}
-
-/// A tarball, and its share of the memory budget, given back once it is dropped.
-struct HeldTarball {
-    content: Vec<u8>,
-    _share: Share,
-}
-
-impl AsRef<[u8]> for HeldTarball {
-    fn as_ref(&self) -> &[u8] {
-        &self.content
-    }
 }
 
 impl Default for HttpPackageUpstream {
@@ -79,22 +68,10 @@ impl HttpPackageUpstream {
             request = request.bearer_auth(token);
         }
         let response = request.send().await.map_err(unreachable)?;
-        let status = response.status();
-        let is_limiting = !status.is_success()
-            && (response.headers().contains_key(header::RETRY_AFTER)
-                || matches!(
-                    status,
-                    StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
-                ));
-        if is_limiting {
-            let upstream = response.url().origin().ascii_serialization();
-            let retry_after = retry_after_seconds(response.headers());
-            tracing::warn!(%upstream, %status, retry_after_seconds = ?retry_after, "an upstream is limiting requests");
-            return Err(PackageUpstreamError::Limited {
-                retry_after: retry_after.map(std::time::Duration::from_secs),
-            });
+        if let Some(limited) = limited(&response) {
+            return Err(limited);
         }
-        match status {
+        match response.status() {
             StatusCode::NOT_FOUND => Ok(None),
             status if status.is_success() => Ok(Some(response)),
             status => Err(PackageUpstreamError::Refused(status.as_u16())),
@@ -132,22 +109,33 @@ impl PackageUpstream for HttpPackageUpstream {
         let Some(answer) = self.answer(url, "*/*").await? else {
             return Ok(None);
         };
-        let limit = MAX_UPSTREAM_TARBALL_BYTES.min(self.memory.largest_to_store());
-        // One of unknown length may turn out as large as any.
-        let bytes = answer.content_length().unwrap_or(limit as u64);
-        if bytes > limit as u64 {
-            return Err(PackageUpstreamError::TooLarge { bytes, limit });
-        }
-        let share = self.memory.share_to_store(bytes as usize).await?;
-        Ok(Some(Bytes::from_owner(HeldTarball {
-            content: bounded(answer, limit).await?,
-            _share: share,
-        })))
+        let tarball = read_within(&self.memory, answer, MAX_UPSTREAM_TARBALL_BYTES).await?;
+        Ok(Some(tarball))
     }
 }
 
+/// The wait `response` asks for when the upstream limits requests; none for any other answer.
+pub(super) fn limited(response: &reqwest::Response) -> Option<PackageUpstreamError> {
+    let status = response.status();
+    let is_limiting = !status.is_success()
+        && (response.headers().contains_key(header::RETRY_AFTER)
+            || matches!(
+                status,
+                StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
+            ));
+    if !is_limiting {
+        return None;
+    }
+    let upstream = response.url().origin().ascii_serialization();
+    let retry_after = retry_after_seconds(response.headers());
+    tracing::warn!(%upstream, %status, retry_after_seconds = ?retry_after, "an upstream is limiting requests");
+    Some(PackageUpstreamError::Limited {
+        retry_after: retry_after.map(std::time::Duration::from_secs),
+    })
+}
+
 /// Follows a redirect only within the origin it was asked of.
-fn within_the_origin(attempt: Attempt) -> reqwest::redirect::Action {
+pub(super) fn within_the_origin(attempt: Attempt) -> reqwest::redirect::Action {
     let is_same_origin = attempt
         .previous()
         .first()
@@ -159,7 +147,7 @@ fn within_the_origin(attempt: Attempt) -> reqwest::redirect::Action {
     }
 }
 
-async fn bounded(
+pub(super) async fn bounded(
     response: reqwest::Response,
     bound: usize,
 ) -> Result<Vec<u8>, PackageUpstreamError> {
@@ -184,7 +172,9 @@ async fn bounded(
     Ok(body)
 }
 
-fn unreachable(error: impl std::error::Error + Send + Sync + 'static) -> PackageUpstreamError {
+pub(super) fn unreachable(
+    error: impl std::error::Error + Send + Sync + 'static,
+) -> PackageUpstreamError {
     PackageUpstreamError::Unreachable(Box::new(error))
 }
 

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE upstream_index_file f SET asked_at = now()\n               FROM repository r\n              WHERE r.id = f.repository_id AND r.name = $1 AND f.crate_name = $2\n                AND f.asked_at < now() - make_interval(secs => $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "92050ce7558fcaad67f0df94e597aa73af7924d3ac8dc889f836960b36428866"
+}

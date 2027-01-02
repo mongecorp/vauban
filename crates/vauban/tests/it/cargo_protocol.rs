@@ -3,7 +3,7 @@
 use crate::served_registry::{Answer, ServedRegistry};
 
 /// The registry with `declaration` applied to it.
-async fn declaring(declaration: &str) -> ServedRegistry {
+pub async fn declaring(declaration: &str) -> ServedRegistry {
     let registry = ServedRegistry::holding(&[]).await;
     let output = registry
         .database
@@ -119,11 +119,7 @@ async fn cargo_without_a_live_token_is_told_where_to_make_one() {
 
     let refused = registry.reads_anonymously("/cargo/team/crates/config.json");
 
-    let told = refused
-        .head
-        .lines()
-        .find_map(|line| line.strip_prefix("www-authenticate: "))
-        .unwrap_or_default();
+    let told = refused.header("www-authenticate");
     assert!(
         refused.status == 401
             && told.starts_with("Cargo login_url=\"http://127.0.0.1:")

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.content, f.entity_tag\n               FROM upstream_index_file f\n               JOIN repository r ON r.id = f.repository_id\n              WHERE r.name = $1 AND f.crate_name = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "content",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "upstream_index_file",
+            "name": "content"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "entity_tag",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upstream_index_file",
+            "name": "entity_tag"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "71f5dcacc8ae620e46d5711c793031c1d7b0b8d555ab35045456e8623cc0e690"
+}
