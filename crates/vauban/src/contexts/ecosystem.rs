@@ -94,7 +94,7 @@ pub fn cargo_protocol(shared: &Protocols, origin: PublicOrigin) -> Router {
     let pool = &shared.pool;
     let repositories =
         RegistryCargoRepositories::new(PostgresRepositories::new(pool.clone()), authorising(pool));
-    cargo::router(Cargo::new(repositories, origin))
+    cargo::router(Cargo::new(shared.bearers(), repositories, origin))
 }
 
 pub fn maven_protocol(shared: &Protocols, proxies: TrustedProxies, origin: PublicOrigin) -> Router {
