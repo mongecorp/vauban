@@ -11,6 +11,10 @@ path. This chart installs one release of it:
 | `maintain` | CronJob | garbage collection, retention, session purge and advisory feeds, while the registry is on |
 | `migrate` | Job, a `pre-install` and `pre-upgrade` hook | checks the database, then migrates it, before any pod starts |
 
+The two `serve` of 512 MiB it installs by default take up to 50 CI jobs at once. As load tested, each job
+installs about 800 npm packages and 300 Maven libraries, pulls an image and pushes one, and 30% of what
+it asks for was never asked before.
+
 The chart ships no database and no object store. It needs:
 
 - Kubernetes 1.30 or later; with `gateway.enabled`, the Gateway API (`gateway.networking.k8s.io/v1`), on
@@ -961,13 +965,15 @@ default only because it needs KEDA, which your cluster may not run yet.
 | | Adds a pod when | From, to |
 | --- | --- | --- |
 | `serve` | its pods use more than half of their memory limit, on average | 2 to 3 |
+| | more than one transfer per pod waits for memory | |
 | | each pod sends more than 100 MB/s | |
 | `work` | more than 100 events per pod wait in the outbox | 2 to 4 |
 | | the oldest event has waited more than 5 minutes | |
 
 Half of the limit is what keeps room for a burst: as much memory is free as is used, so one pod's worth of two, and
-two of four. A new pod takes about a minute to help, and that room is what serves the requests until then. At
-`maxReplicas` nothing more is added: raise it if `serve` stays there.
+two of four. A new pod takes about a minute to help, and that room is what serves the requests until then. A transfer
+waits 30 seconds at most, so the pod a wait adds serves those that follow, not the one that waited. At `maxReplicas`
+nothing more is added: raise it if `serve` stays there.
 
 **1. Install KEDA.** [KEDA](https://keda.sh) asks Prometheus how much there is to do, and sets the number of pods
 by it. You need both, and Prometheus must scrape Vauban and the kubelets.

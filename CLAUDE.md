@@ -44,6 +44,7 @@ when a machine of ours runs it, in `scripts/` when only CI does, and never in a 
 | chrome — the rail, the trail, the page frame | `web/src/app/shell/` — mounted once, and no feature renders its own |
 | a colour | `web/src/styles.css`, and nowhere else |
 | a route | `web/src/app/app.routes.ts` **and** `web/e2e/routes.ts` |
+| an ecosystem | the contexts above, **and** its CI job in `tests/load/scenarios/<ecosystem>.sh` |
 | a build step or a gate | the `justfile` — CI invokes the same recipe |
 | a step only CI runs — publishing, signing, pruning | `scripts/release/` or `scripts/ci/`, called by the workflow, with no recipe |
 | a test of such a step | beside its script, as `<script>.test.sh` — `just scripts-test`, which CI runs only on a pull request that changes `scripts/` |

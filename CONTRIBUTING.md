@@ -110,6 +110,7 @@ fixed, or accepted there with its reason and the `analysis` job run again.
 | `scripts-test` | what `scripts/` does, script by script; for a release, signed with a throwaway key against a local registry: what is published verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused, as is a chart without its signed SBOM. CI runs it on a pull request that changes `scripts/`, the justfile or the images the scripts run, and nowhere else |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest. Given a namespace, it fails on a `serve` pod that ended by itself, was evicted or restarted, and not on one the cluster deleted. Nightly for four hours where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, its log masked by `soak-masks` |
 | `minikube-up [helm arguments]` · `minikube-down` | this tree on a minikube of your machine ([below](#on-a-cluster-of-your-machine)), and its removal |
+| `load [jobs] [replicas] [scenarios] [empty\|kept\|percent] [image]` | CI jobs at once, more at each step of `jobs`, on serves held to the chart's memory limit: each installs, resolves, pulls and pushes as [every ecosystem's scenario](#a-new-ecosystem-is-load-tested) says, from upstreams this machine makes up. It fails on a request lost, a restart, or a serve past 90% of its memory, and says how many jobs were held. Each night, by the `load` workflow |
 | `minikube-soak <seconds> [clients]` | `soak` against that install, from as many clients at once as asked |
 | `upgrade-rehearsal [old]` · `upgrade-across-zones [old]` | before a release: this tree over the last one by `helm upgrade`, back by `helm rollback`, then a node drained and a setting changed, on a kind cluster, under pulls, pushes and probes. It fails on one request lost, a pod restarted or a delivery parked. The `upgrade` workflow runs it by hand. The second then loses a zone, and says what a client saw |
 | `budget-scale [artefacts]` | re-evaluation's budgets on a generated corpus of 500,000 artefacts, on a database emptied for it, some 22 GB. The `scale` workflow runs it by hand |
@@ -236,6 +237,28 @@ just minikube-down                            # that minikube and all it holds, 
 
 For more load, make it larger the first time: `MINIKUBE_CPUS=6 MINIKUBE_MEMORY=8g just minikube-up`. Only your machine
 reaches it, over HTTP, so it enrols no passkey.
+
+## A new ecosystem is load tested
+
+An ecosystem Vauban serves has its scenario in `tests/load/scenarios/<ecosystem>.sh`, in the pull
+request that lets a client install from it. The load test runs every scenario together, so one
+ecosystem's load is seen to take nothing down for the others. A scenario is two functions:
+
+- `<ecosystem>_repositories <step>` prints the repositories it declares, one to a line. Each step has
+  a remote of its own, so that it starts with nothing kept.
+- `<ecosystem>_job <serve> <step> <job>` is what one CI job asks of that serve: as many requests at once as
+  the real client sends, each through `requests`, which tells a request served from one lost. Where
+  `is_own <number>` says so, it asks for `<name>-of-<job>`, which no other job asks for.
+
+What it pulls through is made up in `tests/load/upstream.py`, in the sizes real packages have, the
+largest included: a load test never asks anything of a public registry.
+
+```bash
+just load                              # two jobs at once, every scenario, on two serves
+just load "10 20 40" 2 "npm oci"       # until something gives
+just load "20 50" 2 "" kept            # every remote filled first, every job asking for the same
+just load "20 50" 2 "" 30              # the same, but 30% of what each job asks was never asked before
+```
 
 ## The gates that are architecture
 

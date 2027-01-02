@@ -336,6 +336,19 @@ s3-compat implementation:
 soak url seconds namespace="":
     @./tests/soak/run.sh {{ quote(url) }} {{ seconds }} {{ quote(namespace) }}
 
+# CI jobs at once, more at each step, on serves held to the chart's memory limit: none restarts, nears its
+# limit or fails a request. Each ecosystem adds its scenario. The remotes start `empty`, `kept` full, or
+# full but for a percentage that is each job's own. Of this tree, or of `image`.
+load jobs="2" replicas="2" scenarios="" start="empty" image="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    image={{ quote(image) }}
+    if [[ -z "$image" ]]; then
+      image=vauban:load
+      docker build --target production --tag "$image" .
+    fi
+    ./tests/load/run.sh "$image" {{ quote(jobs) }} {{ quote(replicas) }} {{ quote(scenarios) }} {{ quote(start) }}
+
 # An upgrade from `old`, the last release by default, to this tree, its rollback, a node drained and a setting
 # changed, each under load, on a kind cluster of this machine: nothing may be lost.
 upgrade-rehearsal old="":
