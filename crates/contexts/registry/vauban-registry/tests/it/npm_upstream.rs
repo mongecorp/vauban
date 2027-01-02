@@ -3,6 +3,7 @@
 //! bound, and no redirect followed to another origin.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{Request, State};
@@ -42,6 +43,7 @@ async fn answer(State(fake): State<Fake>, request: Request) -> Response {
         }
         "/huge" => vec![b' '; MAX_UPSTREAM_PACKUMENT_BYTES + 1].into_response(),
         "/left-pad/-/left-pad-1.0.0.tgz" => b"left-pad 1.0.0".to_vec().into_response(),
+        "/largest/-/largest-1.0.0.tgz" => vec![0u8; MAX_UPSTREAM_TARBALL_BYTES].into_response(),
         "/huge/-/huge-1.0.0.tgz" => vec![0u8; MAX_UPSTREAM_TARBALL_BYTES + 1].into_response(),
         "/moved/-/moved-1.0.0.tgz" => {
             let mut headers = HeaderMap::new();
@@ -110,7 +112,7 @@ async fn reads_a_package_s_document_by_its_name() {
         .expect("upstream answers")
         .expect("a document");
 
-    assert_eq!(packument.document()["name"], "left-pad");
+    assert!(packument.document().starts_with(br#"{"name":"left-pad""#));
 }
 
 #[tokio::test]
@@ -123,7 +125,7 @@ async fn reads_a_scoped_package_with_the_slash_in_its_name_encoded() {
         .expect("upstream answers")
         .expect("a document");
 
-    assert_eq!(packument.document()["name"], "@scope/pad");
+    assert!(packument.document().starts_with(br#"{"name":"@scope/pad""#));
 }
 
 #[tokio::test]
@@ -161,7 +163,7 @@ async fn reads_a_tarball_upstream_serves_on_its_own_origin() {
         .await
         .expect("upstream answers");
 
-    assert_eq!(tarball, Some(b"left-pad 1.0.0".to_vec()));
+    assert_eq!(tarball, Some("left-pad 1.0.0".into()));
 }
 
 #[tokio::test]
@@ -173,6 +175,28 @@ async fn refuses_a_tarball_larger_than_any_it_reads() {
         .await;
 
     assert!(matches!(tarball, Err(PackageUpstreamError::TooLarge)));
+}
+
+#[tokio::test]
+async fn reads_a_third_of_the_largest_tarballs_once_one_of_two_is_let_go() {
+    let served = served().await;
+    let upstream = HttpPackageUpstream::new();
+    let url = served.url("/largest/-/largest-1.0.0.tgz");
+    let read = || async {
+        upstream
+            .tarball(&served.upstream, &url)
+            .await
+            .expect("upstream answers")
+            .expect("a tarball")
+    };
+    let (first, _second) = (read().await, read().await);
+
+    let waiting = tokio::time::timeout(Duration::from_secs(1), read()).await;
+    drop(first);
+    let third = read().await;
+
+    assert!(waiting.is_err());
+    assert_eq!(third.len(), MAX_UPSTREAM_TARBALL_BYTES);
 }
 
 #[tokio::test]

@@ -213,6 +213,7 @@ impl ImagesOfIndexes for Listed {
                 architecture: architecture.to_owned(),
                 variant: variant.map(str::to_owned),
             }),
+            is_held: true,
         };
         Ok(Some(vec![
             listed(AMD64, "amd64", None),

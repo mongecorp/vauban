@@ -4,8 +4,8 @@ use std::time::Duration;
 use vauban_identity_contract::{Action, Caller};
 
 use super::port::{
-    Access, KeptPackument, PackageUpstream, PackageUpstreamError, PackageVersions, Repositories,
-    RepositoryAccess, UpstreamPackuments,
+    Access, KeptPackument, PackageUpstream, PackageUpstreamError, PackageVersions, PackumentPart,
+    Repositories, RepositoryAccess, UpstreamPackuments,
 };
 use super::{PackagePullThrough, PullThroughFailed};
 use vauban_ecosystem::contract::Ecosystem;
@@ -110,7 +110,12 @@ where
         }
         let upstream = self
             .pull_through
-            .packument(&self.repositories, repository, package)
+            .packument(
+                &self.repositories,
+                repository,
+                package,
+                PackumentPart::Whole,
+            )
             .await?;
         Ok(match upstream {
             Some(upstream) => listed_upstream(&upstream, held),
@@ -169,7 +174,12 @@ where
     ) -> Result<BTreeMap<String, String>, PackageReadingUnavailable> {
         let upstream = self
             .pull_through
-            .packument(&self.repositories, repository, package)
+            .packument(
+                &self.repositories,
+                repository,
+                package,
+                PackumentPart::DistTags,
+            )
             .await?;
         let name = repository.name();
         let Some(upstream) = upstream else {
@@ -201,7 +211,7 @@ fn listed_upstream(upstream: &KeptPackument, held: Vec<KeptVersion>) -> Vec<List
             continue;
         };
         listed.push(ListedVersion {
-            deprecated: version.metadata["deprecated"].as_str().map(str::to_owned),
+            deprecated: version.deprecated,
             version: version.version,
             integrity,
             metadata: version.metadata,

@@ -6,6 +6,7 @@ mod deploy_maven_file;
 mod deprecate_package_versions;
 mod download_maven_file;
 mod download_package_version;
+mod download_places;
 mod enforce_policy;
 mod expire_idle_uploads;
 mod fetched_images;
@@ -44,6 +45,7 @@ pub use deploy_maven_file::{
 pub use deprecate_package_versions::{DeprecationRefused, PackageDeprecation};
 pub use download_maven_file::{MavenDownload, MavenDownloaded};
 pub use download_package_version::{Downloaded, PackageDownload};
+pub use download_places::DownloadPlaces;
 pub use enforce_policy::{
     EnforcePolicyError, Enforcing, disable_enforcement, enable_enforcement, enforcement_impact,
 };
@@ -74,7 +76,7 @@ pub use read_repositories::{
 };
 pub use readable_placements::{
     ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, ListFacts, Narrowing,
-    ReadablePlacements, VERDICT_SCAN_PAGES,
+    ReadablePlacements, ShownPlacement, VERDICT_SCAN_PAGES,
 };
 pub use remote_above::remote_above;
 pub use retire_undeclared_repositories::{Retirements, retire_undeclared_repositories};

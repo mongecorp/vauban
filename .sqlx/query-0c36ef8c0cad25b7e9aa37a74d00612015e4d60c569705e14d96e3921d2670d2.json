@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE upstream_packument p\n                SET document = convert_from($3, 'UTF8')::jsonb, fetched_at = now(), refreshing_since = NULL\n               FROM repository r\n              WHERE r.id = p.repository_id AND r.name = $1 AND p.package = $2\n                AND p.fetched_at = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Bytea",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0c36ef8c0cad25b7e9aa37a74d00612015e4d60c569705e14d96e3921d2670d2"
+}

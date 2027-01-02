@@ -10,9 +10,9 @@ use vauban_storage::contract::{BlobStore, BlobStoreError, Digest};
 use super::error::OciError;
 use super::manifests::{self, Arrival};
 use super::remote_attachments::{LONGEST_ASKING, is_attachment};
+use crate::application::DownloadPlaces;
 use crate::application::port::{Manifests, Repositories, RepositoriesError};
 use crate::domain::{MOST_LISTED_MANIFESTS, Repository, Upstream, UpstreamOutcome};
-use crate::infrastructure::download_places::DownloadPlaces;
 use crate::infrastructure::joined::Joined;
 use crate::infrastructure::upstream::{HttpUpstream, UpstreamError, UpstreamManifest};
 
@@ -34,6 +34,11 @@ impl UpstreamDownloads {
             places: DownloadPlaces::new(at_once),
             running: Joined::default(),
         }
+    }
+
+    /// The places these downloads take, for whatever else this process downloads to share.
+    pub fn places(&self) -> DownloadPlaces {
+        self.places.clone()
     }
 
     /// Serves an image without what is attached to it once fetching that takes longer than

@@ -6065,6 +6065,7 @@ version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "bytes",
  "flate2",
  "futures-util",
  "md-5",
@@ -6315,6 +6316,7 @@ version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "bytes",
  "futures-util",
  "httpdate",
  "md-5",

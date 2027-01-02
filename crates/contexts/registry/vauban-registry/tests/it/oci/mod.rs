@@ -23,9 +23,9 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::port::{MavenFiles, PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    ChecksumRefused, DeployRefused, Deployed, Downloaded, FetchedImages, IdleSweep, ListedImages,
-    MavenDeployment, MavenDownload, MavenDownloaded, MavenPullThrough, PackageDeprecation,
-    PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
+    ChecksumRefused, DeployRefused, Deployed, DownloadPlaces, Downloaded, FetchedImages, IdleSweep,
+    ListedImages, MavenDeployment, MavenDownload, MavenDownloaded, MavenPullThrough,
+    PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
     PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment,
     TagRefreshes, UpstreamTags, WITHDRAWAL_WINDOW, apply_retention, declare_repositories,
     expire_idle_uploads, flush_pulls, keep_flushing,
@@ -2230,6 +2230,8 @@ impl Registry {
             upstream: HttpPackageUpstream::new(),
             packuments: PostgresUpstreamPackuments::new(self.pool.clone()),
             refresh_after: std::time::Duration::from_secs(600),
+            places: DownloadPlaces::new(8),
+            document_places: DownloadPlaces::new(3),
         }
     }
 

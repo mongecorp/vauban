@@ -14,8 +14,9 @@ use vauban_intel::application::AdvisoriesAffecting;
 use vauban_intel::infrastructure::postgres::PostgresFiledAdvisories;
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::{
-    LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, MavenPullThrough, PackageDeprecation,
-    PackageDownload, PackagePublication, PackageReading, PackageTagging, WITHDRAWAL_WINDOW,
+    DownloadPlaces, LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, MavenPullThrough,
+    PackageDeprecation, PackageDownload, PackagePublication, PackageReading, PackageTagging,
+    WITHDRAWAL_WINDOW,
 };
 use vauban_registry::infrastructure::postgres::{
     PostgresMavenFiles, PostgresPackageVersions, PostgresRemoteMavenVersions, PostgresRepositories,
@@ -32,9 +33,11 @@ use crate::npm_repositories::{RegistryNpmPackages, RegistryNpmRepositories};
 pub fn npm_protocol(
     shared: &Protocols,
     upstream: &NpmUpstreamSettings,
+    places: DownloadPlaces,
     origin: PublicOrigin,
 ) -> Result<Router, Box<dyn std::error::Error>> {
     let pool = &shared.pool;
+    let pull_through = upstream.pull_through(pool, places)?;
     let packages = RegistryNpmPackages {
         publication: PackagePublication {
             repositories: PostgresRepositories::new(pool.clone()),
@@ -47,7 +50,7 @@ pub fn npm_protocol(
             repositories: PostgresRepositories::new(pool.clone()),
             access: shared.access(),
             versions: PostgresPackageVersions::new(pool.clone()),
-            pull_through: upstream.pull_through(pool)?,
+            pull_through: pull_through.clone(),
         },
         download: PackageDownload {
             repositories: PostgresRepositories::new(pool.clone()),
@@ -55,7 +58,7 @@ pub fn npm_protocol(
             versions: PostgresPackageVersions::new(pool.clone()),
             store: shared.cache.clone(),
             enforcement: shared.enforcement.clone(),
-            pull_through: upstream.pull_through(pool)?,
+            pull_through,
             trail: shared.trail(),
         },
         tagging: PackageTagging {

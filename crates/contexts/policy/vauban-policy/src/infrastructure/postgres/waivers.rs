@@ -10,7 +10,9 @@ use vauban_policy_contract::{
 };
 
 use crate::application::expiring_waivers;
-use crate::application::port::{WaiverRegister, WaiverSet, Waivers, WaiversError};
+use crate::application::port::{
+    WaiverCounts, WaiverListing, WaiverPlace, WaiverRegister, WaiverSet, Waivers, WaiversError,
+};
 use crate::contract::{ExpiringWaivers, PolicyStateUnavailable};
 use crate::domain::{RegisteredWaiver, Waiver, WaiverEnd, WaiverScope};
 
@@ -177,18 +179,86 @@ impl Waivers for PostgresWaivers {
 }
 
 impl WaiverRegister for PostgresWaivers {
-    async fn register(&self) -> Result<Vec<RegisteredWaiver>, WaiversError> {
-        let rows = sqlx::query_as!(
-            RegisteredRow,
-            "SELECT id, advisory, records, covers_upstream, scope, artefact, repository, component, authority, justification,
+    async fn authorities(&self) -> Result<Vec<Uuid>, WaiversError> {
+        sqlx::query_scalar!("SELECT DISTINCT authority FROM waiver")
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)
+    }
+
+    async fn page(
+        &self,
+        authorities: &[Uuid],
+        listing: WaiverListing,
+        now: OffsetDateTime,
+        after: Option<WaiverPlace>,
+        limit: i64,
+    ) -> Result<Vec<RegisteredWaiver>, WaiversError> {
+        let (at, id) = (after.map(|place| place.at), after.map(|place| place.id));
+        let rows = match listing {
+            WaiverListing::InForce => {
+                sqlx::query_as!(
+                    RegisteredRow,
+                    "SELECT id, advisory, records, covers_upstream, scope, artefact, repository, component, authority, justification,
                     granted_at, expires_at, revoked_at, lapsed_at
              FROM waiver
-             ORDER BY granted_at DESC, id"
-        )
-        .fetch_all(&self.pool)
-        .await
+             WHERE authority = ANY($1)
+               AND revoked_at IS NULL AND lapsed_at IS NULL AND expires_at > $2
+               AND ($3::timestamptz IS NULL OR (expires_at, id) > ($3, $4::uuid))
+             ORDER BY expires_at, id
+             LIMIT $5",
+                    authorities,
+                    now,
+                    at,
+                    id,
+                    limit,
+                )
+                .fetch_all(&self.pool)
+                .await
+            }
+            WaiverListing::Ended => {
+                sqlx::query_as!(
+                    RegisteredRow,
+                    "SELECT id, advisory, records, covers_upstream, scope, artefact, repository, component, authority, justification,
+                    granted_at, expires_at, revoked_at, lapsed_at
+             FROM waiver
+             WHERE authority = ANY($1)
+               AND (revoked_at IS NOT NULL OR lapsed_at IS NOT NULL OR expires_at <= $2)
+               AND ($3::timestamptz IS NULL
+                    OR (coalesce(revoked_at, lapsed_at, expires_at), id) < ($3, $4::uuid))
+             ORDER BY coalesce(revoked_at, lapsed_at, expires_at) DESC, id DESC
+             LIMIT $5",
+                    authorities,
+                    now,
+                    at,
+                    id,
+                    limit,
+                )
+                .fetch_all(&self.pool)
+                .await
+            }
+        }
         .map_err(unavailable)?;
         rows.into_iter().map(registered_of).collect()
+    }
+
+    async fn counts(
+        &self,
+        authorities: &[Uuid],
+        now: OffsetDateTime,
+    ) -> Result<WaiverCounts, WaiversError> {
+        sqlx::query_as!(
+            WaiverCounts,
+            r#"SELECT count(*) FILTER (WHERE is_in_force) AS "in_force!",
+                      count(*) FILTER (WHERE NOT is_in_force) AS "ended!"
+             FROM (SELECT revoked_at IS NULL AND lapsed_at IS NULL AND expires_at > $2 AS is_in_force
+                   FROM waiver WHERE authority = ANY($1)) AS kept"#,
+            authorities,
+            now,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unavailable)
     }
 
     async fn registered(&self, id: Uuid) -> Result<Option<RegisteredWaiver>, WaiversError> {

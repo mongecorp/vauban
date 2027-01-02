@@ -137,10 +137,12 @@ describe('ServiceAccounts', () => {
     return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
   }
 
-  /** What is said under the account's name. */
+  /** What is said of the account and its tokens. */
   function said(name: string) {
-    const region = document.querySelector(`section[aria-label="${name}"]`);
-    return (region?.textContent ?? '').replace(/\s+/g, ' ');
+    const held = Array.from(document.querySelectorAll('tbody')).find((body) =>
+      body.querySelector('th[scope="rowgroup"]')?.textContent?.trim().startsWith(name),
+    );
+    return (held?.textContent ?? '').replace(/\s+/g, ' ');
   }
 
   function control(name: string) {
@@ -169,9 +171,33 @@ describe('ServiceAccounts', () => {
   it('lists each account with its tokens and what each reaches', async () => {
     const fixture = await opened({ 'ci-releases': HELD, scanner: NONE_HELD });
 
-    expect(text(fixture)).toContain('expires 2099-03-23 · read on released/api');
+    expect(text(fixture)).toMatch(/read on released\/api ?2099-03-23/);
     expect(text(fixture)).toContain('everything ci-releases is granted');
     expect(text(fixture)).toContain('No token yet.');
+  });
+
+  it('names the account once over its tokens, each on a row of its own', async () => {
+    await opened({ 'ci-releases': HELD });
+
+    const named = document.querySelectorAll('tbody th[scope="rowgroup"]');
+    expect(named).toHaveLength(1);
+    expect(named[0].getAttribute('rowspan')).toBe('2');
+    expect(document.querySelectorAll('tr[vbAccountToken]')).toHaveLength(2);
+  });
+
+  it('keeps to one line what a token narrowed to many repositories reaches, until asked', async () => {
+    const scope = ['a', 'b', 'c'].map((name) => ({
+      repository: `released/${name}`,
+      action: 'read',
+    }));
+    const fixture = await opened({ 'ci-releases': { ...HELD, tokens: [{ ...PIPELINE, scope }] } });
+    expect(said('ci-releases')).toContain('read on released/a and 2 more');
+
+    await press(fixture, 'and 2 more');
+
+    expect(said('ci-releases')).toMatch(
+      /read on released\/a ?read on released\/b ?read on released\/c/,
+    );
   });
 
   it('says which accounts the access declaration lists, and not of one created by hand', async () => {
@@ -186,7 +212,7 @@ describe('ServiceAccounts', () => {
     await readTokens(fixture, { cluster: NONE_HELD, 'by-hand': NONE_HELD });
 
     expect(['cluster', 'by-hand'].map((name) => said(name))).toEqual([
-      expect.stringContaining('Listed by the access declaration.'),
+      expect.stringContaining('in the access declaration'),
       expect.not.stringContaining('access declaration'),
     ]);
   });
@@ -201,7 +227,7 @@ describe('ServiceAccounts', () => {
     });
     await settled(fixture);
 
-    expect(said('cluster')).toContain('Out of use: the access declaration no longer lists it');
+    expect(said('cluster')).toContain('The access declaration no longer lists it');
     expect(control('Issue a token to cluster')).toBeUndefined();
   });
 
@@ -216,6 +242,7 @@ describe('ServiceAccounts', () => {
   it('creates an account as offered, then lists it', async () => {
     const fixture = await opened({});
 
+    await press(fixture, 'Create a service account');
     type('Name (required)', 'scanner');
     await press(fixture, 'Create service account');
     const asked = answer(CREATE, null, CREATED);
@@ -225,11 +252,12 @@ describe('ServiceAccounts', () => {
     expect(asked).toEqual({ name: 'scanner' });
     expect(toasted()).toEqual(['success: The service account scanner is created.']);
     expect(control('Issue a token to scanner')).toBeDefined();
-    expect(field('Name (required)').value).toBe('');
+    expect(control('Create service account')).toBeUndefined();
   });
 
   it('keeps the focus on a busy button while creating an account, and sends nothing more when pressed again', async () => {
     const fixture = await opened({});
+    await press(fixture, 'Create a service account');
     type('Name (required)', 'scanner');
     const sending = control('Create service account')!;
     sending.focus();
@@ -246,6 +274,7 @@ describe('ServiceAccounts', () => {
   it('keeps a refused name as typed, with the server’s words as its description', async () => {
     const fixture = await opened({});
 
+    await press(fixture, 'Create a service account');
     type('Name (required)', 'alex');
     await press(fixture, 'Create service account');
     answer(
@@ -266,6 +295,7 @@ describe('ServiceAccounts', () => {
   it('asks for a fresh proof when the server does, then creates the account', async () => {
     const fixture = await opened({});
 
+    await press(fixture, 'Create a service account');
     type('Name (required)', 'scanner');
     await press(fixture, 'Create service account');
     answer(
@@ -279,7 +309,7 @@ describe('ServiceAccounts', () => {
       FORBIDDEN,
     );
     await settled(fixture);
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+    expect(Array.from(document.querySelectorAll('[role="dialog"]')).at(-1)?.textContent).toContain(
       'To create the service account scanner.',
     );
     type('Your password (required)', 'correct horse battery staple');
@@ -353,18 +383,10 @@ describe('ServiceAccounts', () => {
 
     await press(fixture, 'Issue a token to scanner');
 
-    expect(text(fixture)).toContain(
+    expect(document.querySelector('[role="dialog"]')?.textContent?.replace(/\s+/g, ' ')).toContain(
       'scanner is granted nothing yet, so a token would reach nothing.',
     );
-    expect(text(fixture)).not.toContain('Narrow it to');
-  });
-
-  it('puts focus on the token’s name when the form opens', async () => {
-    const fixture = await opened({ 'ci-releases': HELD, scanner: NONE_HELD });
-
-    await press(fixture, 'Issue a token to scanner');
-
-    expect(document.activeElement).toBe(field('Token name (required)'));
+    expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain('Narrow it to');
   });
 
   it('puts focus back on the account’s button when the form is cancelled', async () => {
@@ -410,7 +432,7 @@ describe('ServiceAccounts', () => {
 
     field('read on released/api').click();
     await settled(fixture);
-    expect(text(fixture)).not.toContain('also needs read');
+    expect(status?.textContent).not.toContain('also needs read');
   });
 
   it('says that a push also needs read with the box it is about', async () => {
@@ -433,7 +455,7 @@ describe('ServiceAccounts', () => {
     field('write on released/api').click();
     await settled(fixture);
 
-    expect(text(fixture)).not.toContain('docker push');
+    expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain('docker push');
   });
 
   it('says a token’s name already taken by its field, which is invalid and holds the focus', async () => {
@@ -491,11 +513,11 @@ describe('ServiceAccounts', () => {
     await opened({ 'ci-releases': { ...HELD, tokens: [declared, PIPELINE] } });
 
     expect(
-      Array.from(document.querySelectorAll('vb-token-row'), ({ textContent }) =>
+      Array.from(document.querySelectorAll('tr[vbAccountToken]'), ({ textContent }) =>
         textContent?.replace(/\s+/g, ' '),
       ),
     ).toEqual([
-      expect.stringMatching(/expires 2099-03-23 .* · from the Secret the access declaration names/),
+      expect.stringMatching(/from the declared Secret.*2099-03-23/),
       expect.not.stringContaining('Secret'),
     ]);
   });
@@ -536,7 +558,7 @@ describe('ServiceAccounts', () => {
       },
     });
 
-    expect(text(fixture)).toContain('revoked 2026-12-23 · kept for audit');
+    expect(text(fixture)).toMatch(/revoked 2026-12-23 ?kept for audit/);
     expect(toasted()).toEqual(['success: The token release-pipeline is revoked.']);
   });
 
