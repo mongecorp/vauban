@@ -74,7 +74,7 @@ pub struct Placement {
     pub is_released: bool,
     pub pushed_at: OffsetDateTime,
     /// When its age is counted from there: earlier than `pushed_at` for an image a remote
-    /// repository fetched again.
+    /// repository fetched again, and for a package it downloaded.
     pub aged_from: OffsetDateTime,
     /// The package version it is held as; none for an image.
     pub package: Option<HeldPackage>,

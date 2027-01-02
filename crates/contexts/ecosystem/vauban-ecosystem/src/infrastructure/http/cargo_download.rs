@@ -54,7 +54,7 @@ pub(super) fn answered(file: CrateFile, origin: &PublicOrigin) -> Response {
 
 fn refused(rule: &str, denial: &str, explanation: Option<&str>, origin: &PublicOrigin) -> Response {
     let denial = match origin.public_url() {
-        Some(public_url) => format!("{public_url}/supply/denials/{denial}"),
+        Some(public_url) => format!("{public_url}/denials/{denial}"),
         None => denial.to_owned(),
     };
     let refused = format!("The download is refused by policy: rule `{rule}`, denial {denial}");

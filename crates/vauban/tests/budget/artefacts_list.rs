@@ -74,7 +74,7 @@ async fn a_crowded_repository() {
         .expect("the planner learns the new rows");
 }
 
-/// An npm repository holding [`PLACEMENTS`] versions of one package, one published a second
+/// An npm repository holding [`PLACEMENTS`] versions of one package, one received a second
 /// after the next, between the crowded repository's pushes; kept once, as it is.
 async fn a_crowded_package_repository() {
     let migration = connected("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
@@ -94,7 +94,7 @@ async fn a_crowded_package_repository() {
          SELECT gen_random_uuid(), format('sha256:b1d7%s', lpad(to_hex(n), 60, '0'))
          FROM generate_series(1, $2) AS n",
         "INSERT INTO package_version (repository_id, package, version, artefact_id, integrity,
-                                      metadata, published_by, published_at)
+                                      metadata, published_by, held_at)
          SELECT $1, 'left-pad', format('1.0.%s', n), id, 'sha512-budget', '{}', $1,
                 now() - n * interval '1 second' - interval '500 milliseconds'
          FROM (SELECT id, row_number() OVER (ORDER BY digest) AS n

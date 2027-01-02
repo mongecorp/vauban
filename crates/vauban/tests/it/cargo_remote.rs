@@ -8,6 +8,8 @@ use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use sha2::{Digest, Sha256};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use vauban_registry::contract::CARGO_CRATE;
 
 use crate::cargo_protocol::declaring;
@@ -28,6 +30,8 @@ enum Serving {
     PublishedSince,
     Failing,
     Limiting,
+    /// Takes a request and never answers it.
+    Silent,
 }
 
 /// `Inflector` 0.11.4 as Cargo packs it, but for the compression: its manifest, and nothing else.
@@ -65,7 +69,7 @@ fn inflector() -> String {
     .map(|(version, packed)| {
         let checksum = checksum_of(&packed);
         format!(
-            r#"{{"name":"Inflector","vers":"{version}","deps":[],"cksum":"{checksum}","features":{{}},"yanked":false}}"#
+            r#"{{"name":"Inflector","vers":"{version}","deps":[],"cksum":"{checksum}","features":{{}},"yanked":false,"pubtime":"2019-03-04T05:06:07Z"}}"#
         ) + "\n"
     })
     .concat()
@@ -153,6 +157,7 @@ async fn answer(State(upstream): State<Upstream>, request: Request) -> Response 
         Serving::Limiting => {
             return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "7")]).into_response();
         }
+        Serving::Silent => return std::future::pending().await,
     };
     let crates = upstream
         .crates_at
@@ -304,6 +309,38 @@ async fn serves_what_it_kept_when_its_upstream_fails_and_asks_it_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn serves_what_it_kept_when_its_upstream_limits_requests() {
+    let upstream = Upstream::listening().await;
+    let registry = upstream.mirrored().await;
+    registry.reads_anonymously(LEFT_PAD);
+    an_hour_later(&registry).await;
+    upstream.serves(Serving::Limiting);
+
+    let read = registry.reads_anonymously(LEFT_PAD);
+
+    assert_eq!((read.status, read.body), (200, FIRST.to_owned()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn serves_what_it_kept_within_seconds_when_its_upstream_never_answers_then_at_once() {
+    let upstream = Upstream::listening().await;
+    let registry = upstream.mirrored().await;
+    registry.reads_anonymously(LEFT_PAD);
+    an_hour_later(&registry).await;
+    upstream.serves(Serving::Silent);
+
+    let [first, second] = [LEFT_PAD, LEFT_PAD].map(|path| {
+        let asked_at = Instant::now();
+        let body = registry.reads_anonymously(path).body;
+        (body, asked_at.elapsed())
+    });
+
+    assert_eq!([&first.0, &second.0], [FIRST, FIRST]);
+    assert!(first.1 < Duration::from_secs(8), "waited {:?}", first.1);
+    assert!(second.1 < Duration::from_secs(1), "waited {:?}", second.1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn tells_an_upstream_that_fails_from_one_that_limits_requests_and_for_how_long() {
     let upstream = Upstream::listening().await;
     let registry = upstream.mirrored().await;
@@ -340,6 +377,39 @@ async fn serves_a_crate_as_its_upstream_does_fetched_once_and_kept() {
         [(200, inflector_0_11_4()), (200, inflector_0_11_4())]
     );
     assert_eq!((upstream.asked_for_crates(), held(&registry).await), (1, 1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn serves_a_crate_it_holds_without_asking_an_upstream_that_fails_or_never_answers() {
+    let upstream = Upstream::listening().await;
+    let registry = upstream.mirrored().await;
+    let path = format!("{DOWNLOADS}/Inflector/0.11.4/download");
+    registry.reads_anonymously(&path);
+    let asked = upstream.asked().len();
+
+    let served = [Serving::Failing, Serving::Silent].map(|serving| {
+        upstream.serves(serving);
+        let answer = registry.reads_anonymously(&path);
+        (answer.status, answer.body.into_bytes())
+    });
+
+    assert_eq!(
+        served,
+        [(200, inflector_0_11_4()), (200, inflector_0_11_4())]
+    );
+    assert_eq!(upstream.asked().len(), asked);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn answers_that_its_upstream_fails_for_a_crate_it_does_not_hold() {
+    let upstream = Upstream::listening().await;
+    let registry = upstream.mirrored().await;
+    registry.reads_anonymously("/cargo/crates-io/in/fl/inflector");
+    upstream.serves(Serving::Failing);
+
+    let answer = registry.reads_anonymously(&format!("{DOWNLOADS}/Inflector/0.11.4/download"));
+
+    assert_eq!(answer.status, 502);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -430,6 +500,35 @@ async fn lists_a_crate_it_holds_by_its_name_and_version_among_what_the_registry_
             &serde_json::json!({ "name": "Inflector", "version": "0.11.4" })
         ),
         "{listed}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dates_a_crate_it_holds_from_its_download_not_from_its_publication() {
+    let upstream = Upstream::listening().await;
+    let registry = declaring(&format!(
+        "crates-io={};ecosystem=cargo;read=holder",
+        upstream.address
+    ))
+    .await;
+    let before = OffsetDateTime::now_utc();
+    registry.reads_as_cargo(&format!("{DOWNLOADS}/Inflector/0.11.4/download"));
+
+    let listed = registry.reads_signed_in("/api/artefacts").json();
+    let digest = listed["artefacts"][0]["digest"].as_str().expect("a digest");
+    let page = registry
+        .reads_signed_in(&format!("/api/artefacts/{digest}"))
+        .json();
+
+    let dates = [
+        &listed["artefacts"][0]["pushedAt"],
+        &page["placements"][0]["pushedAt"],
+    ]
+    .map(|date| date.as_str().expect("a date"))
+    .map(|date| OffsetDateTime::parse(date, &Rfc3339).expect("a date"));
+    assert!(
+        dates.iter().all(|date| *date >= before),
+        "{dates:?} before {before}"
     );
 }
 
