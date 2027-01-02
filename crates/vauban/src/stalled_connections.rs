@@ -2,7 +2,7 @@
 //! the limit without a byte moving fails, and the connection closes. The client is read only when
 //! its bytes are needed.
 
-use std::io;
+use std::io::{self, IoSlice};
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
@@ -170,21 +170,22 @@ impl<S: AsyncRead + AsyncWrite + SendsAtOnce + Unpin> AsyncWrite for Progressing
     ) -> Poll<io::Result<usize>> {
         let this = &mut *self;
         let polled = Pin::new(&mut this.inner).poll_write(context, buffer);
-        if polled.is_ready() {
-            this.writing.end();
-            return polled;
-        }
-        if !this.writing.has_run_out(this.limit, context) {
-            return Poll::Pending;
-        }
-        match this.inner.send_at_once(buffer) {
-            Ok(sent) if sent > 0 => {
-                this.writing.end();
-                Poll::Ready(Ok(sent))
-            }
-            Err(error) if error.kind() != io::ErrorKind::WouldBlock => Poll::Ready(Err(error)),
-            _ => Poll::Ready(Err(stalled())),
-        }
+        this.after_writing(polled, buffer, context)
+    }
+
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffers: &[IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        let this = &mut *self;
+        let polled = Pin::new(&mut this.inner).poll_write_vectored(context, buffers);
+        let first = buffers.iter().find(|buffer| !buffer.is_empty());
+        this.after_writing(polled, first.map_or(&[], |buffer| &**buffer), context)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.inner.is_write_vectored()
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -202,6 +203,33 @@ impl<S: AsyncRead + AsyncWrite + SendsAtOnce + Unpin> AsyncWrite for Progressing
             this.reading.end();
         }
         this.poll_peer_closed(context)
+    }
+}
+
+impl<S: SendsAtOnce> Progressing<S> {
+    /// Notes how sending ended: once it has waited past the limit, `next` is tried at once before
+    /// the connection is called stalled.
+    fn after_writing(
+        &mut self,
+        polled: Poll<io::Result<usize>>,
+        next: &[u8],
+        context: &mut Context<'_>,
+    ) -> Poll<io::Result<usize>> {
+        if polled.is_ready() {
+            self.writing.end();
+            return polled;
+        }
+        if !self.writing.has_run_out(self.limit, context) {
+            return Poll::Pending;
+        }
+        match self.inner.send_at_once(next) {
+            Ok(sent) if sent > 0 => {
+                self.writing.end();
+                Poll::Ready(Ok(sent))
+            }
+            Err(error) if error.kind() != io::ErrorKind::WouldBlock => Poll::Ready(Err(error)),
+            _ => Poll::Ready(Err(stalled())),
+        }
     }
 }
 
