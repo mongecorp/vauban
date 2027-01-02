@@ -11,6 +11,8 @@ tests:
         values: 0+600x20 12000x10 stale
       - series: vauban_requests_failed_total{job="registry/vauban", protocol="oci", status="500"}
         values: 0+60x10 600x20 stale
+      - series: vauban_store_requests_failed_total{job="registry/vauban", operation="read"}
+        values: 0+60x10 600x20 stale
     promql_expr_test:
       - expr: panel:failures
         eval_time: 8m
@@ -18,6 +20,12 @@ tests:
       - expr: panel:share_of_requests_failing
         eval_time: 8m
         exp_samples: [{ labels: 'panel:share_of_requests_failing{protocol="oci"}', value: 0.1 }]
+      - expr: panel:requests_failing
+        eval_time: 8m
+        exp_samples: [{ labels: 'panel:requests_failing', value: 0.1 }]
+      - expr: panel:requests_failed
+        eval_time: 8m
+        exp_samples: [{ labels: 'panel:requests_failed{operation="read"}', value: 1 }]
       # Requests, and no failure.
       - expr: panel:failures
         eval_time: 18m
@@ -25,6 +33,12 @@ tests:
       - expr: panel:share_of_requests_failing
         eval_time: 18m
         exp_samples: [{ labels: 'panel:share_of_requests_failing{protocol="oci"}', value: 0 }]
+      - expr: panel:requests_failing
+        eval_time: 18m
+        exp_samples: [{ labels: 'panel:requests_failing', value: 0 }]
+      - expr: panel:requests_failed
+        eval_time: 18m
+        exp_samples: [{ labels: 'panel:requests_failed{operation="read"}', value: 0 }]
       # No request.
       - expr: panel:failures
         eval_time: 28m
@@ -32,6 +46,12 @@ tests:
       - expr: panel:share_of_requests_failing
         eval_time: 28m
         exp_samples: [{ labels: 'panel:share_of_requests_failing{protocol="oci"}', value: 0 }]
+      - expr: panel:requests_failing
+        eval_time: 28m
+        exp_samples: [{ labels: 'panel:requests_failing', value: 0 }]
+      - expr: panel:requests_failed
+        eval_time: 28m
+        exp_samples: [{ labels: 'panel:requests_failed{operation="read"}', value: 0 }]
       # No metrics: a gap.
       - expr: panel:failures
         eval_time: 40m
@@ -39,3 +59,84 @@ tests:
       - expr: panel:share_of_requests_failing
         eval_time: 40m
         exp_samples: []
+      - expr: panel:requests_failing
+        eval_time: 40m
+        exp_samples: []
+      - expr: panel:requests_failed
+        eval_time: 40m
+        exp_samples: []
+
+  # No read cache is configured: serve exports its metrics all the same, and they stay at 0.
+  - interval: 1m
+    input_series:
+      - series: vauban_read_cache_hits_total{job="registry/vauban"}
+        values: 0x60
+      - series: vauban_read_cache_misses_total{job="registry/vauban"}
+        values: 0x60
+      - series: vauban_read_cache_bypasses_total{job="registry/vauban"}
+        values: 0x60
+      - series: vauban_read_cache_disabled{job="registry/vauban"}
+        values: 0x60
+      - series: vauban_read_cache_size_bytes{job="registry/vauban"}
+        values: 0x60
+    promql_expr_test:
+      - expr: panel:read_cache
+        eval_time: 50m
+        exp_samples: [{ labels: 'panel:read_cache', value: 2 }]
+      - expr: panel:cache_bypassed
+        eval_time: 50m
+        exp_samples: [{ labels: 'panel:cache_bypassed', value: 0 }]
+
+  # A read cache is used, a tenth of its reads bypass it until 40m, then nothing is read; its metrics stop at 90m.
+  - interval: 1m
+    input_series:
+      - series: vauban_read_cache_hits_total{job="registry/vauban"}
+        values: 0+8x40 320x50 stale
+      - series: vauban_read_cache_misses_total{job="registry/vauban"}
+        values: 0+1x40 40x50 stale
+      - series: vauban_read_cache_bypasses_total{job="registry/vauban"}
+        values: 0+1x40 40x50 stale
+      - series: vauban_read_cache_disabled{job="registry/vauban"}
+        values: 0x90 stale
+      - series: vauban_read_cache_size_bytes{job="registry/vauban"}
+        values: 100x90 stale
+    promql_expr_test:
+      - expr: panel:read_cache
+        eval_time: 35m
+        exp_samples: [{ labels: 'panel:read_cache', value: 0 }]
+      - expr: panel:cache_bypassed
+        eval_time: 35m
+        exp_samples: [{ labels: 'panel:cache_bypassed', value: 0.1 }]
+      - expr: panel:read_cache
+        eval_time: 80m
+        exp_samples: [{ labels: 'panel:read_cache', value: 0 }]
+      - expr: panel:cache_bypassed
+        eval_time: 80m
+        exp_samples: [{ labels: 'panel:cache_bypassed', value: 0 }]
+      - expr: panel:read_cache
+        eval_time: 125m
+        exp_samples: []
+      - expr: panel:cache_bypassed
+        eval_time: 125m
+        exp_samples: []
+
+  # Repeated failures disabled the read cache.
+  - interval: 1m
+    input_series:
+      - series: vauban_read_cache_hits_total{job="registry/vauban"}
+        values: 0x60
+      - series: vauban_read_cache_misses_total{job="registry/vauban"}
+        values: 5x60
+      - series: vauban_read_cache_bypasses_total{job="registry/vauban"}
+        values: 5+1x60
+      - series: vauban_read_cache_disabled{job="registry/vauban"}
+        values: 1x60
+      - series: vauban_read_cache_size_bytes{job="registry/vauban"}
+        values: 0x60
+    promql_expr_test:
+      - expr: panel:read_cache
+        eval_time: 50m
+        exp_samples: [{ labels: 'panel:read_cache', value: 1 }]
+      - expr: panel:cache_bypassed
+        eval_time: 50m
+        exp_samples: [{ labels: 'panel:cache_bypassed', value: 1 }]

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The Grafana dashboard asks only for metrics Vauban exports, and asks for each of them; its failures
-# read 0 when nothing fails, and are missing only when the metrics are.
+# read 0 when nothing fails, and are missing only when the metrics are; a read cache nothing uses is
+# not said to be in use.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -29,7 +30,8 @@ expect_none "every panel says what it shows" \
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 jq '{ groups: [{ name: "panels", rules: [
-    .. | select(.title? == "Failures" or .title? == "Share of requests failing")
+    .. | select(.title? | IN("Failures", "Share of requests failing", "Requests failing", "Requests failed",
+        "Read cache", "Cache bypassed"))
     | { record: ("panel:" + (.title | ascii_downcase | gsub(" "; "_"))),
         expr: (.targets[0].expr | gsub("\\$job"; "registry/vauban") | gsub("\\$__rate_interval"; "4m")) }
   ] }] }' observability/grafana-dashboard.json > "$work/panels.yaml"
